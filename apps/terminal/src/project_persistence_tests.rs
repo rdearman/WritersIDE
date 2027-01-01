@@ -6,12 +6,14 @@ fn key(state: &mut AppState, code: KeyCode, modifiers: KeyModifiers) -> bool {
 
 fn wait_for_project_close_check(state: &mut AppState) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while state.pending_project_close_check.is_some() && std::time::Instant::now() < deadline {
+    while state.project_transition.project_close_check_pending()
+        && std::time::Instant::now() < deadline
+    {
         state.poll_pending_project_close_check();
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     assert!(
-        state.pending_project_close_check.is_none(),
+        !state.project_transition.project_close_check_pending(),
         "project close state inspection did not complete"
     );
 }

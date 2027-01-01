@@ -213,6 +213,21 @@ is consumed or cleared by the transition owner. The application handler and
 project-lifecycle workflow no longer maintain a parallel pending-choice field
 on AppState. The guard prevents that field from returning to the root.
 
+The asynchronous project-close inspection is now owned by
+`ProjectTransitionState` as well. Its receiver, cancellation flag and start
+time are encapsulated; polling returns a typed pending/cancelled/finished/
+disconnected result to the workflow. The UI workflow decides what the author
+sees, while the owner controls task lifetime and prevents stale check state
+from being managed through unrelated AppState fields.
+
+Focused verification for the close-check ownership slice: terminal
+`cargo check`; `project_close_check_keeps_cancellation_and_completion_with_its_owner`;
+`replacement_discard_resolves_scratch_before_opening_the_project_picker`;
+`replacement_discard_conflict_keeps_the_current_project_and_external_version`;
+`quit_reports_failure_to_inspect_project_files`; and
+`close_project_safely_returns_to_start_and_preserves_the_closed_project`. All
+passed. No complete terminal suite or T4 run was started.
+
 Verification for the ratio slice: `cargo check --locked --offline
 -p writers-ide-terminal`; `split_ratios_clamp_restore_and_adjust_by_orientation`;
 `editor_slash_is_text_and_menu_invocation_preserves_edit_state` (covers the

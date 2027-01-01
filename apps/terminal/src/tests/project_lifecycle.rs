@@ -162,13 +162,13 @@ fn project_save_status_and_identity_follow_the_baseline_across_views_and_dialogu
                 if modal {
                     state.request_close_project().unwrap();
                     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-                    while state.pending_project_close_check.is_some()
+                    while state.project_transition.project_close_check_pending()
                         && std::time::Instant::now() < deadline
                     {
                         state.poll_pending_project_close_check();
                         std::thread::sleep(std::time::Duration::from_millis(1));
                     }
-                    assert!(state.pending_project_close_check.is_none());
+                    assert!(!state.project_transition.project_close_check_pending());
                     assert_eq!(state.mode, Some('X'));
                 }
                 let screen = render(&mut state);
@@ -4353,7 +4353,6 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         session_revision: None,
         scratch_guard: None,
         pending_close_start_screen: None,
-        pending_project_close_check: None,
         pending_system_print: None,
         scenes,
         removed_scene_rows: Vec::new(),
@@ -5356,7 +5355,6 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         session_revision: None,
         scratch_guard: None,
         pending_close_start_screen: None,
-        pending_project_close_check: None,
         pending_system_print: None,
         scenes: scenes.into_iter().take(1).collect(),
         removed_scene_rows: Vec::new(),

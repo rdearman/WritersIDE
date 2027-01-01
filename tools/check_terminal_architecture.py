@@ -102,7 +102,7 @@ def main() -> int:
     if app_state is None or re.search(
         r"^\s{4}(?:quit_requested|abandon_unsaved_project_changes|"
         r"quit_after_project_save|close_after_project_save|pending_project_open|"
-        r"pending_project_browser|"
+        r"pending_project_browser|pending_project_close_check|"
         r"horizontal_split_ratio|vertical_split_ratio)\s*:",
         app_state.group("body"),
         re.MULTILINE,

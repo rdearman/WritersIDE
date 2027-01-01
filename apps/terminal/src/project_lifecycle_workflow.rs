@@ -1,7 +1,8 @@
 //! Project close, quit, and dirty-buffer decision workflows.
 
+use crate::project_transition_state::ProjectCloseCheckPoll;
 use crate::{
-    AppState, FileBrowserPurpose, HelpPanel, PendingCloseStartScreen, PendingProjectCloseCheck,
+    AppState, FileBrowserPurpose, HelpPanel, PendingCloseStartScreen,
     QUIT_INSPECTION_FAILED_PROMPT, QUIT_SCRATCH_RESOLUTION_PROMPT, ScratchDiscardPolicy,
     forget_recent_project, is_staged_project, onboarding, trace_backup_transition, welcome_panel,
 };
@@ -230,7 +231,7 @@ impl AppState {
                 "Finish or save the active writing challenge before closing this project".into();
             return Ok(());
         }
-        if self.pending_project_close_check.is_some() {
+        if self.project_transition.project_close_check_pending() {
             self.message =
                 "Project state inspection is still running; the project remains open".into();
             return Ok(());
@@ -265,11 +266,8 @@ impl AppState {
                     .map_err(|error| error.to_string());
                 let _ = sender.send(result);
             })?;
-        self.pending_project_close_check = Some(PendingProjectCloseCheck {
-            receiver,
-            cancelled: false,
-            started,
-        });
+        self.project_transition
+            .start_project_close_check(receiver, started);
         self.mode = Some('p');
         self.prompt = "Checking project state · Esc cancels · Ctrl+Q exits".into();
         self.message =
@@ -279,23 +277,9 @@ impl AppState {
     }
 
     pub(super) fn poll_pending_project_close_check(&mut self) -> bool {
-        let completion = self
-            .pending_project_close_check
-            .as_ref()
-            .map(|pending| (pending.cancelled, pending.receiver.try_recv()));
-        match completion {
-            Some((cancelled, Ok(result))) => {
-                let pending = self.pending_project_close_check.take();
-                if cancelled {
-                    return false;
-                }
-                if let Some(pending) = pending {
-                    trace_backup_transition(
-                        "project-close-preflight-finished",
-                        self,
-                        Some(pending.started.elapsed()),
-                    );
-                }
+        match self.project_transition.poll_project_close_check() {
+            ProjectCloseCheckPoll::Finished { elapsed, result } => {
+                trace_backup_transition("project-close-preflight-finished", self, Some(elapsed));
                 self.mode = None;
                 self.prompt.clear();
                 match result {
@@ -315,36 +299,38 @@ impl AppState {
                 }
                 true
             }
-            Some((true, Err(mpsc::TryRecvError::Empty))) => false,
-            Some((true, Err(mpsc::TryRecvError::Disconnected))) => {
-                self.pending_project_close_check = None;
-                false
-            }
-            Some((false, Err(mpsc::TryRecvError::Disconnected))) => {
-                self.pending_project_close_check = None;
+            ProjectCloseCheckPoll::Cancelled => false,
+            ProjectCloseCheckPoll::Disconnected {
+                cancelled: true, ..
+            } => false,
+            ProjectCloseCheckPoll::Disconnected {
+                cancelled: false,
+                elapsed,
+            } => {
+                trace_backup_transition(
+                    "project-close-preflight-disconnected",
+                    self,
+                    Some(elapsed),
+                );
                 self.mode = Some('e');
                 self.prompt = "X Close without save · Esc cancels · Ctrl+Q exits".into();
                 self.message =
                     "Project state inspection ended unexpectedly; the project remains open".into();
                 true
             }
-            Some((false, Err(mpsc::TryRecvError::Empty))) | None => false,
+            ProjectCloseCheckPoll::Pending => false,
         }
     }
 
     pub(super) fn cancel_project_close_check(&mut self) {
-        if let Some(pending) = self.pending_project_close_check.as_mut() {
-            pending.cancelled = true;
-        }
+        self.project_transition.cancel_project_close_check();
         self.mode = None;
         self.prompt.clear();
         self.message = "Project close cancelled; the current project remains open".into();
     }
 
     pub(super) fn exit_during_project_close_check(&mut self) {
-        if let Some(pending) = self.pending_project_close_check.as_mut() {
-            pending.cancelled = true;
-        }
+        self.project_transition.cancel_project_close_check();
         // This is an explicit user-selected exit path. Do not checkpoint or
         // run more project I/O after the user has asked to leave a storage
         // operation that may itself be blocked by the operating system.

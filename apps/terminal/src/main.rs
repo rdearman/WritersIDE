@@ -1129,7 +1129,6 @@ struct AppState {
     session_revision: Option<Option<String>>,
     scratch_guard: Option<tempfile::TempDir>,
     pending_close_start_screen: Option<PendingCloseStartScreen>,
-    pending_project_close_check: Option<PendingProjectCloseCheck>,
     pending_system_print: Option<PendingSystemPrint>,
     scenes: Vec<SceneRow>,
     removed_scene_rows: Vec<SceneRow>,
@@ -1267,12 +1266,6 @@ struct PendingCloseStartScreen {
     discarded_stage: Option<PathBuf>,
     started: Instant,
     cancelled: Arc<std::sync::atomic::AtomicBool>,
-}
-
-struct PendingProjectCloseCheck {
-    receiver: mpsc::Receiver<Result<bool, String>>,
-    cancelled: bool,
-    started: Instant,
 }
 
 struct PendingSystemPrint {
@@ -5444,7 +5437,6 @@ impl AppState {
             session_revision: None,
             scratch_guard: None,
             pending_close_start_screen: None,
-            pending_project_close_check: None,
             pending_system_print: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
@@ -10522,9 +10514,7 @@ fn open_find_panel(s: &mut AppState, replacing: bool) {
 }
 
 fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Error>> {
-    if let Some(pending) = s.pending_project_close_check.as_ref()
-        && !pending.cancelled
-    {
+    if s.project_transition.close_check_accepts_input() {
         match (k.code, k.modifiers) {
             (KeyCode::Esc, _) => s.cancel_project_close_check(),
             (KeyCode::Char('q' | 'Q'), modifiers) if modifiers.contains(KeyModifiers::CONTROL) => {

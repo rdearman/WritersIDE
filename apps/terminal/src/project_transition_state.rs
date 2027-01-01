@@ -4,8 +4,10 @@ use super::FileBrowserPurpose;
 #[cfg(test)]
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
-#[derive(Clone, Debug, Default)]
+#[derive(Default)]
 pub(super) struct ProjectTransitionState {
     quit_requested: bool,
     discard_project_changes: bool,
@@ -13,6 +15,26 @@ pub(super) struct ProjectTransitionState {
     close_after_save: bool,
     pending_project_open: Option<PathBuf>,
     pending_project_browser: Option<FileBrowserPurpose>,
+    pending_close_check: Option<PendingProjectCloseCheck>,
+}
+
+struct PendingProjectCloseCheck {
+    receiver: mpsc::Receiver<Result<bool, String>>,
+    cancelled: bool,
+    started: Instant,
+}
+
+pub(super) enum ProjectCloseCheckPoll {
+    Pending,
+    Cancelled,
+    Finished {
+        elapsed: Duration,
+        result: Result<bool, String>,
+    },
+    Disconnected {
+        cancelled: bool,
+        elapsed: Duration,
+    },
 }
 
 #[cfg(test)]
@@ -52,6 +74,25 @@ mod tests {
             Some(FileBrowserPurpose::OpenProject)
         );
         assert!(!state.has_pending_project_browser());
+    }
+
+    #[test]
+    fn project_close_check_keeps_cancellation_and_completion_with_its_owner() {
+        let (sender, receiver) = mpsc::channel();
+        let mut state = ProjectTransitionState::default();
+        state.start_project_close_check(receiver, Instant::now());
+        assert!(state.project_close_check_pending());
+        assert!(matches!(
+            state.poll_project_close_check(),
+            ProjectCloseCheckPoll::Pending
+        ));
+        state.cancel_project_close_check();
+        sender.send(Ok(true)).unwrap();
+        assert!(matches!(
+            state.poll_project_close_check(),
+            ProjectCloseCheckPoll::Cancelled
+        ));
+        assert!(!state.project_close_check_pending());
     }
 }
 
@@ -127,5 +168,67 @@ impl ProjectTransitionState {
 
     pub(super) fn take_pending_project_browser(&mut self) -> Option<FileBrowserPurpose> {
         self.pending_project_browser.take()
+    }
+
+    pub(super) fn project_close_check_pending(&self) -> bool {
+        self.pending_close_check.is_some()
+    }
+
+    pub(super) fn close_check_accepts_input(&self) -> bool {
+        self.pending_close_check
+            .as_ref()
+            .is_some_and(|pending| !pending.cancelled)
+    }
+
+    pub(super) fn start_project_close_check(
+        &mut self,
+        receiver: mpsc::Receiver<Result<bool, String>>,
+        started: Instant,
+    ) {
+        self.pending_close_check = Some(PendingProjectCloseCheck {
+            receiver,
+            cancelled: false,
+            started,
+        });
+    }
+
+    pub(super) fn cancel_project_close_check(&mut self) {
+        if let Some(pending) = self.pending_close_check.as_mut() {
+            pending.cancelled = true;
+        }
+    }
+
+    pub(super) fn poll_project_close_check(&mut self) -> ProjectCloseCheckPoll {
+        let Some(pending) = self.pending_close_check.as_ref() else {
+            return ProjectCloseCheckPoll::Pending;
+        };
+        let cancelled = pending.cancelled;
+        match pending.receiver.try_recv() {
+            Ok(result) => {
+                let pending = self
+                    .pending_close_check
+                    .take()
+                    .expect("the completed close check remains registered");
+                if cancelled {
+                    ProjectCloseCheckPoll::Cancelled
+                } else {
+                    ProjectCloseCheckPoll::Finished {
+                        elapsed: pending.started.elapsed(),
+                        result,
+                    }
+                }
+            }
+            Err(mpsc::TryRecvError::Empty) => ProjectCloseCheckPoll::Pending,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                let pending = self
+                    .pending_close_check
+                    .take()
+                    .expect("the disconnected close check remains registered");
+                ProjectCloseCheckPoll::Disconnected {
+                    cancelled,
+                    elapsed: pending.started.elapsed(),
+                }
+            }
+        }
     }
 }
