@@ -430,3 +430,23 @@ requires independent tests where practical, rejects cosmetic file-splitting
 and include! disguises, and makes module-size justification and
 maintainability part of definition of done. This records the user's permanent
 architectural rule for subsequent work. It does not change runtime behavior.
+
+### Registered pane layout and rendering dispatch extraction
+
+Manual layout traversal, inactive-pane rendering and stable-pane-ID dispatch
+now reside in `apps/terminal/src/pane_rendering.rs` (547 lines). This module
+owns the traversal from pane geometry to the appropriate existing renderer for
+Outline, scene cards, Search, Research, Story Bible, Analytics, Timeline,
+Revisions, Series, Characters, References and other registered workspaces. It
+does not own focus policy, selection mutation, buffers or workspace domain
+services. The active pane still goes through its normal interactive render and
+input path.
+
+`cargo check --locked --offline -p writers-ide-terminal` and formatting passed.
+The focused production-render tests
+`inactive_registered_workspaces_render_pane_owned_project_views` and
+`inactive_outline_pane_keeps_its_full_list_and_selected_item_panel` passed.
+The three-pane production PTY workflow
+`production_pty_three_pane_character_and_scene_metadata_workspaces_are_editable_and_persist`
+passed (54.37 s). `main.rs` is now 73,263 lines / 3,065,856 bytes. No full T4
+suite or UAT package was run.
