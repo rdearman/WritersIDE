@@ -4,8 +4,13 @@
 //! introduce another state container or a parallel editor implementation.
 
 mod clipboard;
+mod continuous;
 mod formatting;
 mod history;
 mod navigation;
 mod objects;
 mod text;
+
+pub(crate) use continuous::{
+    continuous_selected_text, continuous_selection_source_ranges, joined_line_range,
+};

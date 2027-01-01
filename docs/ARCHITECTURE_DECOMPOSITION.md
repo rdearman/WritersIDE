@@ -695,8 +695,9 @@ parallel generated-output test group is recorded as an unresolved
 test-concurrency observation, not an application pass or a confirmed product
 regression.
 
-This security/process increment does not finish the decomposition. The
-terminal composition root is still 69,856 lines; `pane_management.rs`,
+This security/process increment does not finish the decomposition. At that
+checkpoint, the terminal composition root was 69,856 lines;
+`pane_management.rs`,
 `outline_operations.rs`, and several other extracted modules still depend
 broadly on `AppState`. Continue extracting cohesive responsibilities and
 narrowing service interfaces. The current full-workspace formatter check is
@@ -724,3 +725,18 @@ passed (2/2). Production PTY workflow
 passed in 10.63 s. Full-workspace format check passed in 5.25 s at 168,324
 KiB maximum RSS with no swaps. `main.rs` is now 69,548 lines / 2,908,942
 bytes. No full T4 suite or UAT package was run.
+
+Continuous-document text selection and source-range mapping are now isolated
+in `apps/terminal/src/editor_ops/continuous.rs`. The module handles the
+logical selection across multiple source buffers and maps it back to
+document-local UTF-8 byte ranges; it does not own buffers or persist changes.
+The existing editor operations and callers use the extracted functions
+through the editor-operations boundary. `main.rs` is now 69,395 lines / 2,903,960 bytes, with no behavior intended to change.
+
+Verification: `CARGO_BUILD_JOBS=1 cargo check --locked --offline -p
+writers-ide-terminal` passed in 11.99 s after narrowing the module imports. The
+focused command `CARGO_BUILD_JOBS=1 cargo test --locked --offline -p
+writers-ide-terminal continuous -- --test-threads=1` passed 17 unit tests in
+17.93 s and 5 production PTY workflows in 62.46 s; the test binary rebuilt in
+57.16 s. This covers continuous selection, clipboard, editing, recovery,
+proofreading and author-visible PTY paths. No failures or ignored tests.
