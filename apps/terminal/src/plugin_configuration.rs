@@ -2,10 +2,11 @@
 //!
 //! Preference editing remains within the plugin host's validated settings API.
 
+use crate::plugin_runtime::PendingPluginInvocation;
 use crate::{
-    AppState, HelpPanel, PendingPluginInvocation, PluginCommandChoice, PluginParameterDialog,
-    PluginShortcutDialog, command_for_effective_shortcut, format_key_event,
-    is_reserved_command_shortcut, parse_shortcut, same_keycode,
+    AppState, HelpPanel, PluginCommandChoice, PluginParameterDialog, PluginShortcutDialog,
+    command_for_effective_shortcut, format_key_event, is_reserved_command_shortcut, parse_shortcut,
+    same_keycode,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::collections::BTreeSet;

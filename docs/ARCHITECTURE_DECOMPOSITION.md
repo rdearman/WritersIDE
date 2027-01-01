@@ -2117,3 +2117,22 @@ seconds. The production plugin execution PTY recorded above passed before
 these final helper-ownership moves; the PTY insertion test still fails at the
 separate Characters-menu search assertion before plugin insertion. No T4 run
 or UAT package was started.
+
+### External plugin invocation/runtime decomposition
+
+Plugin request capture and construction moved to `plugin_invocation.rs`;
+external execution, terminal handoff, worker lifecycle and validated response
+handling remain together in `plugin_runtime.rs`. The boundary preserves the
+versioned host invocation, explicit project/buffer revision capture, permission
+checks and proposal-review path. The configuration dialogue now refers to the
+runtime-owned pending request type rather than a root-local struct.
+
+`main.rs` is 37,950 lines; `plugin_invocation.rs` is 581 lines and
+`plugin_runtime.rs` is 852 lines. Terminal cargo check passed in 37.57
+seconds. Focused plugin tests passed 14/14 in 6.18 seconds (test compilation
+36.77 seconds). The production PTY
+`production_pty_runs_external_plugin_and_restores_authoring_terminal`
+passed 1/1 in 34.81 seconds (PTY target compilation 31.42 seconds). Rustfmt
+check passed for changed Rust modules. Existing plugin proposals, permission
+prompts, command IDs and plugin API are unchanged. No full T4 run or UAT
+package was started.
