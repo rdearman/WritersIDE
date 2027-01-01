@@ -586,7 +586,7 @@ fn outline_move_to_reparents_a_chapter_branch_and_preserves_its_scene_content() 
 
     state.dispatch_registered_command_id("scene.move").unwrap();
     assert_eq!(state.mode, Some('M'));
-    assert_eq!(state.structural_move_target, Some(chapter));
+    assert_eq!(state.outline_movement.structural_target(), Some(chapter));
     // The valid destination list includes Sections in preorder, including
     // Chapter Destination beneath Part Two.
     for _ in 0..4 {
@@ -614,7 +614,7 @@ fn outline_move_to_reparents_a_chapter_branch_and_preserves_its_scene_content() 
         .find(|node| node.id == chapter)
         .unwrap();
     assert_eq!(moved_chapter.parent_id, Some(destination_section));
-    assert_eq!(state.structural_move_target, None);
+    assert_eq!(state.outline_movement.structural_target(), None);
     assert_eq!(state.workspace, Workspace::Outline);
     assert!(
         matches!(outline_rows(&state).get(state.selected), Some(OutlineRow::Chapter { id, .. }) if *id == chapter)
@@ -698,13 +698,16 @@ fn outline_move_to_reparents_a_chapter_branch_and_preserves_its_scene_content() 
     cards_state
         .dispatch_registered_command_id("scene.move")
         .unwrap();
-    assert_eq!(cards_state.structural_move_target, Some(chapter));
+    assert_eq!(
+        cards_state.outline_movement.structural_target(),
+        Some(chapter)
+    );
     handle(
         &mut cards_state,
         KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
     )
     .unwrap();
-    assert_eq!(cards_state.structural_move_target, None);
+    assert_eq!(cards_state.outline_movement.structural_target(), None);
     assert_eq!(
         cards_state
             .app
@@ -6329,8 +6332,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         pending_system_print: None,
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),
-        scene_move_target: None,
-        structural_move_target: None,
+        outline_movement: OutlineMovementState::default(),
         prose_move_target: None,
         editor: DocumentBuffers::from(vec![String::new()]),
         mode: None,

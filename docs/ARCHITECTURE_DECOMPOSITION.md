@@ -3620,6 +3620,17 @@ retention/discard, recovery, and scratch handling). Human acceptance remains
 separate. This reduces the current `AppState` field count from 132 to 129; other project
 and editor state remains for subsequent ownership slices.
 
+The outline movement slice then grouped the Scene and structural-node target
+identities in `OutlineMovementState`. A typed target distinguishes a Scene move
+from a subtree move and makes them mutually exclusive; the owner exposes
+begin, query, take and clear operations. The movement workflow and production
+key handler now use those operations, while tests assert through the same
+identity queries. The state has an independent test for replacement, take and
+clear behavior; the existing production chapter-branch move workflow passed.
+The architecture ratchet rejects either former raw field in `AppState`. This
+reduces the field count from 129 to 128 without changing the actual move or
+persistence services. Human acceptance remains pending.
+
 The first two fields now have an explicit owner record:
 
 | AppState field | Owner and lifecycle | Readers | Writers | Cross-subsystem consumers |
@@ -3704,7 +3715,7 @@ extracts a cohesive use-case boundary, but the façade still owns many unrelated
 operations and remains a major decomposition target.
 
 The generated field inventory is checked in at
-`docs/APP_STATE_ACCESS_INVENTORY.csv` (129 AppState rows plus header). It is a static
+`docs/APP_STATE_ACCESS_INVENTORY.csv` (128 AppState rows plus header). It is a static
 reader/writer candidate map, not a reason to change every listed field
 independently. The ongoing migration groups fields by lifecycle owner and
 reduces cross-subsystem access at those seams.

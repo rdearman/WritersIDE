@@ -28,6 +28,7 @@ OWNER_HINTS = {
     "writing_activity": "WritingActivityState",
     "project_transition": "ProjectTransitionState",
     "project_session": "ProjectSessionState",
+    "outline_movement": "OutlineMovementState",
     "command_bindings": "Keymap / command-binding owner (split boundary)",
     "context_command_bindings": "Keymap / command-binding owner (split boundary)",
     "function_bindings": "Keymap / command-binding owner (split boundary)",

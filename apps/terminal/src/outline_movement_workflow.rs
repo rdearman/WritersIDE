@@ -17,8 +17,7 @@ impl AppState {
         };
         if let Some(node) = structural_node {
             let destinations = self.author_structural_move_destinations(node)?;
-            self.structural_move_target = Some(node);
-            self.scene_move_target = None;
+            self.outline_movement.begin_structural(node);
             self.selected = 0;
             self.mode = Some('M');
             self.prompt =
@@ -58,8 +57,7 @@ impl AppState {
                 return Ok(());
             }
             self.prose_move_target = Some(unit_id);
-            self.scene_move_target = None;
-            self.structural_move_target = None;
+            self.outline_movement.clear();
             self.selected = destinations
                 .iter()
                 .position(|(node, _)| Some(*node) == unit.parent_id)
@@ -82,7 +80,7 @@ impl AppState {
             return Ok(());
         };
         let destinations = self.author_scene_move_destinations(scene)?;
-        self.scene_move_target = Some(scene);
+        self.outline_movement.begin_scene(scene);
         self.selected = destinations
             .iter()
             .position(|(parent, _)| {
@@ -406,7 +404,8 @@ impl AppState {
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let moving = self
-            .structural_move_target
+            .outline_movement
+            .structural_target()
             .ok_or("no outline item is selected for moving")?;
         let destinations = self.author_structural_move_destinations(moving)?;
         let (parent, destination_label) = destinations
@@ -448,7 +447,7 @@ impl AppState {
                 })
                 .unwrap_or(self.selected);
         }
-        self.structural_move_target = None;
+        self.outline_movement.clear();
         self.mode = None;
         self.prompt.clear();
         self.message =

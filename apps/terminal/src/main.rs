@@ -247,6 +247,8 @@ use writing_activity_state::{ActiveWritingSession, WritingActivityState};
 mod outline_cache;
 mod outline_dialog_rendering;
 mod outline_inspector;
+mod outline_movement_state;
+use outline_movement_state::OutlineMovementState;
 mod outline_movement_workflow;
 mod outline_operations;
 mod outline_removal_workflow;
@@ -1129,8 +1131,7 @@ struct AppState {
     pending_system_print: Option<PendingSystemPrint>,
     scenes: Vec<SceneRow>,
     removed_scene_rows: Vec<SceneRow>,
-    scene_move_target: Option<SceneId>,
-    structural_move_target: Option<NodeId>,
+    outline_movement: OutlineMovementState,
     prose_move_target: Option<story_core::ContentUnitId>,
     editor: DocumentBuffers,
     mode: Option<char>,
@@ -5426,8 +5427,7 @@ impl AppState {
             pending_system_print: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
-            scene_move_target: None,
-            structural_move_target: None,
+            outline_movement: OutlineMovementState::default(),
             prose_move_target: None,
             editor: DocumentBuffers::default(),
             mode: None,
@@ -13047,12 +13047,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 return Ok(false);
             }
-            if s.structural_move_target.is_some() {
-                let moving = s.structural_move_target.unwrap();
+            if let Some(moving) = s.outline_movement.structural_target() {
                 let destinations = s.author_structural_move_destinations(moving)?;
                 match k.code {
                     KeyCode::Esc => {
-                        s.structural_move_target = None;
+                        s.outline_movement.clear();
                         s.mode = None;
                         s.prompt.clear();
                         s.message = "Move cancelled · outline structure was not changed".into();
@@ -13079,13 +13078,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 return Ok(false);
             }
             let destinations = s
-                .scene_move_target
+                .outline_movement
+                .scene_target()
                 .map(|scene| s.author_scene_move_destinations(scene))
                 .transpose()?
                 .unwrap_or_default();
             match k.code {
                 KeyCode::Esc => {
-                    let target = s.scene_move_target.take();
+                    let target = s.outline_movement.take_scene_target();
                     s.mode = None;
                     s.prompt.clear();
                     if let Some(scene) = target {
@@ -13112,13 +13112,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     );
                 }
                 KeyCode::Enter if !destinations.is_empty() => {
-                    if let (Some(scene), Some((destination, label))) =
-                        (s.scene_move_target, destinations.get(s.selected))
-                        && s.app.get_scene(scene)?.parent_scene_id
-                            == match destination {
-                                OutlineDestination::Scene(id) => Some(*id),
-                                _ => None,
-                            }
+                    if let (Some(scene), Some((destination, label))) = (
+                        s.outline_movement.scene_target(),
+                        destinations.get(s.selected),
+                    ) && s.app.get_scene(scene)?.parent_scene_id
+                        == match destination {
+                            OutlineDestination::Scene(id) => Some(*id),
+                            _ => None,
+                        }
                         && match destination {
                             OutlineDestination::Book => {
                                 let record = s.app.get_scene(scene)?;
@@ -13133,7 +13134,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         }
                     {
                         let scene_title = s.app.get_scene(scene)?.scene.title;
-                        s.scene_move_target = None;
+                        s.outline_movement.clear();
                         s.mode = None;
                         s.prompt.clear();
                         s.message = format!(
@@ -13143,7 +13144,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         return Ok(false);
                     }
                     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
-                        let scene = s.scene_move_target.ok_or("no scene selected for moving")?;
+                        let scene = s
+                            .outline_movement
+                            .scene_target()
+                            .ok_or("no scene selected for moving")?;
                         let destination = destinations
                             .get(s.selected)
                             .ok_or("no destination outline item selected")?;
@@ -13166,7 +13170,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.message = format!("Moved scene to {}", destination.1);
                         Ok(())
                     })();
-                    s.scene_move_target = None;
+                    s.outline_movement.clear();
                     s.mode = None;
                     s.prompt.clear();
                     if let Err(error) = result {

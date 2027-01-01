@@ -183,3 +183,6 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep pane split-ratio values behind `PaneLayoutRatios` operations and
   projections. Session snapshots may retain serialized horizontal/vertical
   fields for compatibility, but raw ratio state belongs to the layout owner.
+- Keep the active Scene/structural destination-move identity in
+  `OutlineMovementState`. The typed owner permits one destination move target
+  at a time; do not reintroduce parallel raw target fields on `AppState`.
