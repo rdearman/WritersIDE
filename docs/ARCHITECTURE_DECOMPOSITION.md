@@ -1368,3 +1368,26 @@ production PTY test `write_or_die_setup_is_discoverable_and_starts_from_the_prod
 passed 1/1 (14.68 seconds after a 28.95-second test binary build). Targeted
 rustfmt and diff checks passed. This validates the setup/recovery route only;
 it is not complete Write or Die qualification or human acceptance.
+
+### Scene Cards rendering extraction
+
+The Scene Cards collection renderer and workspace composition function now
+live in `scene_cards_rendering.rs`. The row projection and its display helpers
+moved into the existing `outline_projection.rs`, alongside canonical outline
+and scene-card identity projections. Shared tutorial, pane-frame, search and
+editor helpers were deliberately left in their current owners after the first
+extraction boundary proved broader than the Scene Cards responsibility. Both
+modules still depend on the terminal `AppState` projection; narrowing that
+boundary remains future decomposition work.
+
+`main.rs` is 50,916 lines, `outline_projection.rs` is 1,872 lines and
+`scene_cards_rendering.rs` is 80 lines. Serial terminal `cargo check --locked
+--offline -p writers-ide-terminal` passed after the row projection move. The
+focused state/render test
+`tests::outline::scene_cards_render_one_hierarchy_with_independent_inclusion_state`
+passed 1/1, and the production PTY workflow
+`scene_cards_can_change_a_chapter_type_through_the_production_pty` passed 1/1
+in 12.95 seconds after a 1m00s test-binary build. Targeted rustfmt passed after
+all moves. An initial overly broad extraction also captured shared helpers and
+failed to compile; it was reverted before the successful narrow extraction.
+No assertions were changed.

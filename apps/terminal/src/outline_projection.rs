@@ -1555,3 +1555,318 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
         })
         .collect()
 }
+
+// Scene Cards collection rows share the canonical outline and manuscript order.
+#[cfg(test)]
+pub(super) fn scene_card_rows(s: &AppState, included: bool) -> Vec<SceneCardRow> {
+    scene_card_rows_for_pane(s, s, included)
+}
+
+pub(super) fn scene_card_rows_for_pane(
+    s: &AppState,
+    pane: &PaneState,
+    included: bool,
+) -> Vec<SceneCardRow> {
+    scene_card_rows_result(s, pane, Some(included))
+        .unwrap_or_else(|error| vec![(None, None, format!("Scene Cards unavailable: {error}"))])
+}
+
+pub(super) fn all_scene_card_rows_for_pane(s: &AppState, pane: &PaneState) -> Vec<SceneCardRow> {
+    scene_card_rows_result(s, pane, None)
+        .unwrap_or_else(|error| vec![(None, None, format!("Scene Cards unavailable: {error}"))])
+}
+
+fn scene_card_rows_result(
+    s: &AppState,
+    pane: &PaneState,
+    included_filter: Option<bool>,
+) -> Result<Vec<SceneCardRow>, Box<dyn std::error::Error>> {
+    let placements = s
+        .app
+        .list_scene_placement_summaries(pane.removed_scenes_list)?
+        .into_iter()
+        .map(|placement| (placement.scene_id, placement))
+        .collect::<BTreeMap<_, _>>();
+    let filter_matches = pane
+        .outline_filter_query
+        .map(|query| s.app.run_scene_query(query))
+        .transpose()?
+        .map(|ids| ids.into_iter().collect::<BTreeSet<_>>());
+    let nodes = s.app.list_structural_nodes()?;
+    let status_definitions = s.app.list_manuscript_statuses()?;
+    if pane.removed_scenes_list {
+        return Ok(s
+            .removed_scene_rows
+            .iter()
+            .map(|(id, title, status, words)| {
+                let placement = placements.get(id);
+                let chapter = placement
+                    .and_then(|placement| placement.parent_id)
+                    .and_then(|chapter| nodes.iter().find(|node| node.id == chapter));
+                let location = chapter.map_or_else(
+                    || {
+                        if placement.is_some() {
+                            "Book"
+                        } else {
+                            "Unplaced"
+                        }
+                    },
+                    |node| node.title.as_str(),
+                );
+                (
+                    Some(*id),
+                    chapter.map(|node| node.id),
+                    format!(
+                        "{title}\n{} · {} · {words} words",
+                        location,
+                        manuscript_status_label(*status, &status_definitions),
+                    ),
+                )
+            })
+            .collect());
+    }
+    let excluded = s
+        .app
+        .list_excluded_scene_ids()?
+        .into_iter()
+        .collect::<BTreeSet<_>>();
+    let scope = pane
+        .outline_root
+        .map(|root| structural_subtree_ids(&nodes, root));
+    let mut nodes = nodes;
+    nodes.retain(|node| scope.as_ref().is_none_or(|ids| ids.contains(&node.id)));
+    let synopses = s
+        .app
+        .list_scene_synopses(false)?
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
+    let node_positions = nodes
+        .iter()
+        .map(|node| (node.id, (node.parent_id, node.position)))
+        .collect::<BTreeMap<_, _>>();
+    nodes.sort_by_key(|node| structural_node_order_path(node, &node_positions));
+    let scenes = s
+        .scenes
+        .iter()
+        .filter(|(id, ..)| {
+            filter_matches.as_ref().is_none_or(|ids| ids.contains(id))
+                && scope.as_ref().is_none_or(|ids| {
+                    placements
+                        .get(id)
+                        .and_then(|placement| placement.parent_id)
+                        .is_some_and(|chapter| ids.contains(&chapter))
+                })
+        })
+        .filter(|(id, _, _, _)| {
+            included_filter.is_none_or(|included| excluded.contains(id) != included)
+        })
+        .map(|(id, title, status, words)| {
+            let synopsis = synopses
+                .get(id)
+                .ok_or_else(|| format!("Scene metadata is unavailable for “{title}”"))?;
+            let chapter = placements
+                .get(id)
+                .and_then(|placement| placement.parent_id)
+                .and_then(|chapter| nodes.iter().find(|node| node.id == chapter))
+                .map(|node| (node.id, node.title.clone()));
+            Ok((
+                *id,
+                chapter,
+                title,
+                manuscript_status_label(*status, &status_definitions),
+                s.displayed_scene_words(*id, *words),
+                synopsis.clone(),
+            ))
+        })
+        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+    let unplaced_ids = s
+        .app
+        .list_unplaced_scene_ids(pane.removed_scenes_list)?
+        .into_iter()
+        .collect::<BTreeSet<_>>();
+    let mut rows = Vec::new();
+    let mut counters = BTreeMap::<Option<NodeId>, usize>::new();
+    let mut unplaced_heading_shown = false;
+    let rows_in_outline = outline_rows_for_pane(s, pane);
+    let has_scene_in_branch = |node_id: NodeId| {
+        scenes.iter().any(|(_, scene_parent, ..)| {
+            scene_parent.as_ref().is_some_and(|(parent, _)| {
+                *parent == node_id || structural_node_is_descendant(*parent, node_id, &nodes)
+            })
+        })
+    };
+    let has_book_scenes = scenes.iter().any(|(id, parent, ..)| {
+        parent.is_none()
+            && placements
+                .get(id)
+                .is_some_and(|placement| placement.parent_id.is_none())
+    });
+    for row in rows_in_outline {
+        match row {
+            OutlineRow::Book(id) => {
+                if included_filter.is_none() || included_filter == Some(true) || has_book_scenes {
+                    rows.push((
+                        None,
+                        None,
+                        format!(
+                            "── Book: {} ──{}",
+                            s.app.get_project()?.title,
+                            outline_book_column_suffix(
+                                s,
+                                id,
+                                &pane.outliner_columns,
+                                &pane.outliner_column_widths,
+                            )
+                        ),
+                    ));
+                }
+            }
+            OutlineRow::Section { id, title, .. } => {
+                let Some(node) = nodes.iter().find(|node| node.id == id) else {
+                    continue;
+                };
+                if included_filter.is_none()
+                    || included_filter == Some(true)
+                    || has_scene_in_branch(id)
+                {
+                    rows.push((
+                        None,
+                        None,
+                        format!(
+                            "── Section: {title} ──{}",
+                            outline_structural_column_suffix(
+                                s,
+                                node,
+                                story_core::CustomFieldOwner::Section(id),
+                                &pane.outliner_columns,
+                                &pane.outliner_column_widths,
+                            )
+                        ),
+                    ));
+                }
+            }
+            OutlineRow::Chapter { id, title, .. } => {
+                let Some(node) = nodes.iter().find(|node| node.id == id) else {
+                    continue;
+                };
+                if included_filter.is_none()
+                    || included_filter == Some(true)
+                    || has_scene_in_branch(id)
+                {
+                    let indentation = if node.parent_id.is_some() { "   " } else { "" };
+                    rows.push((
+                        None,
+                        Some(id),
+                        format!(
+                            "{indentation}── {title} ──{}",
+                            outline_structural_column_suffix(
+                                s,
+                                node,
+                                story_core::CustomFieldOwner::Chapter(id),
+                                &pane.outliner_columns,
+                                &pane.outliner_column_widths,
+                            )
+                        ),
+                    ));
+                }
+            }
+            OutlineRow::Scene(id) => {
+                let Some((_, parent, title, status, words, synopsis)) =
+                    scenes.iter().find(|scene| scene.0 == id)
+                else {
+                    continue;
+                };
+                if unplaced_ids.contains(&id) && !unplaced_heading_shown {
+                    rows.push((None, None, "── Unplaced ──".to_owned()));
+                    unplaced_heading_shown = true;
+                }
+                let parent_id = parent.as_ref().map(|(parent, _)| *parent);
+                let number = counters.entry(parent_id).or_default();
+                *number += 1;
+                let optional_columns = pane
+                    .outliner_columns
+                    .iter()
+                    .copied()
+                    .filter(|column| {
+                        !matches!(
+                            column,
+                            OutlinerColumn::Inclusion
+                                | OutlinerColumn::Status
+                                | OutlinerColumn::ActualWords
+                                | OutlinerColumn::Synopsis
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let extra = outline_scene_column_suffix(
+                    s,
+                    id,
+                    &optional_columns,
+                    &pane.outliner_column_widths,
+                );
+                let is_included = s.app.scene_is_included(id)?;
+                let mut card =
+                    scene_card_text(*number, title, status, *words, synopsis, is_included);
+                if !extra.is_empty() {
+                    card.push_str("\n│ ");
+                    card.push_str(extra.trim_start_matches(" · "));
+                }
+                rows.push((Some(id), None, card));
+            }
+            OutlineRow::ContentUnit(_) => {}
+        }
+    }
+    Ok(rows)
+}
+
+pub(super) fn manuscript_status_label(
+    status: SceneStatus,
+    definitions: &[story_core::ManuscriptStatusDefinition],
+) -> String {
+    definitions
+        .iter()
+        .find(|definition| definition.status == status)
+        .map(|definition| definition.label.clone())
+        .unwrap_or_else(|| match status {
+            SceneStatus::Imported => "Imported".into(),
+            SceneStatus::Archived => "Archived".into(),
+            _ => status.as_str(),
+        })
+}
+
+fn structural_node_order_path(
+    node: &story_storage::StructuralNodeSummary,
+    positions: &BTreeMap<story_core::NodeId, (Option<story_core::NodeId>, u32)>,
+) -> Vec<u32> {
+    let mut path = Vec::new();
+    let mut current = Some(node.id);
+    while let Some(id) = current {
+        let Some((parent, position)) = positions.get(&id).copied() else {
+            break;
+        };
+        path.push(position);
+        current = parent;
+    }
+    path.reverse();
+    path
+}
+
+fn scene_card_text(
+    number: usize,
+    title: &str,
+    status: &str,
+    words: u32,
+    synopsis: &str,
+    included: bool,
+) -> String {
+    let inclusion = if included { "Included" } else { "Excluded" };
+    let preview = synopsis.trim();
+    if preview.is_empty() {
+        format!(
+            "┌─ {number}  {title}\n│ {inclusion} · {status} · {words} words\n└────────────────────────────"
+        )
+    } else {
+        format!(
+            "┌─ {number}  {title}\n│ {inclusion} · {status} · {words} words\n│ {preview}\n└────────────────────────────"
+        )
+    }
+}
