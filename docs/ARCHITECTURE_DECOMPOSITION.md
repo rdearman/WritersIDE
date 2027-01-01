@@ -977,6 +977,25 @@ tests for quitting without saving after an external conflict and resolving a
 modified scratch buffer through Save/Discard/Cancel both passed (1/1 each,
 4.22 s and 4.93 s). No full T4 run was started.
 
+### Publication workflow extraction
+
+Book metadata navigation, Quick Compile setup/output tracking, publication
+profile and replacement management, item presentation settings and compile
+configuration dialogue methods now live in `publication_workflow.rs`. The
+module retains the existing `WriterApp` compiler and recipe operations; it
+owns only terminal interaction and workflow sequencing. `main.rs` is 53,908
+lines and the publication module is 588 lines. A normalized comparison found
+the moved method bodies identical to the immediately preceding source.
+
+Terminal check passed. The focused Quick Compile unit test and the publication
+heading/TOC/endnote unit test passed 1/1 each. The production heading/TOC PTY
+failed 0/1 at its assertion that the initial “Imported group headings” value
+is Hide. Current `EditionRecipe` defaults `include_group_titles` to true;
+Sections default hidden separately. The extraction did not change the method
+bodies, so this is recorded as an existing expectation/default mismatch for
+product-scope triage, not an extraction regression. No correction was made in
+this decomposition increment. No full T4 run was started.
+
 ### Semantic table editing extraction
 
 Markdown table parsing, cursor-to-cell/table context resolution, table-row
