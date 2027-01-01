@@ -5,6 +5,7 @@ use crate::{
     QUIT_INSPECTION_FAILED_PROMPT, QUIT_SCRATCH_RESOLUTION_PROMPT, ScratchDiscardPolicy,
     forget_recent_project, is_staged_project, onboarding, trace_backup_transition, welcome_panel,
 };
+use crossterm::event::{KeyCode, KeyEvent};
 use std::{
     env, fs,
     path::Path,
@@ -615,4 +616,89 @@ impl AppState {
             ));
         }
     }
+}
+
+// Backup failure and in-progress cancellation choices for close/open flows.
+
+pub(super) fn handle_backup_failure_key(state: &mut AppState, key: KeyEvent) -> bool {
+    if state.prompt.starts_with("Backup is still running")
+        && !matches!(key.code, KeyCode::Char('x' | 'X'))
+    {
+        if key.code == KeyCode::Esc {
+            let opening_project = state.prompt.contains("Open Anyway");
+            let closing_project = state.prompt.contains("Close Anyway");
+            state.mode = None;
+            state.prompt.clear();
+            state.message = if opening_project {
+                "Project open cancelled; the backup continues in the background".into()
+            } else if closing_project {
+                "Project close cancelled; the backup continues in the background".into()
+            } else {
+                "Exit cancelled; the backup continues in the background".into()
+            };
+        }
+        // The worker has not completed, so Retry is not offered and cannot
+        // start a second writer against the same project/destination.
+        return false;
+    }
+    if state.prompt.starts_with("Creating required") {
+        if key.code == KeyCode::Esc {
+            let opening_project = state.prompt.contains("project-switch");
+            let closing_project = state.prompt.contains("project-close");
+            state.mode = None;
+            state.prompt.clear();
+            state.message = if opening_project {
+                "Project switch cancelled; the current project remains open while the backup finishes"
+                    .into()
+            } else if closing_project {
+                "Project close cancelled; the verified backup will finish in the background".into()
+            } else {
+                "Exit cancelled; the verified backup will finish in the background".into()
+            };
+        }
+        return false;
+    }
+
+    let opening_project = state.prompt.contains("Open Anyway");
+    let closing_project = state.prompt.contains("Close Anyway");
+    let project_transition = opening_project || closing_project;
+    match key.code {
+        KeyCode::Esc => {
+            state.mode = None;
+            state.prompt.clear();
+            state.message = if opening_project {
+                "Project open cancelled; the current project remains open after backup failure"
+                    .into()
+            } else if closing_project {
+                "Project close cancelled; the project remains open after backup failure".into()
+            } else {
+                "Exit cancelled; the project remains open after backup failure".into()
+            };
+        }
+        KeyCode::Char('r' | 'R') => {
+            state.mode = None;
+            state.prompt.clear();
+            state.message = "Retrying the required whole-project backup…".into();
+        }
+        KeyCode::Char('x' | 'X') => {
+            state.mode = None;
+            state.prompt.clear();
+            if opening_project {
+                state.message =
+                    "Opening the selected project without a verified backup by explicit choice"
+                        .into();
+            } else if closing_project {
+                state.message =
+                    "Closing project without a verified backup by explicit choice".into();
+                state.abandon_unsaved_project_changes = true;
+            } else {
+                state.abandon_unsaved_project_changes = true;
+                state.quit_requested = true;
+                state.message = "Exiting without the requested backup by explicit choice".into();
+                return !project_transition;
+            }
+        }
+        _ => {}
+    }
+    false
 }

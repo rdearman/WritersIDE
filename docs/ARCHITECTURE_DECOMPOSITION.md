@@ -1698,3 +1698,17 @@ terminal cargo check passed in 11.88 seconds. Existing key-routing regressions
 and `tests::interaction_and_commands::window_prefix_p_opens_a_selectable_layout_dialog_and_enter_loads_it`
 passed 1/1 each; test compilation took 2m00s and executions took 1.15s and
 0.91s. No full T4 run or UAT package was started.
+
+### Backup failure interaction extraction
+
+The key-state handler for in-progress and failed required backups now lives in
+`project_lifecycle_workflow.rs`, next to save/close/quit transitions. It
+retains explicit retry, cancel and continue-without-backup choices and the
+existing guard against starting concurrent backup writers. The handler still
+feeds the same application lifecycle flags consumed by the root event loop.
+
+`main.rs` is 43,623 lines and `project_lifecycle_workflow.rs` is 704 lines.
+Serial terminal cargo check passed in 19.42 seconds. The existing regression
+`tests::pane_identity::backup_failure_override_precedes_stale_focus_key_guard`
+passed 1/1; test compilation took 2m03s and execution took 0.69s. No full T4
+run or UAT package was started.
