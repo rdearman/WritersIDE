@@ -2299,3 +2299,20 @@ The measured package formatting check `cargo fmt -p writers-ide-terminal --
 the current post-extraction measurement; historical initial memory exhaustion
 is recorded in the baseline section above. No full T4 run or UAT package was
 started.
+
+### Unicode review projection extraction
+
+Unicode scope labels, policy choice mapping, finding generation and review text
+projection now live in `unicode_workflow.rs` alongside scan and correction
+lifecycle. Terminal menu/state handlers call these shared workflow helpers;
+Unicode policy and normalization behavior remain unchanged.
+
+Serial terminal cargo check passed in 7.37 seconds (the only subsequent change
+was narrowing test-only imports). Focused unit regressions
+`unicode_inspection_scopes_respect_the_selected_outline_branch` and
+`unicode_policy_dialog_saves_language_override_and_applies_explicit_insertion_policy`
+passed (1/1 each, 0.72 and 0.69 seconds; test-binary compilation 35.18
+seconds). Production PTY
+`inspect_unicode_normalises_only_the_explicit_occurrence_through_the_production_pty`
+passed (1/1, 8.97 seconds; target compilation 1m09s). Formatting and scoped
+diff checks passed. No full T4 or UAT package was started.

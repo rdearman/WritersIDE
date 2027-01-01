@@ -256,6 +256,12 @@ mod session_lifecycle;
 mod session_recovery;
 mod timeline_workspace;
 mod unicode_workflow;
+#[cfg(test)]
+use unicode_workflow::unicode_findings;
+use unicode_workflow::{
+    unicode_policy_choice_index, unicode_policy_from_choice, unicode_policy_label,
+    unicode_scope_label_for_state,
+};
 mod workspace_preferences;
 mod workspace_projection;
 mod workspace_rendering;
@@ -27671,106 +27677,6 @@ fn draw_special_character_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppStat
         Paragraph::new("Type to search · U+XXXX enters a code point · Enter inserts · Esc cancels"),
         chunks[2],
     );
-}
-
-fn unicode_scope_label(scope: UnicodeInspectionScope) -> &'static str {
-    match scope {
-        UnicodeInspectionScope::CurrentDocument => "Current document",
-        UnicodeInspectionScope::SelectedBranch => "Selected branch",
-        UnicodeInspectionScope::EntireManuscript => "Entire manuscript",
-    }
-}
-
-fn unicode_scope_label_for_state(state: &AppState, scope: UnicodeInspectionScope) -> String {
-    if scope == UnicodeInspectionScope::CurrentDocument
-        && state
-            .focused_registered_pane()
-            .is_some_and(|pane| pane.continuous_edit.is_some())
-    {
-        "Current continuous view".into()
-    } else {
-        unicode_scope_label(scope).into()
-    }
-}
-
-fn unicode_policy_choice_index(policy: story_core::unicode_hygiene::UnicodeInputPolicy) -> usize {
-    match policy {
-        story_core::unicode_hygiene::UnicodeInputPolicy::Preserve => 0,
-        story_core::unicode_hygiene::UnicodeInputPolicy::Review => 1,
-        story_core::unicode_hygiene::UnicodeInputPolicy::Normalise => 2,
-    }
-}
-
-fn unicode_policy_from_choice(index: usize) -> story_core::unicode_hygiene::UnicodeInputPolicy {
-    match index {
-        0 => story_core::unicode_hygiene::UnicodeInputPolicy::Preserve,
-        2 => story_core::unicode_hygiene::UnicodeInputPolicy::Normalise,
-        _ => story_core::unicode_hygiene::UnicodeInputPolicy::Review,
-    }
-}
-
-fn unicode_policy_label(policy: story_core::unicode_hygiene::UnicodeInputPolicy) -> &'static str {
-    match policy {
-        story_core::unicode_hygiene::UnicodeInputPolicy::Preserve => "Preserve unusual text",
-        story_core::unicode_hygiene::UnicodeInputPolicy::Review => "Review before insertion",
-        story_core::unicode_hygiene::UnicodeInputPolicy::Normalise => {
-            "Normalise only unambiguous whitespace"
-        }
-    }
-}
-
-fn unicode_findings(documents: &[UnicodeReviewDocument]) -> Vec<UnicodeReviewFinding> {
-    documents
-        .iter()
-        .enumerate()
-        .flat_map(|(document, source)| {
-            story_core::unicode_hygiene::inspect(&source.source_text, Some(&source.language))
-                .into_iter()
-                .map(move |finding| UnicodeReviewFinding { document, finding })
-        })
-        .collect()
-}
-
-fn unicode_review_text(
-    documents: &[UnicodeReviewDocument],
-    findings: &[UnicodeReviewFinding],
-    selected: usize,
-) -> String {
-    if findings.is_empty() {
-        return "No unusual Unicode whitespace or controls found. Manuscript unchanged.".into();
-    }
-    findings
-        .iter()
-        .enumerate()
-        .filter_map(|(index, entry)| {
-            let document = documents.get(entry.document)?;
-            let finding = &entry.finding;
-            let action = match finding.action {
-                story_core::unicode_hygiene::HygieneAction::NormalizeLineEnding => {
-                    "normalise line ending"
-                }
-                story_core::unicode_hygiene::HygieneAction::ReplaceWithSpace => {
-                    "replace with ordinary space"
-                }
-                story_core::unicode_hygiene::HygieneAction::Remove => "remove if unintended",
-                story_core::unicode_hygiene::HygieneAction::Review => {
-                    "review; preserve unless intentional change"
-                }
-                story_core::unicode_hygiene::HygieneAction::Inspect => "inspect; no automatic edit",
-            };
-            Some(format!(
-                "{} {} · {} {} · line {}, column {} · {}",
-                if index == selected { "›" } else { " " },
-                document.title,
-                finding.code_point,
-                finding.name,
-                finding.line,
-                finding.column,
-                action
-            ))
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 fn planning_board_bounds(items: &[story_storage::PlanningBoardItemRecord]) -> ([f64; 2], [f64; 2]) {
