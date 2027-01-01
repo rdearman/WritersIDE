@@ -1,5 +1,70 @@
 use super::*;
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct TextExpansionFile {
+    pub(super) text_expansion: TextExpansionConfig,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct EditorPreferencesFile {
+    editor: EditorPreferences,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct TextExpansionConfig {
+    pub(super) enabled: bool,
+    pub(super) triggers: Vec<String>,
+    pub(super) mappings: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct EditorPreferences {
+    pub(super) line_ending: String,
+    pub(super) indentation: String,
+    pub(super) indent_width: usize,
+    #[serde(default)]
+    pub(super) show_formatting_marks: bool,
+    #[serde(default = "default_rendered_markdown")]
+    pub(super) rendered_markdown: bool,
+    pub(super) contextual_help: bool,
+    #[serde(default)]
+    pub(super) recent_special_characters: Vec<String>,
+    #[serde(default = "default_date_format")]
+    pub(super) date_format: String,
+    #[serde(default = "default_custom_date_format")]
+    pub(super) custom_date_format: String,
+    #[serde(default = "default_time_format")]
+    pub(super) time_format: String,
+    #[serde(default = "default_time_zone")]
+    pub(super) time_zone: String,
+    #[serde(default = "default_automatic_backups")]
+    pub(super) automatic_backups: bool,
+    #[serde(default = "default_backup_interval_minutes")]
+    pub(super) backup_interval_minutes: u16,
+    #[serde(default = "default_backup_retention")]
+    pub(super) backup_retention: usize,
+    #[serde(default)]
+    pub(super) backup_destination: String,
+    #[serde(default = "default_backup_on_exit")]
+    pub(super) backup_on_exit: bool,
+    #[serde(default = "default_backup_on_close")]
+    pub(super) backup_on_close: bool,
+    #[serde(default = "default_backup_changed_only")]
+    pub(super) backup_changed_only: bool,
+}
+
+impl Default for TextExpansionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            triggers: vec!["space".into(), "enter".into()],
+            mappings: BTreeMap::new(),
+        }
+    }
+}
+
 pub(super) fn default_automatic_backups() -> bool {
     true
 }

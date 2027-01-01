@@ -3273,16 +3273,17 @@ The test binary compiled serially. No full T4 run or UAT package was started.
 
 ### Editor preference policy
 
-Editor preference defaults, validation and durable load/save operations, backup
-destination validation, and locale/date/time insertion policy now reside in
-`editor_preferences.rs`. The terminal retains preference-dialog interaction;
-formatting and persistence rules are separated from that UI. The existing
-`EditorPreferences` record remains the shared serialized model, and date/time
-insertion uses the subsystem-owned `DateTimeInsertion` type. Serial
-`cargo check` passed in 9.19 s; project preference save/reopen and deterministic
-regional date-format tests passed (1/1 each; 0.69 s and under 0.01 s) after a
-1m33s serial test-target rebuild. Formatting passed. No full T4 run or UAT
-package was started.
+Editor preference defaults, serialized models, validation and durable load/save
+operations, backup destination validation, and locale/date/time insertion
+policy now reside in `editor_preferences.rs`. The terminal retains
+preference-dialog interaction; formatting and persistence rules are separated
+from that UI. The subsystem owns `EditorPreferences`, `TextExpansionConfig`
+and `DateTimeInsertion` models while retaining the same serialized fields.
+Serial `cargo check` passed in 5.68 s after the model move. Project preference
+save/reopen and personal text-expansion precedence tests passed (1/1 each; 0.78
+and 0.01 s) after a 2m06s serial test-target rebuild. The earlier deterministic
+regional date-format test also passed (1/1). Formatting passed. No full T4 run
+or UAT package was started.
 
 ### Terminal runtime lifecycle
 
@@ -3341,9 +3342,9 @@ full T4 run or UAT package was started.
 
 ### Current decomposition checkpoint
 
-The terminal root is now 16,639 lines; `terminal_runtime.rs` (1,124 lines),
+The terminal root is now 16,571 lines; `terminal_runtime.rs` (1,124 lines),
 `command_input_workflow.rs` (1,113 lines), `menu_workflow.rs` (1,438 lines),
-`editor_preferences.rs` (420 lines), `outline_dialog_rendering.rs` (211
+`editor_preferences.rs` (485 lines), `outline_dialog_rendering.rs` (211
 lines), and `session_snapshot.rs` (350 lines) hold the extracted
 responsibilities described above. `main.rs` is
 substantially smaller than the initial 141,620

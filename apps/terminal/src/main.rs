@@ -425,11 +425,8 @@ use editor_ops::{
     markdown_image_alt_range, parse_table_dimensions, uniform_inline_format_state_for_range,
 };
 use editor_preferences::{
-    DateTimeInsertion, default_automatic_backups, default_backup_changed_only,
-    default_backup_interval_minutes, default_backup_on_close, default_backup_on_exit,
-    default_backup_retention, default_custom_date_format, default_date_format,
-    default_rendered_markdown, default_time_format, default_time_zone, format_insert_date_time,
-    load_editor_preferences, save_editor_preferences, system_date_locale,
+    DateTimeInsertion, EditorPreferences, TextExpansionConfig, TextExpansionFile,
+    format_insert_date_time, load_editor_preferences, save_editor_preferences, system_date_locale,
     validate_backup_destination, validate_custom_date_format, validate_editor_preferences,
 };
 pub(crate) use editor_workspace::continuous_editor_view;
@@ -2910,71 +2907,6 @@ struct EditorBookmark {
 struct ResolvedEditorBookmark {
     scene_id: SceneId,
     cursor: (usize, usize),
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-struct TextExpansionFile {
-    text_expansion: TextExpansionConfig,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-struct EditorPreferencesFile {
-    editor: EditorPreferences,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-struct TextExpansionConfig {
-    enabled: bool,
-    triggers: Vec<String>,
-    mappings: BTreeMap<String, String>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(default)]
-struct EditorPreferences {
-    line_ending: String,
-    indentation: String,
-    indent_width: usize,
-    #[serde(default)]
-    show_formatting_marks: bool,
-    #[serde(default = "default_rendered_markdown")]
-    rendered_markdown: bool,
-    contextual_help: bool,
-    #[serde(default)]
-    recent_special_characters: Vec<String>,
-    #[serde(default = "default_date_format")]
-    date_format: String,
-    #[serde(default = "default_custom_date_format")]
-    custom_date_format: String,
-    #[serde(default = "default_time_format")]
-    time_format: String,
-    #[serde(default = "default_time_zone")]
-    time_zone: String,
-    #[serde(default = "default_automatic_backups")]
-    automatic_backups: bool,
-    #[serde(default = "default_backup_interval_minutes")]
-    backup_interval_minutes: u16,
-    #[serde(default = "default_backup_retention")]
-    backup_retention: usize,
-    #[serde(default)]
-    backup_destination: String,
-    #[serde(default = "default_backup_on_exit")]
-    backup_on_exit: bool,
-    #[serde(default = "default_backup_on_close")]
-    backup_on_close: bool,
-    #[serde(default = "default_backup_changed_only")]
-    backup_changed_only: bool,
-}
-
-impl Default for TextExpansionConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            triggers: vec!["space".into(), "enter".into()],
-            mappings: BTreeMap::new(),
-        }
-    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
