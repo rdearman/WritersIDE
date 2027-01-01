@@ -3270,3 +3270,16 @@ module re-export. Serial `cargo check` passed before test compilation, and the
 focused command-palette dispatch and configurable menu-chord PTY/unit workflows
 passed (1/1 each; 1.26 and 0.75 s). Formatting and `git diff --check` passed.
 The test binary compiled serially. No full T4 run or UAT package was started.
+
+### Editor preference policy
+
+Editor preference defaults, validation and durable load/save operations, backup
+destination validation, and locale/date/time insertion policy now reside in
+`editor_preferences.rs`. The terminal retains preference-dialog interaction;
+formatting and persistence rules are separated from that UI. The existing
+`EditorPreferences` record remains the shared serialized model, and date/time
+insertion uses the subsystem-owned `DateTimeInsertion` type. Serial
+`cargo check` passed in 9.19 s; project preference save/reopen and deterministic
+regional date-format tests passed (1/1 each; 0.69 s and under 0.01 s) after a
+1m33s serial test-target rebuild. Formatting passed. No full T4 run or UAT
+package was started.
