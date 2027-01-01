@@ -2775,10 +2775,26 @@ passed (1/1; 1.10 s execution; serial test-target compilation 1m16s).
 Formatting, diff checks and serial terminal `cargo check` passed (11.67 s for
 the check). No full T4 run or UAT package was started.
 
-At this working checkpoint, `main.rs` is 26,674 lines / 1,124,015 bytes. The
-four recently separated workflows contain 2,052 lines in total. This
+Immediately before the following Find/Replace extraction, `main.rs` was
+26,674 lines / 1,124,015 bytes. The four workflows extracted in this sequence
+contained 2,052 lines in total. This
 is a file-size measurement, not evidence that remaining AppState coupling has
 been eliminated.
+
+### Find, navigation and replacement command workflow
+
+The legacy `find`, return/next position, replace-next, scoped replacement
+preview/apply/undo, Ex substitution and direct replacement routing now lives
+with `find_replace_workflow.rs`. It uses the existing revision-aware find and
+replace methods; no search or persistence implementation was duplicated.
+
+Focused test `regex_replace_preview_uses_capture_groups_and_keeps_invalid_patterns_editable`
+passed (1/1; 0.78 s execution; serial test-target compilation 1m17s).
+Formatting, diff checks and serial non-test compilation passed. No full T4 run
+or UAT package was started.
+
+After this extraction, `main.rs` is 26,295 lines / 1,105,755 bytes and
+`find_replace_workflow.rs` is 1,274 lines / 53,507 bytes.
 
 ## Current measured checkpoint
 

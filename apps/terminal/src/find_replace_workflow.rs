@@ -874,3 +874,401 @@ impl AppState {
         }
     }
 }
+
+impl AppState {
+    /// Dispatches the legacy search/navigation/replacement command family.
+    pub(super) fn handle_find_replace_legacy_command(
+        &mut self,
+        cmd: &str,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let state = self;
+        if cmd == "return-position" {
+            state.return_to_previous_location()?;
+        } else if cmd == "next-position" {
+            state.return_to_next_location()?;
+        } else if cmd == "replace-next" {
+            state.replace_next_in_current_scene()?;
+        } else if let Some(rest) = cmd.strip_prefix("find ") {
+            let mut parts = rest.splitn(3, ' ');
+            let mode = parse_find_mode(parts.next().ok_or("use find MODE current|all PATTERN")?)?;
+            let scope = parts.next().ok_or("missing find scope")?;
+            let pattern = parts.next().ok_or("missing search pattern")?;
+            let scenes = state.scenes_for_scope(scope)?;
+            let mut found = Vec::new();
+            state.search_locations.clear();
+            state.search_result_rows.clear();
+            for record in scenes {
+                let text = state.find_navigation_text(record.scene.id, scope)?;
+                let matches = story_core::find_matches(&text, pattern, mode)?;
+                if !matches.is_empty() {
+                    let fingerprint = search_source_fingerprint(&text);
+                    for matched in &matches {
+                        state.search_locations.push((
+                            record.scene.id,
+                            matched.start,
+                            matched.end,
+                            fingerprint,
+                        ));
+                        state.search_result_rows.push(format_search_result_row(
+                            &record.scene.title,
+                            &text,
+                            matched.start,
+                        ));
+                    }
+                    found.push((record.scene.id, record.scene.title, matches.len()));
+                }
+            }
+            state.search_location_index = state.search_locations.len().saturating_sub(1);
+            if let Some((_, title, _)) = found.first() {
+                state.navigate_search_match(true)?;
+                state.message = format!(
+                    "{} match(es) in {} scene(s); F3/Shift-F3 navigates · first in {title}",
+                    state.search_locations.len(),
+                    found.len()
+                );
+            } else {
+                state.message = "No matches".into();
+            }
+        } else if let Some(rest) = cmd.strip_prefix("replace-preview ") {
+            let (head, replacement) = rest
+                .split_once(" => ")
+                .ok_or("use replace-preview MODE current|all PATTERN => REPLACEMENT")?;
+            let mut parts = head.splitn(3, ' ');
+            let mode = parse_find_mode(parts.next().ok_or("missing replace mode")?)?;
+            let scope = parts.next().ok_or("missing replace scope")?;
+            let pattern = parts.next().ok_or("missing replace pattern")?;
+            state.stage_replace_preview(
+                scope,
+                pattern,
+                replacement,
+                story_core::FindOptions {
+                    mode,
+                    case_sensitive: true,
+                    whole_word: false,
+                },
+                false,
+            )?;
+        } else if cmd == "replace-cancel" {
+            if state.pending_replace.take().is_some() {
+                state.message = "Replacement preview discarded; manuscript unchanged".into();
+            } else {
+                state.message = "There is no pending replacement preview".into();
+            }
+        } else if cmd == "replace-undo" {
+            state.undo_last_scoped_replace()?;
+        } else if cmd == "replace-apply" {
+            let targets = state
+                .pending_replace
+                .clone()
+                .ok_or("run replace-preview before replace-apply")?;
+            if targets.len() > 1
+                && targets.iter().any(|target| {
+                    state
+                        .editor
+                        .get_buffer(&format!("scene:{}", target.scene))
+                        .is_some_and(|buffer| buffer.dirty)
+                })
+            {
+                return Err(
+                    "save dirty manuscript buffers before applying a multi-scene replacement preview"
+                        .into(),
+                );
+            }
+            if state.focused_pane_buffer_is_dirty() && state.focused_assembly_draft_id().is_some() {
+                return Err(
+                    "save the dirty assembly buffer before applying a replacement preview".into(),
+                );
+            }
+            if let Some(draft_id) = state.focused_assembly_draft_id() {
+                let open_scenes = state
+                    .app
+                    .load_assembly_draft(draft_id)?
+                    .items
+                    .into_iter()
+                    .map(|item| item.scene_id)
+                    .collect::<BTreeSet<_>>();
+                if targets
+                    .iter()
+                    .any(|target| open_scenes.contains(&target.scene))
+                {
+                    return Err(
+                        "save and close the assembly buffer, then preview the replacement again"
+                            .into(),
+                    );
+                }
+            }
+            let mut disk_originals = BTreeMap::new();
+            for target in &targets {
+                let buffer_key = format!("scene:{}", target.scene);
+                let (disk_text, disk_hash) = state.app.load_scene_text(target.scene)?;
+                let current = match state.editor.get_buffer(&buffer_key) {
+                    Some(buffer) => buffer.join("\n"),
+                    None => disk_text.clone(),
+                };
+                if current != target.original {
+                    return Err(format!(
+                        "replacement preview is stale for {}; preview again",
+                        target.title
+                    )
+                    .into());
+                }
+                if disk_hash != target.expected_hash {
+                    return Err(format!(
+                        "saved manuscript changed after preview for {}; preview again",
+                        target.title
+                    )
+                    .into());
+                }
+                disk_originals.insert(target.scene, disk_text);
+            }
+            let mut prepared = Vec::new();
+            for target in targets.iter().filter(|target| {
+                target.selected_file && target.selected_matches.iter().any(|selected| *selected)
+            }) {
+                let (proposed, replacement_count) =
+                    story_core::replace_selected_matches_with_locale(
+                        &target.original,
+                        &target.pattern,
+                        &target.replacement,
+                        target.options,
+                        &target.selected_matches,
+                        &target.language_tag,
+                        target.accent_sensitive,
+                    )?;
+                let mut applied_target = target.clone();
+                let buffer = state.editor.get_buffer(&format!("scene:{}", target.scene));
+                applied_target.original = if buffer.is_some_and(|buffer| buffer.dirty) {
+                    manuscript_storage_text(&target.original, &state.editor_preferences.line_ending)
+                } else {
+                    disk_originals
+                        .get(&target.scene)
+                        .ok_or("replacement source snapshot is missing")?
+                        .clone()
+                };
+                applied_target.proposed = if buffer.is_some() {
+                    manuscript_storage_text(&proposed, &state.editor_preferences.line_ending)
+                } else {
+                    proposed
+                };
+                applied_target.replacements = replacement_count;
+                prepared.push(applied_target);
+            }
+            if prepared.is_empty() {
+                state.pending_replace = None;
+                state.message = "No replacements selected; manuscript unchanged".into();
+                return Ok(true);
+            }
+            let operation_id = uuid::Uuid::new_v4().to_string();
+            for target in &prepared {
+                if state
+                    .editor
+                    .get_buffer(&format!("scene:{}", target.scene))
+                    .is_some_and(|buffer| buffer.dirty)
+                {
+                    state.app.create_snapshot_from_text(
+                        target.scene,
+                        "Before scoped replacement (unsaved text)",
+                        &target.original,
+                        &target.expected_hash,
+                    )?;
+                }
+            }
+            if state.app.project_root().join(".git").exists() {
+                state
+                    .app
+                    .git_snapshot(&format!("Before scoped replace {operation_id}"))?;
+            }
+            let recovery = ReplaceRecoveryFile {
+                version: 1,
+                operation_id: operation_id.clone(),
+                entries: prepared
+                    .iter()
+                    .map(|target| ReplaceRecoveryEntry {
+                        scene_id: target.scene,
+                        title: target.title.clone(),
+                        original: disk_originals
+                            .get(&target.scene)
+                            .expect("prepared replacement must have a disk snapshot")
+                            .clone(),
+                        expected_hash: target.expected_hash.clone(),
+                        proposed: target.proposed.clone(),
+                    })
+                    .collect(),
+            };
+            let recovery_path = persist_replace_recovery(state.app.project_root(), &recovery)?;
+            let mut applied: Vec<(ReplaceTarget, String)> = Vec::new();
+            for applied_target in prepared.iter().cloned() {
+                match state.app.save_scene_text(
+                    applied_target.scene,
+                    Some(&applied_target.expected_hash),
+                    &applied_target.proposed,
+                ) {
+                    Ok(new_hash) => applied.push((applied_target, new_hash)),
+                    Err(error) => {
+                        let mut rollback_errors = Vec::new();
+                        let original = disk_originals
+                            .get(&applied_target.scene)
+                            .expect("failed replacement must have a disk snapshot");
+                        match state.app.load_scene_text(applied_target.scene) {
+                            Ok((current, hash))
+                                if current == *original && hash == applied_target.expected_hash => {
+                            }
+                            Ok((current, hash)) if current == applied_target.proposed => {
+                                if let Err(rollback) = state.app.save_scene_text(
+                                    applied_target.scene,
+                                    Some(&hash),
+                                    original,
+                                ) {
+                                    rollback_errors
+                                        .push(format!("{}: {rollback}", applied_target.title));
+                                }
+                            }
+                            Ok(_) => rollback_errors.push(format!(
+                                "{}: failed write changed unexpectedly",
+                                applied_target.title
+                            )),
+                            Err(inspect) => rollback_errors.push(format!(
+                                "{}: failed write state needs recovery: {inspect}",
+                                applied_target.title
+                            )),
+                        }
+                        for (previous, new_hash) in applied.iter().rev() {
+                            if let Err(rollback) = state.app.save_scene_text(
+                                previous.scene,
+                                Some(new_hash),
+                                disk_originals
+                                    .get(&previous.scene)
+                                    .expect("applied replacement must have a disk snapshot"),
+                            ) {
+                                rollback_errors.push(format!("{}: {rollback}", previous.title));
+                            }
+                        }
+                        state.pending_replace = None;
+                        if rollback_errors.is_empty() {
+                            return Err(format!(
+                                "replacement failed; earlier files were restored, and recovery was retained for reopening: {error}"
+                            )
+                            .into());
+                        }
+                        return Err(format!(
+                            "replacement failed: {error}; rollback needs attention for {}; recovery was retained for reopening",
+                            rollback_errors.join(", ")
+                        )
+                        .into());
+                    }
+                }
+            }
+            let replacements = prepared
+                .iter()
+                .map(|target| target.replacements)
+                .sum::<usize>();
+            let changed_files = prepared.len();
+            let undo_entries = prepared
+                .iter()
+                .map(|target| {
+                    let after_hash = applied
+                        .iter()
+                        .find(|(applied_target, _)| applied_target.scene == target.scene)
+                        .map(|(_, hash)| hash.clone())
+                        .ok_or("applied replacement is missing its new content hash")?;
+                    Ok(ReplaceUndoEntry {
+                        scene_id: target.scene,
+                        title: target.title.clone(),
+                        before: target.original.clone(),
+                        after: target.proposed.clone(),
+                        after_hash,
+                    })
+                })
+                .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+            persist_replace_undo(
+                state.app.project_root(),
+                &ReplaceUndoFile {
+                    version: 1,
+                    operation_id: operation_id.clone(),
+                    entries: undo_entries,
+                },
+            )?;
+            remove_replace_recovery(&recovery_path)?;
+            for (target, hash) in &applied {
+                let buffer_key = format!("scene:{}", target.scene);
+                if let Some(buffer) = state.editor.get_buffer_mut(&buffer_key) {
+                    buffer.replace_lines(manuscript_editor_lines(&target.proposed));
+                    buffer.saved_hash = hash.clone();
+                    buffer.dirty = false;
+                    buffer.undo_stack.clear();
+                    buffer.redo_stack.clear();
+                }
+            }
+            state.pending_replace = None;
+            state.message =
+                format!("Applied {replacements} replacement(s) to {changed_files} scene(s)");
+        } else if let Some(substitution) = parse_ex_substitution(cmd)? {
+            state.execute_ex_substitution(substitution)?;
+        } else if let Some(rest) = cmd.strip_prefix("replace ") {
+            state.search_locations.clear();
+            state.search_result_rows.clear();
+            let (head, replacement) = rest
+                .split_once(" => ")
+                .ok_or("use replace MODE current|all PATTERN => REPLACEMENT")?;
+            let mut parts = head.splitn(3, ' ');
+            let mode = parse_find_mode(parts.next().ok_or("missing replace mode")?)?;
+            let scope = parts.next().ok_or("missing replace scope")?;
+            let pattern = parts.next().ok_or("missing replace pattern")?;
+            if scope == "open" && state.focused_assembly_draft_id().is_some() {
+                return Err(
+                    "save and close the assembly buffer before replacing scene text".into(),
+                );
+            }
+            let scenes = state.scenes_for_scope(scope)?;
+            if scenes.len() > 1 {
+                return Err(
+                    "multi-scene replacement requires replace-preview followed by replace-apply; no files were changed"
+                        .into(),
+                );
+            }
+            let mut changed = 0usize;
+            let mut replacements = 0usize;
+            for record in scenes {
+                let (text, hash) = state.find_scope_text(record.scene.id, scope)?;
+                let (updated, count) =
+                    story_core::replace_matches(&text, pattern, replacement, mode)?;
+                if count != 0 {
+                    let buffer_key = format!("scene:{}", record.scene.id);
+                    let buffer = state.editor.get_buffer(&buffer_key);
+                    let disk_text = if buffer.is_some() {
+                        manuscript_storage_text(&updated, &state.editor_preferences.line_ending)
+                    } else {
+                        updated
+                    };
+                    if buffer.is_some_and(|buffer| buffer.dirty) {
+                        let before =
+                            manuscript_storage_text(&text, &state.editor_preferences.line_ending);
+                        state.app.create_snapshot_from_text(
+                            record.scene.id,
+                            "Before replacement (unsaved text)",
+                            &before,
+                            &hash,
+                        )?;
+                    }
+                    let saved_hash =
+                        state
+                            .app
+                            .save_scene_text(record.scene.id, Some(&hash), &disk_text)?;
+                    changed += 1;
+                    replacements += count;
+                    if state.editor.get_buffer(&buffer_key).is_some() {
+                        state.editor.seed_loaded_buffer(
+                            buffer_key.clone(),
+                            manuscript_editor_lines(&disk_text),
+                        );
+                        state.editor.mark_saved(&buffer_key, saved_hash);
+                    }
+                }
+            }
+            state.message = format!("Replaced {replacements} occurrence(s) in {changed} scene(s)");
+        } else {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+}
