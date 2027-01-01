@@ -937,8 +937,12 @@ The new module is 703 lines and `main.rs` is 55,569 lines. Terminal
 `cargo check --locked --offline -p writers-ide-terminal` passed. The existing
 `story-series` unit suite passed 8/8 with one test thread. There is no existing
 production terminal PTY test for the series management workflow; service
-coverage therefore does not establish author-facing acceptance. No full T4
-run was started.
+coverage therefore does not establish author-facing acceptance. The focused
+terminal unit filter `cargo test --locked --offline -p
+writers-ide-terminal --bin writers-ide-terminal series_ --
+--test-threads=1` passed 11/11, covering registered commands, series menu
+creation/opening, per-pane series browsing and Scrivener series import. No
+full T4 run was started.
 
 ### Project transition and Scrivener import workflow extraction
 
