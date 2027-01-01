@@ -1742,3 +1742,17 @@ terminal cargo check passed in 8.26 seconds. Existing regressions
 and `tests::narrative_entities::reading_entity_link_can_navigate_to_story_character`
 passed 1/1 each; test compilation took 1m59s and executions took 0.71s and
 0.62s. No full T4 run or UAT package was started.
+
+### Narrative entity type adapters extraction
+
+Text-to-domain conversion for story-bible entity kinds, stable entity
+references, manuscript status, and character participation roles now lives in
+`narrative_entity_types.rs`. These helpers remain thin adapters to existing
+`story_core` types and do not define a parallel set of entity kinds or labels.
+
+`main.rs` is 43,252 lines and `narrative_entity_types.rs` is 84 lines. Serial
+terminal cargo check passed in 17.49 seconds. Existing workflow regressions
+`tests::narrative_entities::character_cast_supports_role_custom_category_and_alias_search_groups`
+and `tests::interaction_and_commands::story_link_form_selects_existing_entities_from_a_searchable_list`
+passed 1/1 each; test compilation took 2m43s and executions took 1.01s and
+0.72s. No full T4 run or UAT package was started.
