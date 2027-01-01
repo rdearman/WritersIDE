@@ -523,3 +523,21 @@ Formatting and terminal compilation passed. The production PTY regressions
 both passed (2.66 s and 12.15 s test execution, respectively). No full T4 or
 UAT package was run. This extraction puts transition policy beside backup
 operations without moving the entire event loop into another large module.
+
+### Session shutdown and recovery checkpoint extraction
+
+Project exit preparation and signal-triggered recovery checkpoints now reside
+on `AppState` in `apps/terminal/src/session_lifecycle.rs`. The runtime loop
+retains signal registration, timing, diagnostic reporting and loop termination;
+the lifecycle subsystem owns challenge recovery, dirty-buffer persistence,
+session checkpointing and safe retirement of explicitly discarded temporary
+projects.
+
+Terminal compilation passed. The production PTY journey
+`production_pty_flushes_dirty_manuscript_on_sighup_and_sigterm` passed in
+15.81 s, and
+`recent_projects_confirmation_routes_the_first_response_through_the_production_pty`
+passed in 26.74 s, including save, discard and Save As confirmation paths. No
+full T4 or UAT package was run. The existing session module remains a sizeable
+cohesive subsystem; its `super::*` import is recorded as coupling to narrow in
+follow-up boundary work.

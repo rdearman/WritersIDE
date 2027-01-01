@@ -47841,60 +47841,6 @@ fn clear_terminal_for_redraw(
     terminal.resize(Rect::new(0, 0, size.width, size.height))
 }
 
-fn prepare_to_quit(
-    state: &mut AppState,
-    discard_temporary: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
-    if state.active_challenge.is_some() {
-        state.finish_active_challenge("quit")?;
-    }
-    if !state.abandon_unsaved_project_changes {
-        diagnostics::observe("shutdown-session-checkpoint", || state.save_session())?;
-    }
-    if discard_temporary {
-        let project = state.app.project_root();
-        let session_matches_checkpoint = match fs::read(state.session_path()) {
-            Ok(bytes) => state.session_revision.as_ref().is_some_and(|expected| {
-                expected.as_ref() == Some(&story_storage::sha256_bytes(&bytes))
-            }),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                state.session_revision.as_ref().is_some_and(Option::is_none)
-            }
-            Err(_) => false,
-        };
-        match state.app.project_has_unsaved_changes_including_files() {
-            Ok(false) if session_matches_checkpoint => {
-                if let Err(error) = mark_staged_project_for_discard(project) {
-                    state.message = format!(
-                        "WIDE can exit, but the temporary project was retained because cleanup could not be recorded: {error}"
-                    );
-                    return Ok(());
-                }
-                if let Some(recent_path) = state.recent_projects_path.as_deref()
-                    && let Err(error) = forget_recent_project(recent_path, project)
-                {
-                    state.message = format!(
-                        "The temporary project is marked for safe cleanup, but its recent-project entry could not be updated: {error}"
-                    );
-                }
-            }
-            Ok(true) | Ok(false) => {
-                state.message = format!(
-                    "WIDE can exit; temporary project data were retained at {} because project files or the session changed after the discard decision",
-                    project.display()
-                );
-            }
-            Err(error) => {
-                state.message = format!(
-                    "WIDE can exit; temporary project data were retained at {} because their final integrity check failed: {error}",
-                    project.display()
-                );
-            }
-        }
-    }
-    Ok(())
-}
-
 fn run(
     t: &mut Terminal<CrosstermBackend<io::Stdout>>,
     s: &mut AppState,
@@ -48049,31 +47995,16 @@ fn run(
         #[cfg(unix)]
         if shutdown_signal.load(AtomicOrdering::Relaxed) && automatic_backup_job.is_none() {
             let started = Instant::now();
-            let mut failures = Vec::new();
-            if s.active_challenge.is_some()
-                && let Err(error) = s.finish_active_challenge("quit")
-            {
-                failures.push(format!("writing challenge recovery: {error}"));
-            }
-            if let Err(error) = s.save_all_dirty_buffers() {
-                failures.push(format!("manuscript buffers: {error}"));
-            }
-            // Save the session even if a manuscript save conflicted. It holds
-            // the still-dirty buffer text as a recovery copy for the next run.
-            if let Err(error) = s.save_session() {
-                failures.push(format!("session recovery: {error}"));
-            }
+            let failures = s.checkpoint_for_signal_shutdown();
+            let failure_message = (!failures.is_empty()).then(|| failures.join("; "));
             persistence_samples.push(serde_json::json!({
                 "operation": "signal_shutdown_checkpoint",
                 "duration_us": started.elapsed().as_micros(),
                 "failures": failures,
             }));
-            if !failures.is_empty() {
-                signal_shutdown_error = Some(format!(
-                    "WIDE received SIGHUP/SIGTERM and attempted a recovery checkpoint, but: {}",
-                    failures.join("; ")
-                ));
-            }
+            signal_shutdown_error = failure_message.map(|failures| format!(
+                "WIDE received SIGHUP/SIGTERM and attempted a recovery checkpoint, but: {failures}"
+            ));
             diagnostics::lifecycle(
                 "signal_shutdown_checkpoint",
                 if signal_shutdown_error.is_some() {
@@ -48264,7 +48195,7 @@ fn run(
                     backup_policy::PendingBackupTransition::QuitApplication {
                         discard_temporary,
                     } => {
-                        prepare_to_quit(s, discard_temporary)?;
+                        s.prepare_to_quit(discard_temporary)?;
                         break;
                     }
                 }
@@ -48620,7 +48551,7 @@ fn run(
                             }) => {
                                 let session_exit_started =
                                     render_trace_path.as_ref().map(|_| Instant::now());
-                                if let Err(error) = prepare_to_quit(s, discard_temporary) {
+                                if let Err(error) = s.prepare_to_quit(discard_temporary) {
                                     s.message = format!(
                                         "Could not quit; the project and buffers remain open. Changes may already have been saved or discarded: {error}"
                                     );
@@ -48659,7 +48590,7 @@ fn run(
                         }
                         let session_exit_started =
                             render_trace_path.as_ref().map(|_| Instant::now());
-                        if let Err(error) = prepare_to_quit(s, discard_temporary) {
+                        if let Err(error) = s.prepare_to_quit(discard_temporary) {
                             s.message = format!(
                                 "Could not quit; the project and buffers remain open. Changes may already have been saved or discarded: {error}"
                             );

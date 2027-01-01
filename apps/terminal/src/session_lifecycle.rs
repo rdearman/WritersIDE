@@ -1903,3 +1903,77 @@ impl AppState {
         Ok(())
     }
 }
+
+impl AppState {
+    pub(super) fn prepare_to_quit(
+        &mut self,
+        discard_temporary: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.active_challenge.is_some() {
+            self.finish_active_challenge("quit")?;
+        }
+        if !self.abandon_unsaved_project_changes {
+            diagnostics::observe("shutdown-session-checkpoint", || self.save_session())?;
+        }
+        if discard_temporary {
+            let project = self.app.project_root();
+            let session_matches_checkpoint = match fs::read(self.session_path()) {
+                Ok(bytes) => self.session_revision.as_ref().is_some_and(|expected| {
+                    expected.as_ref() == Some(&story_storage::sha256_bytes(&bytes))
+                }),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    self.session_revision.as_ref().is_some_and(Option::is_none)
+                }
+                Err(_) => false,
+            };
+            match self.app.project_has_unsaved_changes_including_files() {
+                Ok(false) if session_matches_checkpoint => {
+                    if let Err(error) = mark_staged_project_for_discard(project) {
+                        self.message = format!(
+                            "WIDE can exit, but the temporary project was retained because cleanup could not be recorded: {error}"
+                        );
+                        return Ok(());
+                    }
+                    if let Some(recent_path) = self.recent_projects_path.as_deref()
+                        && let Err(error) = forget_recent_project(recent_path, project)
+                    {
+                        self.message = format!(
+                            "The temporary project is marked for safe cleanup, but its recent-project entry could not be updated: {error}"
+                        );
+                    }
+                }
+                Ok(true) | Ok(false) => {
+                    self.message = format!(
+                        "WIDE can exit; temporary project data were retained at {} because project files or the session changed after the discard decision",
+                        project.display()
+                    );
+                }
+                Err(error) => {
+                    self.message = format!(
+                        "WIDE can exit; temporary project data were retained at {} because their final integrity check failed: {error}",
+                        project.display()
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn checkpoint_for_signal_shutdown(&mut self) -> Vec<String> {
+        let mut failures = Vec::new();
+        if self.active_challenge.is_some()
+            && let Err(error) = self.finish_active_challenge("quit")
+        {
+            failures.push(format!("writing challenge recovery: {error}"));
+        }
+        if let Err(error) = self.save_all_dirty_buffers() {
+            failures.push(format!("manuscript buffers: {error}"));
+        }
+        // Save the session even if a manuscript save conflicted. It holds the
+        // still-dirty buffer text as a recovery copy for the next run.
+        if let Err(error) = self.save_session() {
+            failures.push(format!("session recovery: {error}"));
+        }
+        failures
+    }
+}
