@@ -3320,12 +3320,32 @@ observed `view.analytics` in the shortcut list. Neither failure is in the
 extracted drawing code; pre-extraction baseline is unknown. No assertion was
 changed. Formatting passed. No full T4 run or UAT package was started.
 
+### Session snapshot model and integrity helpers
+
+The serialized `SessionSnapshot` model, legacy pane-identity normalization,
+validation, read/parse and compare-before-publish helpers now reside in
+`session_snapshot.rs`. Session lifecycle orchestration remains in
+`session_lifecycle.rs`; project switching continues to consume the same
+snapshot reader. Serial `cargo check` passed in 25.53 s. The `session_` filter
+ran 36 tests (35 passed, 1 failed). The failure
+`session_checkpoint_does_not_replace_damaged_or_foreign_session` reaches
+`Group Selected Items… unavailable: Open Outline first` when its state-machine
+fixture sets the legacy global workspace to Editor and then presses Ctrl+G;
+the assertion expecting a session-save error does not reach that path. This
+appears to be a stale fixture/shortcut expectation, but its pre-extraction
+baseline is unknown. It was not changed. The production pane-restore PTY test
+failed once while dispatching `window.split-top-bottom` from the command
+palette, then passed unchanged on an isolated rerun (29.95 s); that timing
+failure remains recorded rather than treated as a clean repeated result. No
+full T4 run or UAT package was started.
+
 ### Current decomposition checkpoint
 
-The terminal root is now 16,983 lines; `terminal_runtime.rs` (1,124 lines),
+The terminal root is now 16,639 lines; `terminal_runtime.rs` (1,124 lines),
 `command_input_workflow.rs` (1,113 lines), `menu_workflow.rs` (1,438 lines),
-`editor_preferences.rs` (420 lines), and `outline_dialog_rendering.rs` (211
-lines) hold the extracted responsibilities described above. `main.rs` is
+`editor_preferences.rs` (420 lines), `outline_dialog_rendering.rs` (211
+lines), and `session_snapshot.rs` (350 lines) hold the extracted
+responsibilities described above. `main.rs` is
 substantially smaller than the initial 141,620
 lines, but it remains an oversized composition and interaction module; the
 architectural objective is not complete. On this checkpoint, package format
