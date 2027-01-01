@@ -1052,15 +1052,42 @@ Plugin manager opening, inventory/permission navigation, enable/disable,
 install/trust prompts, revocation, configuration/shortcut entry points and
 permission-panel refresh now live in `plugin_manager.rs`. This owns the
 terminal interaction while discovery, user preferences and process execution
-remain in the plugin host and their dedicated terminal modules. The local AI
-model preference prompt remains in the root and is not claimed as part of this
-extraction.
+remain in the plugin host and their dedicated terminal modules. At this
+checkpoint the local AI model preference prompt remained in the root; it was
+subsequently moved into `plugin_configuration.rs` in the menu/keybinding
+extraction below.
 
 Verification: terminal `cargo check --locked --offline -p
 writers-ide-terminal` passed, and the focused plugin manager unit workflow
 passed 1/1 after the move. The production external-plugin/terminal-restoration
 PTY workflow passed in the preceding plugin command increment; it was not
 rerun for this manager-only move. No full T4 run was started.
+
+### Keybinding manager presentation boundary
+
+Keybinding command grouping/filter projection and active input-context
+classification now live with keybinding interaction in `keybinding_dialog.rs`.
+The keybinding overlay and its menu-route presentation live in the separate
+`keybinding_render.rs`; the controller no longer imports its renderer. Both
+consume the existing keymap and command-registry data, and the root imports
+only the presentation entry point and the context classifier needed by shared
+shortcut dispatch.
+
+The controller, render model and persistence code are now separate modules,
+though `AppState` remains their shared orchestration boundary. The first
+production PTY trace showed repeated 3.8–4.0 second render samples and no `/`
+key event before timeout cleanup. Inspection found that every rendered command
+route repeatedly reconstructed and searched the whole command registry. The
+renderer now reuses the already projected registry for the current frame. The
+same PTY workflow then passed, with 10 debug render samples and a maximum of
+120.91 ms. This is a focused performance correction tied to the extraction;
+test timeouts and assertions were unchanged.
+
+Verification for this extraction: terminal `cargo check --locked --offline -p
+writers-ide-terminal` passed; five focused keybinding-manager state tests
+passed 5/5; targeted rustfmt check passed in 3.17 seconds at 163,884 KiB peak
+RSS. After registry reuse, the production keybinding-assignment PTY passed
+1/1 in 12.70 seconds. No full T4 run was started.
 
 ### Menu workflow and keybinding manager extraction
 
@@ -1080,9 +1107,10 @@ structural step should extract independently testable command-context and menu
 projection policy from those stateful handlers, not move the same methods into
 another aggregate file.
 
-Measured source size fell from 60,217 to 58,629 lines in `main.rs` (1,588
-lines), with 1,187 lines in `menu_workflow.rs` and 401 in
-`keybinding_dialog.rs`. A targeted rustfmt check over the root and changed
+Measured source size fell from 60,217 to 58,375 lines in `main.rs` (1,842
+lines across these two increments), with 1,187 lines in `menu_workflow.rs`,
+452 in `keybinding_dialog.rs` and 235 in `keybinding_render.rs`. A targeted
+rustfmt check over the root and changed
 modules completed in 2.37 seconds at 163,856 KiB peak RSS. This is evidence
 that the current source formats at modest memory use; it does not establish the
 cause of the historical ~42 GiB rustfmt OOM or prove that file splitting alone
@@ -1090,11 +1118,12 @@ fixed it.
 
 Verification: serial terminal `cargo check --locked --offline -p
 writers-ide-terminal` passed. The focused Keybinding Manager state test passed
-1/1, and a production full-screen menu open/resize/exit PTY passed 1/1 in
-24.73 seconds. The focused Tools → Keybinding Manager PTY failed twice while
-waiting for its panel after its trace confirmed that Enter selected and
-dispatched `settings.keybinding-manager`; this remains unclassified and is not
-claimed as passing. A separate contextual Outline menu unit test also failed:
+1/1, five focused keybinding state tests passed in the follow-up render
+extraction, and production PTYs for full-screen menu open/resize/exit and
+Keybinding Manager shortcut assignment passed 1/1 each (24.73 s and 12.70 s).
+Before the registry-reuse correction, two Keybinding Manager PTY runs failed
+at their panel/search waits. A separate contextual Outline menu unit test also
+failed:
 its rendered assertion checks an item that was not selected for the rendered
 viewport; after temporarily selecting it, a later assertion exposed a
 scene-parent expectation mismatch. The test edit was reverted. The moved menu

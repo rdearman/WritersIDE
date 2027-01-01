@@ -3,6 +3,7 @@
 //! Parsing and persistence rules remain in `keymap`; this module owns the
 //! terminal dialogue and its staged capture state.
 
+use crate::command_registry::{CommandSpec, command_registry};
 use crate::key_sequence::{
     format_key_event, is_reserved_command_shortcut, key_sequence_starts_with, key_sequences_equal,
     parse_key_sequence, parse_sequence_chord, parse_shortcut, same_keycode,
@@ -13,10 +14,60 @@ use crate::keymap::{
     read_user_keymap, save_keymap, save_user_keymap, user_keymap_path,
 };
 use crate::{
-    AppState, KeybindingManagerState, keybinding_manager_commands, load_bindings_or_default,
+    AppState, KeybindingManagerState, Workspace, focused_workspace, load_bindings_or_default,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::{collections::BTreeMap, fs, io};
+
+pub(super) fn keybinding_manager_group(command: &CommandSpec) -> &str {
+    if !command.task_group.is_empty() {
+        command.task_group
+    } else if command.id.starts_with("scene.") || command.id.starts_with("structure.") {
+        "Manuscript Structure"
+    } else if command.id.starts_with("document.") || command.id.starts_with("edit.") {
+        "Manuscript Editing"
+    } else if command.category.is_empty() {
+        "Other Commands"
+    } else {
+        command.category
+    }
+}
+
+pub(super) fn keybinding_manager_commands(manager: &KeybindingManagerState) -> Vec<CommandSpec> {
+    let needle = manager.filter.to_ascii_lowercase();
+    let mut commands = command_registry()
+        .into_iter()
+        .filter(|command| {
+            needle.is_empty()
+                || command.label.to_ascii_lowercase().contains(&needle)
+                || command.id.to_ascii_lowercase().contains(&needle)
+        })
+        .collect::<Vec<_>>();
+    commands.sort_by(|left, right| {
+        keybinding_manager_group(left)
+            .cmp(keybinding_manager_group(right))
+            .then_with(|| left.label.cmp(right.label))
+            .then_with(|| left.id.cmp(right.id))
+    });
+    commands
+}
+
+pub(super) fn active_keybinding_context(state: &AppState) -> &'static str {
+    if state.menu.is_some() {
+        "menu"
+    } else if state.mode.is_some()
+        || state.find_panel.is_some()
+        || state.series_form.is_some()
+        || state.recent_project_picker.is_some()
+        || state.keybinding_manager.is_some()
+    {
+        "dialog"
+    } else if focused_workspace(state) == Workspace::Editor {
+        "editor"
+    } else {
+        "navigation"
+    }
+}
 
 impl AppState {
     pub(super) fn bind_manager_capture(
