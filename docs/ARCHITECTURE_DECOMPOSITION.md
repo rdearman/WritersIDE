@@ -450,3 +450,18 @@ The three-pane production PTY workflow
 `production_pty_three_pane_character_and_scene_metadata_workspaces_are_editable_and_persist`
 passed (54.37 s). `main.rs` is now 73,263 lines / 3,065,856 bytes. No full T4
 suite or UAT package was run.
+
+### Latest formatter and incremental-check measurement
+
+On the `58283626` checkpoint, `/usr/bin/time -v cargo fmt --all -- --check`
+completed successfully in 4.21 s at 169,980 KiB maximum RSS with no swap. The
+incremental `/usr/bin/time -v cargo check --locked --offline -p
+writers-ide-terminal` completed in 0.56 s at 128,520 KiB maximum RSS. A test
+binary compilation after the pane extraction took 36.39 s; its focused test
+execution was under one second. These are warm incremental measurements, not
+clean build or clean test-compilation measurements. The current root size is
+73,263 lines / 3,065,856 bytes versus the captured 141,620-line baseline.
+The earlier roughly 42 GiB rustfmt OOM remains associated with rustfmt's
+check-mode diff construction on the oversized, unformatted source; the
+successful controlled formatting and current peak do not establish that source
+splitting alone fixed its cause.
