@@ -2575,3 +2575,16 @@ Focused test `named_outliner_views_roundtrip_custom_column_and_sort_field_ids`
 passed (1/1, 0.00 seconds; terminal test-target compilation 2m23s, serial
 Cargo build). Formatting and non-test compilation are checked for the module.
 No full T4 run or UAT package was started.
+
+### Continuous editing workspace assembly
+
+The terminal's selection-ordered continuous-view opening, source-buffer
+preparation and container opening transitions now live in
+`continuous_editing_workflow.rs`. This keeps continuous-session assembly
+separate from per-keystroke editor operations and pane rendering while
+preserving the existing live-buffer identities and source ordering.
+
+Focused test `selected_scenes_open_as_ordered_live_continuous_documents`
+passed (1/1, 0.98 seconds; serial test-target compilation 2m22s). Formatting
+and non-test compilation are checked for the extraction. No full T4 run or UAT
+package was started.
