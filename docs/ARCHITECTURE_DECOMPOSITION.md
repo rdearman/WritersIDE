@@ -596,5 +596,24 @@ an accidental side effect of that helper's parent scope.
 
 The four event-queue unit tests passed. No runtime command behavior changed;
 the production three-pane journey passed immediately before this pure
-predicate extraction. Formatting and compilation are being rechecked after
-the import boundary was narrowed. No full T4 or UAT package was run.
+predicate extraction. Formatting and terminal compilation passed after the
+import boundary was narrowed. No full T4 or UAT package was run.
+
+### Outline structural operations extraction
+
+Outline container/Section/Chapter creation, selected-row handling, ancestor
+reveal, mixed-sibling ordering, movement destinations, Scene-card movement and
+cross-parent structural movement now reside in
+`apps/terminal/src/outline_operations.rs`. Data projections remain in
+`outline_projection.rs`; detail presentation remains in
+`outline_inspector.rs`; persistence still goes through existing application
+services. This establishes a domain-operation boundary without replacing the
+outline model or command routes.
+
+Terminal compilation passed. The unit test
+`outline_chapter_earlier_later_crosses_section_boundaries_and_reverses`
+passed, as did the production PTY workflow
+`outline_move_earlier_later_reorders_mixed_structural_types_through_the_pty`
+(6.59 s). No full T4 or UAT package was run. The module remains coupled to
+`AppState` while related operation groups are progressively moved behind
+smaller service interfaces.
