@@ -961,3 +961,20 @@ writers-ide-terminal` passed. The focused custom-metadata unit group passed
 reuse and analytics owner-denominator coverage. The production PTY workflow
 creating/editing Section and Chapter metadata passed 1/1 (13.96 s). No full T4
 run was started.
+
+### Buffer choice and focused-view transitions
+
+`buffer_workflow.rs` now owns the loaded-buffer chooser, stable-identity choice
+projection and filtering, per-pane buffer switching/cycling, and switching the
+focused pane between workspaces. Its imports name the state, pane/workspace
+models and projection functions it depends on. The command palette remains in
+the command/interaction layer; persistence, pane registration and document
+ownership remain in existing services/modules. The workflow still coordinates
+several `AppState` fields directly, which is an explicit remaining ownership
+boundary to improve after the move.
+
+Verification: terminal `cargo check --locked --offline -p
+writers-ide-terminal` passed. The dirty-hidden-buffer chooser unit workflow
+passed 1/1, and the production PTY workflow switching between editor, Scratch
+and a named document while preserving their identities/history passed 1/1
+(13.58 s). No full T4 run was started.
