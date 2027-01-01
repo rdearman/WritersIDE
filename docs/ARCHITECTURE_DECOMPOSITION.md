@@ -1353,3 +1353,18 @@ representative synthetic corpus and defined budgets). WIDE-09 is addressed by
 the ongoing decomposition, but remains open until responsibilities and test
 boundaries—not just line counts—are separated and integrated behavior is
 qualified. No unrelated audit remediation is folded into this rendering move.
+
+### Write or Die setup and recovery rendering extraction
+
+The challenge setup, recovered-draft picker and recovered-draft save overlays
+now live beside their existing lifecycle handlers in `writing_challenge.rs`.
+Their production method bodies and command paths were moved without behavior
+changes. Existing recovery, challenge timing, session storage and project
+services remain the source of truth; no second challenge model was introduced.
+
+`main.rs` is now 51,298 lines and `writing_challenge.rs` is 710 lines. Serial
+terminal `cargo check --locked --offline -p writers-ide-terminal` passed; the
+production PTY test `write_or_die_setup_is_discoverable_and_starts_from_the_production_pty`
+passed 1/1 (14.68 seconds after a 28.95-second test binary build). Targeted
+rustfmt and diff checks passed. This validates the setup/recovery route only;
+it is not complete Write or Die qualification or human acceptance.

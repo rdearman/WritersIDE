@@ -465,3 +465,246 @@ impl AppState {
         }
     }
 }
+
+// Terminal renderers for the challenge setup and recovery workflows.
+pub(super) fn draw_challenge_setup_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
+    let Some(dialog) = &s.challenge_setup else {
+        return;
+    };
+    let area = diagnostics::workspace_area(f.area());
+    let width = area.width.saturating_sub(4).min(74);
+    let height = area.height.saturating_sub(2).min(15);
+    if width < 40 || height < 12 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .title(" Write or Die · Challenge Setup ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(1),
+            Constraint::Length(1),
+        ])
+        .split(inner);
+    let destination = dialog
+        .destination
+        .and_then(|id| {
+            dialog
+                .destinations
+                .iter()
+                .find(|(candidate, _)| *candidate == id)
+        })
+        .map(|(_, title)| title.as_str())
+        .unwrap_or("No destination scene");
+    let labels = [
+        format!("Word target: {} words", dialog.target_words),
+        format!("Session duration: {} minutes", dialog.duration_minutes),
+        format!(
+            "Mode: {}",
+            if dialog.mode == "kamikaze" {
+                "Kamikaze (inactivity deletion)"
+            } else {
+                "Pressure (timed target)"
+            }
+        ),
+        format!(
+            "Inactivity threshold: {} seconds",
+            dialog.inactivity_seconds
+        ),
+        format!("Grace pauses: {}", dialog.grace_pauses),
+        format!("Words deleted per penalty tick: {}", dialog.deletion_words),
+        format!("Draft destination: {destination}"),
+    ];
+    for (index, label) in labels.iter().enumerate() {
+        let style = if dialog.focus == index {
+            Style::default().fg(Color::White).bg(Color::Blue)
+        } else {
+            Style::default()
+        };
+        f.render_widget(Paragraph::new(label.as_str()).style(style), rows[index]);
+    }
+    let button_style = |focus| {
+        if dialog.focus == focus {
+            Style::default().fg(Color::White).bg(Color::Blue)
+        } else {
+            Style::default()
+        }
+    };
+    f.render_widget(
+        Paragraph::new("  [ Start ]    [ Cancel ]").style(Style::default().fg(Color::Green)),
+        rows[7],
+    );
+    f.render_widget(
+        Paragraph::new(if dialog.focus == 7 {
+            "▶ Start"
+        } else if dialog.focus == 8 {
+            "▶ Cancel"
+        } else {
+            ""
+        })
+        .style(button_style(dialog.focus)),
+        rows[8],
+    );
+    f.render_widget(
+        Paragraph::new(
+            "Tab fields · ↑/↓ or Space changes mode/destination · Enter selects · Esc cancels",
+        ),
+        rows[9],
+    );
+}
+
+pub(super) fn draw_challenge_draft_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
+    let Some(picker) = &s.challenge_draft_picker else {
+        return;
+    };
+    let area = diagnostics::workspace_area(f.area());
+    let width = area.width.saturating_sub(4).min(76);
+    let height = area.height.saturating_sub(2).min(18);
+    if width < 36 || height < 8 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .title(" Review Recovered Writing Drafts ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(3), Constraint::Length(2)])
+        .split(inner);
+    let items = picker
+        .drafts
+        .iter()
+        .map(|draft| {
+            let words = story_core::count_words(&draft.text);
+            ListItem::new(format!(
+                "{} · {words} words · {} · {} deleted · {} pauses",
+                time::OffsetDateTime::from_unix_timestamp(draft.started_at)
+                    .map(|stamp| format!(
+                        "{:04}-{:02}-{:02} {:02}:{:02}",
+                        stamp.year(),
+                        u8::from(stamp.month()),
+                        stamp.day(),
+                        stamp.hour(),
+                        stamp.minute()
+                    ))
+                    .unwrap_or_else(|_| "Recovered session".into()),
+                draft.mode,
+                draft.words_deleted,
+                draft.pauses_consumed,
+            ))
+        })
+        .collect::<Vec<_>>();
+    let list = List::new(items)
+        .highlight_symbol("▸ ")
+        .highlight_style(Style::default().fg(Color::White).bg(Color::Blue));
+    let mut state = ListState::default().with_selected(Some(
+        picker.selected.min(picker.drafts.len().saturating_sub(1)),
+    ));
+    f.render_stateful_widget(list, rows[0], &mut state);
+    let instructions = if picker.confirming_discard {
+        "Discard this recovered draft permanently? Y confirms · N/Esc cancels"
+    } else {
+        "↑/↓ choose · S save as new Scene · A append to associated Scene · D discard · Esc close"
+    };
+    f.render_widget(
+        Paragraph::new(instructions).wrap(Wrap { trim: false }),
+        rows[1],
+    );
+}
+
+pub(super) fn draw_challenge_draft_save_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
+    let Some(dialog) = &s.challenge_draft_save else {
+        return;
+    };
+    let area = diagnostics::workspace_area(f.area());
+    let width = area.width.saturating_sub(4).min(68);
+    let height = area.height.saturating_sub(2).min(10);
+    if width < 34 || height < 7 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .title(" Save Challenge Draft as a New Scene ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(1),
+        ])
+        .split(inner);
+    let chapter = dialog
+        .chapters
+        .get(dialog.selected_chapter)
+        .map(|(_, title)| title.as_str())
+        .unwrap_or("No Chapter selected");
+    let chapter_style = if dialog.editing_title {
+        Style::default()
+    } else {
+        Style::default().fg(Color::White).bg(Color::Blue)
+    };
+    let title_style = if dialog.editing_title {
+        Style::default().fg(Color::White).bg(Color::Blue)
+    } else {
+        Style::default()
+    };
+    f.render_widget(
+        Paragraph::new(format!("Chapter: {chapter}")).style(chapter_style),
+        rows[0],
+    );
+    f.render_widget(
+        Paragraph::new(format!("Scene title: {}", dialog.title)).style(title_style),
+        rows[1],
+    );
+    f.render_widget(
+        Paragraph::new("↑/↓ choose Chapter · Tab title · Enter saves recovered text · Esc returns"),
+        rows[2],
+    );
+    if dialog.editing_title && rows[1].width > 12 {
+        let cursor = single_line_cursor(&dialog.title, dialog.title_cursor);
+        let cursor_cells = dialog.title[..grapheme_byte_offset(&dialog.title, cursor)].width();
+        let x = rows[1]
+            .x
+            .saturating_add(12)
+            .saturating_add(cursor_cells.min(rows[1].width.saturating_sub(13) as usize) as u16);
+        f.set_cursor_position((x.min(rows[1].right().saturating_sub(1)), rows[1].y));
+    }
+}
