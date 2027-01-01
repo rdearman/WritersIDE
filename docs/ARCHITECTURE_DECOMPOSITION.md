@@ -1483,6 +1483,19 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Atomic JSON persistence boundary
+
+The shared same-directory temporary-file, file-sync, atomic-persist and
+parent-directory-sync implementation now lives in `atomic_json.rs`. Existing
+keymap/session/command-history, staging-intent and workspace-preference
+callers continue to use the same single helper and durability sequence.
+
+`main.rs` is 40,394 lines and `atomic_json.rs` is 16 lines. Serial terminal
+`cargo check` passed in 7.66 seconds. Command-history persistence and named
+workspace-layout persistence regressions passed (0.79 and 0.76 seconds); test
+compilation took 25.10 seconds. Formatting check passed. No full T4 run or
+UAT package was started.
+
 ### Plot-grid projection extraction
 
 The scene-by-plotline matrix row projection has moved to

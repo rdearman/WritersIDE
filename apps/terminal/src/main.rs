@@ -140,6 +140,7 @@ mod analytics_report_dialog;
 mod analytics_structure_reports;
 mod analytics_workspace;
 mod assembly_buffer;
+mod atomic_json;
 mod background_grammar_workflow;
 mod backup_policy;
 mod buffer_workflow;
@@ -221,6 +222,7 @@ use analytics_browser::{
 use analytics_workspace::analytics_report_rows;
 use analytics_workspace::analytics_workspace_items;
 use assembly_buffer::{assembly_scene_marker, format_assembly_draft, parse_assembly_draft};
+use atomic_json::write_json_atomically;
 use scene_cards_rendering::draw_scene_cards_workspace;
 use series_workflow::{
     filtered_story_event_choices, filtered_story_link_choices, parse_terminal_link_kind,
@@ -34490,21 +34492,6 @@ fn parse_pipe_fields<'a>(
         return Err(usage.into());
     }
     Ok(values)
-}
-
-fn write_json_atomically(
-    path: &Path,
-    value: &serde_json::Value,
-) -> Result<(), Box<dyn std::error::Error>> {
-    use std::io::Write;
-    let parent = path.parent().ok_or("JSON output path has no parent")?;
-    fs::create_dir_all(parent)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-    temporary.write_all(&serde_json::to_vec_pretty(value)?)?;
-    temporary.as_file().sync_all()?;
-    temporary.persist(path)?;
-    fs::File::open(parent)?.sync_all()?;
-    Ok(())
 }
 
 fn open_find_panel(s: &mut AppState, replacing: bool) {
