@@ -8911,6 +8911,9 @@ impl AppState {
         if self.handle_legacy_command_macro(cmd)? {
             return Ok(());
         }
+        if self.handle_legacy_snippet_command(cmd)? {
+            return Ok(());
+        }
         if let Some(start) = parse_challenge_command(cmd)? {
             let target = start.target_words;
             let seconds = start.duration_seconds;
@@ -9118,56 +9121,6 @@ impl AppState {
             config.failure_taunt = taunt.to_owned();
             save_challenge_config(self.app.project_root(), &config)?;
             self.message = "Saved the challenge failure taunt".into();
-        } else if let Some(rest) = cmd.strip_prefix("snippet ") {
-            let (name, body) = rest.split_once(' ').ok_or("use snippet NAME TEXT")?;
-            self.snippets.insert(name.to_owned(), body.to_owned());
-            self.persist_editor_tools()?;
-            self.message = format!("Snippet {name} saved in this project");
-        } else if let Some(rest) = cmd.strip_prefix("snippet-user-set ") {
-            let (name, body) = rest
-                .split_once(' ')
-                .ok_or("use snippet-user-set NAME TEXT")?;
-            let name = name.to_owned();
-            let body = body.to_owned();
-            let mut snippets = self.user_snippets.clone();
-            snippets.insert(name.clone(), body);
-            save_user_snippets_file(&self.user_snippets_path, &snippets)?;
-            self.user_snippets = snippets;
-            self.message = format!("Saved personal snippet {name}");
-        } else if let Some(name) = cmd.strip_prefix("snippet-user-remove ") {
-            let name = name.trim();
-            let mut snippets = self.user_snippets.clone();
-            if snippets.remove(name).is_none() {
-                return Err("unknown personal snippet".into());
-            }
-            save_user_snippets_file(&self.user_snippets_path, &snippets)?;
-            self.user_snippets = snippets;
-            self.message = format!("Removed personal snippet {name}");
-        } else if cmd == "snippet-list" {
-            let mut rows = self
-                .snippets
-                .keys()
-                .map(|name| format!("{name} [project]"))
-                .collect::<Vec<_>>();
-            rows.extend(
-                self.user_snippets
-                    .keys()
-                    .filter(|name| !self.snippets.contains_key(*name))
-                    .map(|name| format!("{name} [personal]")),
-            );
-            self.message = if rows.is_empty() {
-                "No project or personal snippets".into()
-            } else {
-                rows.join(" | ")
-            };
-        } else if let Some(arguments) = cmd.strip_prefix("snippet-preview ") {
-            self.preview_named_snippet(arguments, false)?;
-        } else if let Some(arguments) = cmd.strip_prefix("snippet-insert ") {
-            self.insert_named_snippet(arguments, false)?;
-        } else if let Some(arguments) = cmd.strip_prefix("snippet-user-preview ") {
-            self.preview_named_snippet(arguments, true)?;
-        } else if let Some(arguments) = cmd.strip_prefix("snippet-user-insert ") {
-            self.insert_named_snippet(arguments, true)?;
         } else if let Some(name) = cmd.strip_prefix("register-save ") {
             let lines = self
                 .focused_registered_buffer()

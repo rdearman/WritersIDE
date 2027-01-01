@@ -3187,13 +3187,14 @@ package was started.
 
 ### Snippet expansion
 
-Named and personal snippet parameter parsing, preview generation and
-undoable insertion now reside in `snippet_workflow.rs`, beside the existing
-snippet chooser and editor insertion commands. Expansion still uses the
-shared `story_core` implementation and captures the focused registered buffer
-identity. Serial `cargo check` passed in 13.87 s; both focused pane-identity
-and preview cancellation/stale-safety tests passed (2/2; 1.53 s) after a
-1m52s serial test-target rebuild. Formatting passed. No full T4 run or UAT
+Project/personal snippet creation, removal, listing, parameter parsing,
+preview generation and undoable insertion now reside in `snippet_workflow.rs`,
+beside the snippet chooser and editor insertion commands. The legacy adapter
+delegates directly to that subsystem; expansion still uses the shared
+`story_core` implementation and captures the focused registered buffer
+identity. Serial `cargo check` passed in 7.60 s; both focused pane-identity
+and preview cancellation/stale-safety tests passed (2/2; 1.48 s) after a
+2m26s serial test-target rebuild. Formatting passed. No full T4 run or UAT
 package was started.
 
 ### Kill-ring clipboard workflow
