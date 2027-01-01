@@ -996,6 +996,21 @@ bodies, so this is recorded as an existing expectation/default mismatch for
 product-scope triage, not an extraction regression. No correction was made in
 this decomposition increment. No full T4 run was started.
 
+### Background grammar worker extraction
+
+Background grammar job capture, generation-based supersession, worker queue
+execution and revision-safe result routing now live in
+`background_grammar_workflow.rs`. Provider computation remains delegated to
+`story-analysis`; the extraction retains source-hash and project-identity
+checks before opening a review activity. The new module is 261 lines and
+`main.rs` is 53,664 lines.
+
+Serial terminal `cargo check --locked --offline -p writers-ide-terminal`
+passed. The focused background-grammar unit group passed 3/3, covering
+off-thread checks, stale generation rejection and dirty-buffer rejection. The
+production PTY for a grammar activity preserving an unfocused Outline
+selection passed 1/1 in 29.50 s. No full T4 run was started.
+
 ### Semantic table editing extraction
 
 Markdown table parsing, cursor-to-cell/table context resolution, table-row
