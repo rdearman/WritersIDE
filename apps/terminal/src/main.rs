@@ -67,7 +67,8 @@ mod project_persistence_tests;
 mod session_recovery;
 
 use command_registry::{
-    CommandAction, CommandSpec, command_by_id, command_registry, task_group_for_command,
+    CommandAction, CommandSpec, command_by_id, command_registry, menu_category,
+    task_group_for_command,
 };
 #[cfg(test)]
 use external_process::submit_pdf_to_printer_command;
@@ -4634,135 +4635,6 @@ fn subsequence_matches(
         }
         candidate.next().is_some()
     })
-}
-
-fn menu_category(spec: &CommandSpec) -> &'static str {
-    let id = spec.id;
-    if id.starts_with("table.") {
-        "Table"
-    } else if id == "plugin.manager" {
-        "Tools"
-    } else if id.starts_with("plugin.") {
-        "Plugins"
-    } else if spec.category == "Analysis" {
-        "Analysis"
-    } else if id.starts_with("buffer.")
-        || matches!(
-            id,
-            "window.switch-buffer"
-                | "window.list-buffers"
-                | "window.next-buffer"
-                | "window.previous-buffer"
-                | "window.close-buffer"
-                | "window.close-buffer-and-pane"
-        )
-    {
-        "Buffer"
-    } else if matches!(id, "view.timeline" | "view.analytics") {
-        "Navigate"
-    } else if id == "search.save-query"
-        || id == "view.cards"
-        || id == "view.character-reference"
-        || matches!(id, "view.formatting-marks" | "view.rendered-markdown")
-        || id.starts_with("view.reference-")
-        || matches!(id, "view.follow-scene-card" | "view.pin-reference")
-        || id.starts_with("window.")
-    {
-        "View"
-    } else if id.starts_with("research.") || id.starts_with("reading.") {
-        "Research"
-    } else if spec.category == "Help" || id.starts_with("help.") {
-        "Help"
-    } else if spec.category == "Compile" || id.starts_with("compile.") || id.starts_with("export.")
-    {
-        "Publish"
-    } else if spec.category == "Series"
-        || id.contains("import")
-        || id.starts_with("project.open")
-        || id.starts_with("project.new")
-        || id.starts_with("file.")
-        || id.starts_with("series.")
-    {
-        "File"
-    } else if id == "edit.preferences"
-        || (id.starts_with("edit.snippet-") && id != "edit.snippet-insert")
-        || id.starts_with("edit.text-expansion")
-        || id.starts_with("edit.macro")
-        || id.starts_with("command-macro.")
-    {
-        "Tools"
-    } else if matches!(
-        id,
-        "edit.bold-selection"
-            | "edit.italic-selection"
-            | "edit.underline-selection"
-            | "edit.strikethrough-selection"
-            | "edit.block-quote-selection"
-            | "edit.indent"
-            | "edit.unindent"
-            | "edit.reflow-paragraph"
-            | "edit.uppercase"
-            | "edit.lowercase"
-            | "edit.title-case"
-            | "format.copy-formatting"
-            | "format.paste-formatting"
-    ) {
-        "Format"
-    } else if id == "scene.create"
-        || id == "scene.subchapter"
-        || (id.starts_with("scene.") && id != "scene.open")
-        || id.starts_with("structure.")
-        || id == "document.new-content-unit"
-        || id == "document.write-selected-chapter"
-        || id.starts_with("document.remove-")
-        || id.starts_with("document.removed-")
-        || id.starts_with("document.restore-")
-        || id == "document.rename-heading"
-        || id == "document.delete-selected"
-        || matches!(
-            id,
-            "outline.move-up" | "outline.move-down" | "outline.hoist" | "outline.widen"
-        )
-    {
-        "Outline"
-    } else if spec.category == "Insert" || id.starts_with("link.") {
-        "Insert"
-    } else if matches!(
-        id,
-        "search.find-panel" | "search.replace-panel" | "search.find-next" | "search.find-previous"
-    ) {
-        "Edit"
-    } else if spec.category == "Navigate"
-        || spec.category == "View"
-        || id.starts_with("view.")
-        || id.starts_with("scene.open")
-        || id.starts_with("outline.")
-        || id.starts_with("reference.")
-        || id.starts_with("document.open")
-        || ["search.", "find.", "grep.", "occur.", "replace.", "query."]
-            .iter()
-            .any(|prefix| id.starts_with(prefix))
-    {
-        "Navigate"
-    } else if matches!(spec.category, "Plot" | "Review")
-        || [
-            "analytics.",
-            "issue.",
-            "diagnostic.",
-            "proofread.",
-            "revision.",
-            "reading.",
-            "timeline.",
-        ]
-        .iter()
-        .any(|prefix| id.starts_with(prefix))
-    {
-        "Review"
-    } else if spec.category == "Edit" || id.starts_with("edit.") {
-        "Edit"
-    } else {
-        "Tools"
-    }
 }
 
 fn keybinding_manager_group(command: &CommandSpec) -> &str {

@@ -96,7 +96,7 @@ interrupted and is not a qualification result.
 
 | Measurement | Baseline | Evidence / qualification |
 | --- | ---: | --- |
-| Terminal `main.rs` | 141,620 lines / 5,795,807 bytes before; 85,728 lines / 3,563,062 bytes at first extraction checkpoint | `wc -lc apps/terminal/src/main.rs`. The reduction includes moved test code and production extractions; it does not mean those responsibilities disappeared. |
+| Terminal `main.rs` | 141,620 lines / 5,795,807 bytes before; 85,405 lines / 3,551,614 bytes now | `wc -lc apps/terminal/src/main.rs`. The reduction includes moved tests and extracted production responsibilities; it does not mean those responsibilities disappeared. |
 | Embedded root tests | 50,813 lines / 805 tests before; 10 subsystem modules under `apps/terminal/src/tests/` at the checkpoint | Test IDs and assertion-macro counts were compared with `HEAD`; separate inline and PTY tests remain. |
 | Terminal PTY source | 20,259 lines / 778,340 bytes | Includes roughly 302 `#[test]` cases in `pty_smoke.rs`; test source is also a large module. |
 | Other largest crate files | storage 34,623 lines; app 20,030; document 8,364; import 6,578; plugin host 4,941 | Source inventory via `wc` and file-size listing. These need their own justified plans, not automatic splitting. |
@@ -104,8 +104,8 @@ interrupted and is not a qualification result.
 | rustfmt write-mode follow-up | about 170 MiB RSS | Controlled invocation completed; after formatting, `cargo fmt --all -- --check` completed in about 4.09 s with peak RSS about 184 MiB. This indicates the pathological check-diff path was a major contributor; source size alone is not proven to cause all OOM cases. |
 | Full regression | no complete result for the current tree | The prior 39-workflow production gate was interrupted at workflow 14. The preserved partial log is `/tmp/wide-critical-39-audit.log`; it is not a pass. |
 | Targeted unit verification | Full terminal binary unit command executed serially at the first test-extraction checkpoint: 908 total, 887 passed, 17 failed, 4 ignored; 928.49 s | `/tmp/wide-terminal-unit-extraction.log`. The failing tests are not yet proven pre-existing because a clean pre-extraction run was not captured. Three isolated key-sequence tests were added and passed afterwards. |
-| Focused verification | 33 proofreading tests passed; story-document spelling tests 3/3 passed; key-sequence module tests 3/3 passed; seven existing keybinding workflows passed; command registry lookup 1/1 passed; print failure workflow 1/1 passed; selected real-PTY startup/menu/resize/exit test 1/1 passed | Exact commands and full outputs are retained in task logs. These are focused results, not complete qualification. |
-| Formatter after extraction | `cargo fmt --all -- --check`: 3.95 s / 175,528 KiB peak RSS; rustfmt write-mode on touched terminal files: 1.20 s / 170,120 KiB | Measured with `/usr/bin/time -v`; check completed successfully on this worktree. Both are far below the prior OOM observation. |
+| Focused verification | 33 proofreading tests passed; story-document spelling tests 3/3 passed; key-sequence module tests 3/3 passed; seven existing keybinding workflows passed; command taxonomy unit test 1/1 passed; command registry lookup 1/1 passed; print failure workflow 1/1 passed; selected real-PTY startup/menu/resize/exit test 1/1 passed | Exact commands and full outputs are retained in task logs. These are focused results, not complete qualification. |
+| Formatter after extraction | Latest `cargo fmt --all -- --check`: 3.93 s / 175,368 KiB peak RSS; rustfmt write-mode on touched terminal files: 1.20 s / 170,120 KiB | Measured with `/usr/bin/time -v`; check completed successfully on this worktree. Both are far below the prior OOM observation. |
 | Compilation | terminal crate `cargo check --locked --offline -p writers-ide-terminal` passed after the process and registry extractions; observed incremental check was about 10.55 s | Environment-local incremental result, not a clean build baseline. Test binary builds took about 51–103 s in observed focused runs. |
 | Full regression | no complete result for the current tree | The prior 39-workflow production gate was interrupted at workflow 14. `/tmp/wide-critical-39-audit.log` is preserved and is not a pass. |
 
@@ -170,8 +170,12 @@ The first checkpoint made the following behavior-preserving moves:
   comma-as-a-key syntax, normalization and reserved shortcuts. The application
   keybinding manager and dispatch paths remain in the root and were checked by
   seven existing focused tests.
+- The command-ID-to-menu taxonomy moved from the root into
+  `command_registry.rs`, beside the registry it classifies. Its direct unit
+  test verifies representative Outline, Format, Publish, Help and Tools routes.
+  Menu rendering and context-dependent menu availability remain in `main.rs`.
 
-The terminal root fell from 141,620 lines to 85,728 lines. The tests remain
+The terminal root fell from 141,620 lines to 85,533 lines. The tests remain
 part of the same crate, as intended; extraction improves ownership and review
 boundaries but does not by itself reduce total code or prove independent test
 execution. The module-sized source still has shared fixtures/private-state
@@ -192,3 +196,35 @@ and atomic persistence are a candidate only after their dependencies on command
 metadata, project/user scope and validation are disentangled. Stateful work
 should follow only after a request/result boundary can replace direct mutation;
 creating another `Application`-sized module is not an acceptable outcome.
+
+### Preserved terminal unit failures
+
+The first completed terminal binary run reported these 17 failures; they were
+not removed or changed by extraction. Later focused menu execution reproduced
+the same three menu-related failures, which confirms they are still present but
+does not establish whether they predate this uncommitted-to-baseline work:
+
+1. `keymap_proposal::proposal_and_reference_are_valid`
+2. `tests::interaction_and_commands::guided_tutorial_requires_real_actions_and_resumes_at_the_current_lesson_context`
+3. `tests::interaction_and_commands::main_menu_uses_compact_writer_familiar_menu_roots_and_blank_dashboard_has_actions`
+4. `tests::interaction_and_commands::persistent_menu_bar_adapts_to_available_width_and_effective_menu_keymap`
+5. `tests::interaction_and_commands::scene_menu_is_contextual_and_exposes_reversible_scene_actions`
+6. `tests::manuscript_editing::find_replace_case_toggle_is_visible_and_changes_search_options`
+7. `tests::manuscript_editing::kill_ring_persists_and_yank_pop_is_undoable`
+8. `tests::manuscript_editing::multi_cursors_move_and_delete_graphemes_across_lines_together`
+9. `tests::manuscript_editing::text_expansion_is_configurable_undoable_contextual_and_not_applied_to_paste`
+10. `tests::outline::insert_new_chapter_from_outline_renders_and_selects_empty_sibling`
+11. `tests::outline::tab_preserves_view_context_and_scene_cards_remain_an_outline_presentation`
+12. `tests::panes_buffers::narrow_editor_bootstrap_uses_common_layout_and_restores_panes_on_resize`
+13. `tests::project_lifecycle::selected_passage_readability_is_a_labeled_snapshot_and_groups_in_linguistics`
+14. `tests::project_lifecycle::session_checkpoint_does_not_replace_damaged_or_foreign_session`
+15. `tests::publication_import::ambiguous_cross_reference_target_phrase_creates_no_link_or_anchor`
+16. `tests::publication_import::compile_format_command_uses_book_default_and_can_create_docx`
+17. `tests::publication_import::publication_profile_replacement_dialog_adds_toggles_compiles_and_removes_rule`
+
+The three observed menu failure conditions, reproduced before the taxonomy move
+and again after it, are: curated File menu expected-list
+drift because `file.print` is present; narrow persistent menu rendering omits
+the Plugins root; and a scene menu workflow renders Outline actions while the
+active menu is Characters. These need separate root-cause work and should not
+be folded into a behavior-preserving taxonomy extraction.
