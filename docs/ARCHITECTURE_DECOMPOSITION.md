@@ -3165,3 +3165,13 @@ mutation and snapshot safeguards. The focused buffer-refresh regression passed
 (1/1; 0.81 s), as did the production PTY whole-document restore confirmation
 workflow (1/1; 8.95 s). Serial `cargo check` passed in 20.02 s, and formatting
 passed. No full T4 run or UAT package was started.
+
+### Semantic picture editing
+
+Cursor-to-image targeting, alternative-text editing and replacement-target
+resolution now reside in `picture_edit_workflow.rs`. The terminal state keeps
+the existing replacement preview type, and all edits continue through the
+shared semantic editor replacement and undo path. Serial `cargo check` passed
+in 6.96 s; the focused alternative-text and single-undo regression passed
+(1/1; 0.71 s) after a 1m33s serial test-target rebuild. Formatting passed. No
+full T4 run or UAT package was started.
