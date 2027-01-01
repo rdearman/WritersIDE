@@ -584,3 +584,17 @@ and production PTY test
 within the existing application state architecture; its broad parent import
 remains an explicit follow-up coupling issue rather than a claimed final
 interface boundary.
+
+### Terminal event queue dependency boundary
+
+`apps/terminal/src/event_queue.rs` now imports only the Crossterm event types
+and standard I/O/time services it uses; the prior parent-module glob import was
+removed. Its replaceable-event coalescing predicate is a pure helper with four
+focused tests covering resize, mouse motion, clicks and preservation of
+author key events. The main loop no longer imports the event polling module as
+an accidental side effect of that helper's parent scope.
+
+The four event-queue unit tests passed. No runtime command behavior changed;
+the production three-pane journey passed immediately before this pure
+predicate extraction. Formatting and compilation are being rechecked after
+the import boundary was narrowed. No full T4 or UAT package was run.
