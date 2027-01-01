@@ -7,15 +7,218 @@
 use crate::diagnostics;
 use crate::{
     AppState, FileBrowserPurpose, FileBrowserState, STAGED_PROJECT_MARKER, STAGED_PROMOTION_INTENT,
-    StagedPromotionIntent, file_browser_ancestors, file_browser_entries_for_purpose,
-    grapheme_count, is_staged_project, safe_filename, staged_projects_root, write_json_atomically,
+    StagedPromotionIntent, grapheme_count, is_staged_project, staged_projects_root,
+    write_json_atomically,
 };
 use std::{
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     time::Instant,
 };
 use story_app::WriterApp;
+
+#[cfg(test)]
+pub(super) fn file_browser_entries(path: &Path) -> io::Result<Vec<(String, bool)>> {
+    file_browser_entries_with_hidden(path, false)
+}
+
+pub(super) fn file_browser_entries_for_purpose(
+    path: &Path,
+    show_hidden: bool,
+    purpose: FileBrowserPurpose,
+) -> io::Result<Vec<(String, bool)>> {
+    let mut entries = file_browser_entries_with_hidden(path, show_hidden)?;
+    let extension_is_supported = |extension: &str| match purpose {
+        // Open Text File creates a read-only UTF-8 reference buffer. Keep the
+        // picker focused on supported plain-text and markup source files.
+        FileBrowserPurpose::OpenTextFile => {
+            story_import::text_document_format_for_extension(extension).is_some()
+        }
+        // Use the import service's actual extension mapping so the dialog
+        // cannot drift from the handler. Legacy .doc has no parser.
+        FileBrowserPurpose::ImportDocument => {
+            story_import::manuscript_source_type_for_extension(extension).is_some()
+        }
+        FileBrowserPurpose::InspectDocxReview => extension.eq_ignore_ascii_case("docx"),
+        _ => true,
+    };
+    if matches!(
+        purpose,
+        FileBrowserPurpose::OpenTextFile
+            | FileBrowserPurpose::ImportDocument
+            | FileBrowserPurpose::InspectDocxReview
+    ) {
+        entries.retain(|(name, is_dir)| {
+            *is_dir
+                || Path::new(name)
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(extension_is_supported)
+        });
+    }
+    Ok(entries)
+}
+
+pub(super) fn file_browser_entries_with_hidden(
+    path: &Path,
+    show_hidden: bool,
+) -> io::Result<Vec<(String, bool)>> {
+    let mut entries = fs::read_dir(path)?
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !show_hidden && name.starts_with('.') {
+                return None;
+            }
+            // Follow directory symlinks so they remain navigable in the
+            // browser; broken links and unreadable entries are omitted.
+            let metadata = fs::metadata(entry.path()).ok()?;
+            Some((name, metadata.is_dir()))
+        })
+        .collect::<Vec<_>>();
+    entries.sort_by(|left, right| {
+        right
+            .1
+            .cmp(&left.1)
+            .then_with(|| left.0.to_lowercase().cmp(&right.0.to_lowercase()))
+    });
+    Ok(entries)
+}
+
+pub(super) fn set_file_browser_directory(
+    browser: &mut FileBrowserState,
+    path: PathBuf,
+) -> io::Result<()> {
+    let entries = file_browser_entries_for_purpose(&path, browser.show_hidden, browser.purpose)?;
+    browser.current_dir = path;
+    browser.path_input = browser.current_dir.display().to_string();
+    browser.path_cursor = grapheme_count(&browser.path_input);
+    browser.path_selection_anchor = None;
+    browser.entries = entries;
+    browser.selected = 0;
+    browser.tree_selected = file_browser_ancestors(&browser.current_dir)
+        .len()
+        .saturating_sub(1);
+    Ok(())
+}
+
+pub(super) fn file_browser_ancestors(path: &Path) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    let mut cursor = Some(path);
+    while let Some(item) = cursor {
+        paths.push(item.to_owned());
+        cursor = item.parent();
+    }
+    paths.reverse();
+    paths
+}
+
+pub(super) fn safe_filename(value: &str) -> String {
+    let cleaned = value
+        .chars()
+        .map(|character| {
+            if character.is_control() || matches!(character, '/' | '\\') {
+                '_'
+            } else {
+                character
+            }
+        })
+        .collect::<String>();
+    let cleaned = cleaned.trim().trim_matches('.');
+    if cleaned.is_empty() {
+        "Manuscript".into()
+    } else {
+        cleaned.to_owned()
+    }
+}
+
+pub(super) fn file_browser_leaf_name_is_safe(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && Path::new(name)
+            .components()
+            .all(|component| matches!(component, std::path::Component::Normal(_)))
+}
+
+pub(super) fn validate_scrivener_destination(
+    inventory: &story_import::ScrivenerProjectInventory,
+    parent: &Path,
+    folder_name: &str,
+) -> Result<(PathBuf, PathBuf), String> {
+    if !file_browser_leaf_name_is_safe(folder_name) {
+        return Err("Enter a valid project folder name without path separators".into());
+    }
+    let parent = fs::canonicalize(parent)
+        .map_err(|error| format!("The selected destination folder cannot be opened: {error}"))?;
+    if !parent.is_dir() {
+        return Err("The selected destination must be an existing folder".into());
+    }
+    let source = PathBuf::from(&inventory.source_path);
+    let source_root = if source
+        .extension()
+        .is_some_and(|extension| extension == "scrivx")
+    {
+        source
+            .parent()
+            .ok_or_else(|| "The Scrivener manifest has no project folder".to_owned())?
+            .to_owned()
+    } else {
+        source
+    };
+    let source_root = fs::canonicalize(&source_root).map_err(|error| {
+        format!("The selected Scrivener source is no longer available: {error}")
+    })?;
+    if parent.starts_with(&source_root) {
+        return Err(
+            "Choose a destination outside the Scrivener project; the original source is protected"
+                .into(),
+        );
+    }
+    let destination = parent.join(folder_name);
+    if destination.exists() {
+        return Err(format!(
+            "A file or folder already exists at {}. Choose another name or destination.",
+            destination.display()
+        ));
+    }
+    tempfile::NamedTempFile::new_in(&parent).map_err(|error| {
+        format!(
+            "WIDE cannot write to {}: {error}. Choose another destination folder.",
+            parent.display()
+        )
+    })?;
+    Ok((parent, destination))
+}
+
+pub(super) fn manuscript_staging_from_text_preview(
+    preview: story_import::TextDocumentPreview,
+) -> story_import::ManuscriptStaging {
+    let source_type = match preview.format {
+        story_import::TextDocumentFormat::PlainText => story_import::SourceType::PlainText,
+        story_import::TextDocumentFormat::Markdown => story_import::SourceType::Markdown,
+        story_import::TextDocumentFormat::Org => story_import::SourceType::Org,
+    };
+    story_import::ManuscriptStaging {
+        source_type,
+        source_path: preview.source_path,
+        source_fingerprint: preview.source_fingerprint,
+        title: preview.title,
+        units: preview
+            .units
+            .into_iter()
+            .map(|unit| story_import::ManuscriptUnit {
+                source_document_id: unit.source_document_id,
+                title: unit.title,
+                heading_level: unit.heading_level,
+                body_markdown: unit.body_markdown,
+                unsupported: Vec::new(),
+            })
+            .collect(),
+        warnings: preview.warnings,
+        unsupported: preview.unsupported,
+    }
+}
 
 impl AppState {
     pub(super) fn start_current_scene_export(&mut self) -> Result<(), Box<dyn std::error::Error>> {

@@ -2034,3 +2034,26 @@ terminal `cargo check` passed in 7.86 seconds. Existing character-choice and
 Unicode-scope author-workflow tests passed 1/1 each (0.96 and 1.08 seconds);
 test compilation took 34.73 seconds. Formatting and scoped diff checks passed.
 No full T4 run or UAT package was started.
+
+### File browser and import-selection helpers extraction
+
+File-browser entry enumeration and purpose-specific filtering, directory
+selection state, ancestor calculation, safe filename/destination validation,
+and text-preview-to-staging conversion now live in
+`file_browser_workflow.rs`. The terminal continues to use the same helper
+contracts for imports and file selection. Existing browser behavior and
+Scrivener source-protection checks are unchanged; this extraction establishes
+a clearer boundary beside the file-browser lifecycle and export workflows.
+
+`main.rs` is 40,202 lines and `file_browser_workflow.rs` is 593 lines. Serial
+`cargo check -p writers-ide-terminal` passed in 0.32 seconds incrementally.
+Focused terminal tests passed: nine `file_browser` tests (4.96 seconds),
+`tests::outline::scrivener_destination_validation_rejects_source_subtree_and_collisions`
+(1/1), and
+`tests::publication_import::normal_scrivener_browser_f5_imports_selected_project_without_review_confirmation`
+(1/1, 1.43 seconds). Test compilation took 38.69 seconds. A first test-filter
+attempt matched zero tests because Cargo's test filter is a literal substring;
+the corrected commands above executed the intended cases. A repository-wide
+diff check was not used as a gate because unrelated pre-existing user changes
+contain trailing whitespace; only the changed Rust files were formatted and
+checked. No full T4 run or UAT package was started.
