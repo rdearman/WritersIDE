@@ -702,3 +702,25 @@ broadly on `AppState`. Continue extracting cohesive responsibilities and
 narrowing service interfaces. The current full-workspace formatter check is
 well below the historic OOM peak, while the historical root cause remains
 unconfirmed.
+
+### Continuous editor projection extraction
+
+The continuous multi-document editor view builder now resides in
+`apps/terminal/src/editor_workspace.rs`. It owns source-buffer projection,
+rendered-markdown cursor/selection mapping, proofreading highlight mapping,
+viewport selection, and non-editable separators between source documents.
+`main.rs` retains only the shared view result type and an internal re-export
+for existing pane-rendering and test call sites. The editor module now totals
+748 lines; it remains one coherent projection/rendering subsystem. Buffer
+ownership, edit operations, history and persistence remain in their existing
+owners.
+
+`CARGO_BUILD_JOBS=1 cargo check --locked --offline -p
+writers-ide-terminal` passed in 9.01 s. The focused tests
+`continuous_editor_view_renders_live_source_buffers_with_noneditable_boundaries`
+and `continuous_editor_view_renders_only_the_visible_large_manuscript_rows`
+passed (2/2). Production PTY workflow
+`selected_scenes_open_as_continuous_view_through_outline_menu_in_a_real_pty`
+passed in 10.63 s. Full-workspace format check passed in 5.25 s at 168,324
+KiB maximum RSS with no swaps. `main.rs` is now 69,548 lines / 2,908,942
+bytes. No full T4 suite or UAT package was run.

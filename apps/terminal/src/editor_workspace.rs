@@ -5,12 +5,13 @@
 
 use super::pane_rendering::draw_manual_pane_layout;
 use super::{
-    AppState, EditorRenderOptions, SPELLING_REVIEW_ACTIVE_ERROR_LINE, UNAVAILABLE_DOCUMENT_BUFFER,
-    Workspace, challenge_warning_background, continuous_editor_view, editor_pane_title,
-    editor_position_byte, editor_position_from_byte, external_reference_render_lines,
-    grapheme_count, highlighted_review_lines, is_editable_buffer_key, pane_frame, pane_text_buffer,
-    push_coalesced_editor_span, render_editor_lines, replace_preview_match_ranges,
-    replace_preview_proposed_range,
+    AppState, ContinuousEditorView, DocumentBuffers, EditorPreferences, EditorRenderOptions,
+    PaneState, SPELLING_REVIEW_ACTIVE_ERROR_LINE, UNAVAILABLE_DOCUMENT_BUFFER, Workspace,
+    challenge_warning_background, editor_pane_title, editor_position_byte,
+    editor_position_from_byte, editor_position_from_lines, external_reference_render_lines,
+    grapheme_count, highlighted_review_lines, is_editable_buffer_key, ordered_editor_positions,
+    pane_frame, pane_text_buffer, push_coalesced_editor_span, render_editor_lines,
+    replace_preview_match_ranges, replace_preview_proposed_range,
 };
 use ratatui::{
     layout::Rect,
@@ -20,6 +21,315 @@ use ratatui::{
 };
 use std::time::Instant;
 use unicode_segmentation::UnicodeSegmentation;
+
+/// Builds only a presentation projection. Every text row is copied from its
+/// stable shared source buffer; rendered rows are never registered, edited,
+/// or persisted as a manuscript buffer.
+pub(crate) fn continuous_editor_view(
+    buffers: &mut DocumentBuffers,
+    pane: &PaneState,
+    preferences: &EditorPreferences,
+    focused: bool,
+    requested_scroll: usize,
+    viewport_rows: usize,
+) -> Option<ContinuousEditorView> {
+    let context = pane.continuous_edit.as_ref()?;
+    if context.sources.is_empty() {
+        return None;
+    }
+    let source_projections = context
+        .sources
+        .iter()
+        .map(|source| {
+            let render_markdown = pane.display.rendered_markdown
+                && buffers.may_contain_rendered_markdown(&source.key)?;
+            if render_markdown {
+                buffers
+                    .render_data(&source.key, true)
+                    .map(|(_, projection)| projection)
+            } else {
+                Some(None)
+            }
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let source_buffers = context
+        .sources
+        .iter()
+        .map(|source| buffers.get_buffer(&source.key))
+        .collect::<Option<Vec<_>>>()?;
+    let source_byte_lengths = source_buffers
+        .iter()
+        .map(|buffer| {
+            buffer.lines().iter().map(String::len).sum::<usize>()
+                + buffer.lines().len().saturating_sub(1)
+        })
+        .collect::<Vec<_>>();
+    let line_counts = source_buffers
+        .iter()
+        .map(|buffer| buffer.lines().len().max(1))
+        .collect::<Vec<_>>();
+    // Editable projections preserve authored line breaks. If a renderer ever
+    // violates that contract, fall back to source for this buffer so visual
+    // row and source cursor identities cannot diverge.
+    let projections = source_projections
+        .iter()
+        .zip(&line_counts)
+        .map(|(projection, line_count)| {
+            projection
+                .clone()
+                .filter(|projection| projection.text.split('\n').count() == *line_count)
+        })
+        .collect::<Vec<_>>();
+    let display_line_starts = projections
+        .iter()
+        .map(|projection| {
+            projection.as_ref().map(|projection| {
+                let mut starts = vec![0];
+                starts.extend(
+                    projection
+                        .text
+                        .match_indices('\n')
+                        .map(|(offset, _)| offset + 1),
+                );
+                starts
+            })
+        })
+        .collect::<Vec<_>>();
+    let source_lines = source_buffers
+        .iter()
+        .map(|buffer| buffer.lines())
+        .collect::<Vec<_>>();
+    let mut source_starts = Vec::with_capacity(context.sources.len());
+    let mut projected_row_count = 0usize;
+    for (index, count) in line_counts.iter().copied().enumerate() {
+        source_starts.push(projected_row_count);
+        projected_row_count = projected_row_count.saturating_add(count);
+        if index + 1 < line_counts.len() {
+            projected_row_count = projected_row_count.saturating_add(1);
+        }
+    }
+    let cursor_source = context
+        .sources
+        .iter()
+        .position(|source| source.key == pane.source_key)?;
+    let cursor_lines = source_lines[cursor_source];
+    let cursor = (
+        pane.cursor.0.min(cursor_lines.len().saturating_sub(1)),
+        pane.cursor.1.min(grapheme_count(
+            cursor_lines
+                .get(pane.cursor.0.min(cursor_lines.len().saturating_sub(1)))
+                .map(String::as_str)
+                .unwrap_or(""),
+        )),
+    );
+    let cursor_display = projections[cursor_source]
+        .as_ref()
+        .map(|projection| {
+            let cursor_source_byte = editor_position_byte(cursor_lines, cursor.0, cursor.1);
+            let cursor_display_byte = projection
+                .source_to_display(cursor_source_byte, story_document::ProjectionBias::After)
+                .unwrap_or(projection.text.len());
+            editor_position_from_byte(&projection.text, cursor_display_byte).unwrap_or((0, 0))
+        })
+        .unwrap_or(cursor);
+    let cursor_row = source_starts[cursor_source].saturating_add(cursor_display.0);
+    let continuous_selection = context.selection_anchor.as_ref().and_then(|anchor| {
+        let anchor_source = context
+            .sources
+            .iter()
+            .position(|source| source.key == anchor.source_key)?;
+        let anchor_position =
+            editor_position_from_lines(source_buffers[anchor_source].lines(), anchor.byte_offset)?;
+        let anchor = (anchor_source, anchor_position.0, anchor_position.1);
+        let current = (cursor_source, cursor.0, cursor.1);
+        (anchor != current).then_some(if anchor < current {
+            (anchor, current)
+        } else {
+            (current, anchor)
+        })
+    });
+    let local_selection = context
+        .selection_anchor
+        .is_none()
+        .then(|| {
+            pane.editor_selection
+                .map(|anchor| ordered_editor_positions(cursor, anchor))
+        })
+        .flatten()
+        .filter(|(start, end)| start != end)
+        .map(|(start, end)| {
+            (
+                (cursor_source, start.0, start.1),
+                (cursor_source, end.0, end.1),
+            )
+        });
+    let selection = continuous_selection.or(local_selection);
+    let viewport_rows = viewport_rows.max(1);
+    let scroll = if cursor_row < requested_scroll {
+        cursor_row
+    } else if cursor_row >= requested_scroll.saturating_add(viewport_rows) {
+        cursor_row.saturating_add(1).saturating_sub(viewport_rows)
+    } else {
+        requested_scroll
+    };
+    let visible_end = scroll
+        .saturating_add(viewport_rows)
+        .min(projected_row_count);
+    let mut lines = Vec::with_capacity(visible_end.saturating_sub(scroll));
+    for projected_row in scroll..visible_end {
+        let source_index = source_starts
+            .partition_point(|start| *start <= projected_row)
+            .saturating_sub(1);
+        let source_row = projected_row.saturating_sub(source_starts[source_index]);
+        if source_row >= line_counts[source_index] {
+            let Some(next) = context.sources.get(source_index + 1) else {
+                continue;
+            };
+            lines.push(Line::from(Span::styled(
+                format!(
+                    "── {} · {} ──",
+                    context.sources[source_index].title, next.title
+                ),
+                Style::default().add_modifier(Modifier::DIM),
+            )));
+            continue;
+        }
+        let (text, line_start) = projections[source_index]
+            .as_ref()
+            .and_then(|projection| {
+                let start = *display_line_starts[source_index]
+                    .as_ref()?
+                    .get(source_row)?;
+                let end = display_line_starts[source_index]
+                    .as_ref()?
+                    .get(source_row + 1)
+                    .copied()
+                    .map_or(projection.text.len(), |next| next.saturating_sub(1));
+                projection.text.get(start..end).map(|text| (text, start))
+            })
+            .or_else(|| {
+                source_lines[source_index]
+                    .get(source_row)
+                    .map(|line| (line.as_str(), 0))
+            })
+            .unwrap_or(("", 0));
+        let cursor_here = source_index == cursor_source && source_row == cursor_display.0;
+        let line_selection = selection.and_then(|(start, end)| {
+            if source_index < start.0 || source_index > end.0 {
+                return None;
+            }
+            let source_start = if source_index == start.0 {
+                (start.1, start.2)
+            } else {
+                (0, 0)
+            };
+            let source_end = if source_index == end.0 {
+                (end.1, end.2)
+            } else {
+                (
+                    source_lines[source_index].len().saturating_sub(1),
+                    source_lines[source_index]
+                        .last()
+                        .map_or(0, |line| grapheme_count(line)),
+                )
+            };
+            let source_start_byte =
+                editor_position_byte(source_lines[source_index], source_start.0, source_start.1);
+            let source_end_byte =
+                editor_position_byte(source_lines[source_index], source_end.0, source_end.1);
+            let (display_start, display_end) = if let Some(projection) =
+                projections[source_index].as_ref()
+            {
+                let display_start_byte = projection
+                    .source_to_display(source_start_byte, story_document::ProjectionBias::Before)
+                    .unwrap_or(0);
+                let display_end_byte = projection
+                    .source_to_display(source_end_byte, story_document::ProjectionBias::After)
+                    .unwrap_or(projection.text.len());
+                (
+                    editor_position_from_byte(&projection.text, display_start_byte)?,
+                    editor_position_from_byte(&projection.text, display_end_byte)?,
+                )
+            } else {
+                (source_start, source_end)
+            };
+            if source_row < display_start.0 || source_row > display_end.0 {
+                return None;
+            }
+            let start_column = if source_row == display_start.0 {
+                display_start.1
+            } else {
+                0
+            };
+            let end_column = if source_row == display_end.0 {
+                display_end.1
+            } else {
+                grapheme_count(text)
+            };
+            (start_column < end_column).then_some(((0, start_column), (0, end_column)))
+        });
+        let diagnostic_highlight = pane
+            .proofreading_highlight
+            .filter(|highlight| {
+                context.sources[source_index].key == pane.source_key
+                    && source_buffers[source_index].revision == highlight.buffer_revision
+                    && highlight.start_byte <= highlight.end_byte
+                    && highlight.end_byte <= source_byte_lengths[source_index]
+            })
+            .and_then(|highlight| {
+                let map = |offset, bias| {
+                    projections[source_index]
+                        .as_ref()
+                        .map_or(Some(offset), |projection| {
+                            projection.source_to_display(offset, bias)
+                        })
+                };
+                let range_start =
+                    map(highlight.start_byte, story_document::ProjectionBias::Before)?;
+                let range_end = map(highlight.end_byte, story_document::ProjectionBias::After)?;
+                let absolute_line_start = if projections[source_index].is_some() {
+                    line_start
+                } else {
+                    source_lines[source_index]
+                        .iter()
+                        .take(source_row)
+                        .map(|previous| previous.len().saturating_add(1))
+                        .sum()
+                };
+                let line_end = absolute_line_start.saturating_add(text.len());
+                let visible_start = range_start.max(absolute_line_start);
+                let visible_end = range_end.min(line_end);
+                (visible_start < visible_end).then(|| {
+                    (
+                        editor_position_from_byte(text, visible_start - absolute_line_start)
+                            .unwrap_or((0, 0)),
+                        editor_position_from_byte(text, visible_end - absolute_line_start)
+                            .unwrap_or((0, grapheme_count(text))),
+                    )
+                })
+            });
+        lines.extend(render_editor_lines(EditorRenderOptions {
+            text,
+            start: line_start,
+            projection: projections[source_index].as_deref(),
+            cursor: if cursor_here {
+                (0, cursor_display.1)
+            } else {
+                (0, 0)
+            },
+            selection: line_selection,
+            diagnostic_highlight,
+            spelling: None,
+            mentions: &[],
+            preferences,
+            display: pane.display,
+            focused: focused && cursor_here,
+            line_marker: cursor_here,
+            scroll: 0,
+        }));
+    }
+    Some(ContinuousEditorView { lines })
+}
 
 pub(super) fn draw_editor_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState, area: Rect) {
     let main_cursor = s
