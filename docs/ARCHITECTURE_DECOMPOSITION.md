@@ -507,3 +507,19 @@ passed. The production PTY test
 57.36 s, covering the actual dialogue route. No full T4 suite or UAT package
 was run. The new module is 346 lines and remains scoped to one interactive
 report-management workflow.
+
+### Backup transition state and messaging extraction
+
+The close/open/quit backup transition enum, retry/progress/stalled prompts and
+bounded transition wait policy now live in the existing
+`apps/terminal/src/backup_policy.rs` subsystem. The application loop uses that
+shared policy for each transition. Backup execution and scheduling remain
+orchestrated by the loop for now; this increment does not change the worker,
+snapshot, cancellation, timeout, explicit-continue or data-integrity policy.
+
+Formatting and terminal compilation passed. The production PTY regressions
+`production_pty_can_explicitly_exit_while_backup_worker_is_stalled` and
+`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`
+both passed (2.66 s and 12.15 s test execution, respectively). No full T4 or
+UAT package was run. This extraction puts transition policy beside backup
+operations without moving the entire event loop into another large module.

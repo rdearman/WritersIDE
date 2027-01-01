@@ -706,65 +706,6 @@ struct GrammarRuleDialog {
     new_rule: String,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum PendingBackupTransition {
-    CloseProject,
-    OpenProject,
-    QuitApplication { discard_temporary: bool },
-}
-
-fn backup_transition_failure_prompt(transition: PendingBackupTransition) -> &'static str {
-    match transition {
-        PendingBackupTransition::CloseProject => {
-            "Retry Backup (r) · Close Anyway (x) · Cancel Close (Esc)"
-        }
-        PendingBackupTransition::OpenProject => {
-            "Retry Backup (r) · Open Anyway (x) · Cancel Open (Esc)"
-        }
-        PendingBackupTransition::QuitApplication { .. } => {
-            "Retry Backup (r) · Exit Anyway (x) · Cancel Exit (Esc)"
-        }
-    }
-}
-
-fn backup_transition_progress_prompt(transition: PendingBackupTransition) -> &'static str {
-    match transition {
-        PendingBackupTransition::CloseProject => {
-            "Creating required project-close backup; Esc cancels close (backup continues)"
-        }
-        PendingBackupTransition::OpenProject => {
-            "Creating required project-switch backup; Esc cancels open (backup continues)"
-        }
-        PendingBackupTransition::QuitApplication { .. } => {
-            "Creating required exit backup; Esc cancels exit (backup continues)"
-        }
-    }
-}
-
-fn backup_transition_stalled_prompt(transition: PendingBackupTransition) -> &'static str {
-    match transition {
-        PendingBackupTransition::CloseProject => {
-            "Backup is still running · Close Anyway (x) · Cancel Close (Esc)"
-        }
-        PendingBackupTransition::OpenProject => {
-            "Backup is still running · Open Anyway (x) · Cancel Open (Esc)"
-        }
-        PendingBackupTransition::QuitApplication { .. } => {
-            "Backup is still running · Exit Anyway (x) · Cancel Exit (Esc)"
-        }
-    }
-}
-
-fn backup_transition_wait_limit() -> Duration {
-    #[cfg(debug_assertions)]
-    if let Ok(milliseconds) = env::var("WIDE_TEST_BACKUP_TRANSITION_TIMEOUT_MS")
-        && let Ok(milliseconds) = milliseconds.parse::<u64>()
-    {
-        return Duration::from_millis(milliseconds);
-    }
-    Duration::from_secs(30)
-}
-
 #[derive(Clone, Debug)]
 struct UnicodePasteReview {
     source_text: String,
@@ -45333,7 +45274,7 @@ fn trace_backup_choice_key(
     stage: &str,
     state: &AppState,
     key: KeyEvent,
-    pending_transition: Option<PendingBackupTransition>,
+    pending_transition: Option<backup_policy::PendingBackupTransition>,
     transition_bypass: bool,
 ) {
     let backup_choice = matches!(
@@ -47996,9 +47937,9 @@ fn run(
     let mut automatic_backup_retry_at: Option<Instant> = None;
     let mut signal_shutdown_error: Option<String> = None;
     let mut last_author_activity = Instant::now();
-    let mut pending_backup_transition: Option<PendingBackupTransition> = None;
+    let mut pending_backup_transition: Option<backup_policy::PendingBackupTransition> = None;
     let mut backup_transition_ready = false;
-    let mut backup_job_transition: Option<PendingBackupTransition> = None;
+    let mut backup_job_transition: Option<backup_policy::PendingBackupTransition> = None;
     let mut backup_transition_bypass = false;
     let mut mouse_capture_enabled = false;
     let mut pending_plugin_worker: Option<PendingPluginWorker> = None;
@@ -48187,9 +48128,9 @@ fn run(
         }
         if s.mode == Some('z') {
             pending_backup_transition = Some(if s.pending_project_open.is_some() {
-                PendingBackupTransition::OpenProject
+                backup_policy::PendingBackupTransition::OpenProject
             } else {
-                PendingBackupTransition::CloseProject
+                backup_policy::PendingBackupTransition::CloseProject
             });
         }
         let completed_backup = automatic_backup_job
@@ -48216,7 +48157,7 @@ fn run(
                         && pending_backup_transition == Some(transition)
                     {
                         s.mode = Some('b');
-                        s.prompt = backup_transition_failure_prompt(transition).into();
+                        s.prompt = backup_policy::transition_failure_prompt(transition).into();
                     } else if completed_transition.is_none() {
                         automatic_backup_retry_at = Some(Instant::now() + Duration::from_secs(60));
                     }
@@ -48292,7 +48233,7 @@ fn run(
                         && pending_backup_transition == Some(transition)
                     {
                         s.mode = Some('b');
-                        s.prompt = backup_transition_failure_prompt(transition).into();
+                        s.prompt = backup_policy::transition_failure_prompt(transition).into();
                     } else if completed_transition.is_none() {
                         automatic_backup_retry_at = Some(Instant::now() + Duration::from_secs(60));
                     }
@@ -48304,10 +48245,10 @@ fn run(
             && !backup_transition_timeout_shown
             && let Some(transition) = pending_backup_transition
             && automatic_backup_started
-                .is_some_and(|started| started.elapsed() >= backup_transition_wait_limit())
+                .is_some_and(|started| started.elapsed() >= backup_policy::transition_wait_limit())
         {
             s.mode = Some('b');
-            s.prompt = backup_transition_stalled_prompt(transition).into();
+            s.prompt = backup_policy::transition_stalled_prompt(transition).into();
             s.message = "No verified backup is available yet. The background operation remains active; cancel the transition or explicitly continue without its backup.".into();
             backup_transition_timeout_shown = true;
             needs_redraw = true;
@@ -48316,11 +48257,13 @@ fn run(
             backup_transition_ready = false;
             if let Some(transition) = pending_backup_transition.take() {
                 match transition {
-                    PendingBackupTransition::CloseProject
-                    | PendingBackupTransition::OpenProject => {
+                    backup_policy::PendingBackupTransition::CloseProject
+                    | backup_policy::PendingBackupTransition::OpenProject => {
                         s.complete_project_close_transition()?
                     }
-                    PendingBackupTransition::QuitApplication { discard_temporary } => {
+                    backup_policy::PendingBackupTransition::QuitApplication {
+                        discard_temporary,
+                    } => {
                         prepare_to_quit(s, discard_temporary)?;
                         break;
                     }
@@ -48392,7 +48335,7 @@ fn run(
                 );
                 if let Some(transition) = transition {
                     s.mode = Some('b');
-                    s.prompt = backup_transition_failure_prompt(transition).into();
+                    s.prompt = backup_policy::transition_failure_prompt(transition).into();
                     backup_job_transition = None;
                 } else {
                     automatic_backup_retry_at = Some(Instant::now() + Duration::from_secs(60));
@@ -48411,7 +48354,7 @@ fn run(
                     s.message = format!("Automatic backup destination is not safe: {error}");
                     if let Some(transition) = transition {
                         s.mode = Some('b');
-                        s.prompt = backup_transition_failure_prompt(transition).into();
+                        s.prompt = backup_policy::transition_failure_prompt(transition).into();
                         backup_job_transition = None;
                     }
                 } else {
@@ -48455,7 +48398,7 @@ fn run(
                     };
                     if let Some(transition) = transition {
                         s.mode = Some('b');
-                        s.prompt = backup_transition_progress_prompt(transition).into();
+                        s.prompt = backup_policy::transition_progress_prompt(transition).into();
                     }
                 }
             }
@@ -48588,8 +48531,8 @@ fn run(
                                     || matches!(
                                         pending_backup_transition,
                                         Some(
-                                            PendingBackupTransition::CloseProject
-                                                | PendingBackupTransition::OpenProject
+                                            backup_policy::PendingBackupTransition::CloseProject
+                                                | backup_policy::PendingBackupTransition::OpenProject
                                         )
                                     ) =>
                             {
@@ -48654,8 +48597,8 @@ fn run(
                         backup_transition_bypass = false;
                         match pending_backup_transition.take() {
                             Some(
-                                PendingBackupTransition::CloseProject
-                                | PendingBackupTransition::OpenProject,
+                                backup_policy::PendingBackupTransition::CloseProject
+                                | backup_policy::PendingBackupTransition::OpenProject,
                             ) => {
                                 let transition_started = Instant::now();
                                 trace_backup_transition("close-transition-start", s, None);
@@ -48672,7 +48615,7 @@ fn run(
                                 );
                                 continue;
                             }
-                            Some(PendingBackupTransition::QuitApplication {
+                            Some(backup_policy::PendingBackupTransition::QuitApplication {
                                 discard_temporary,
                             }) => {
                                 let session_exit_started =
@@ -48706,7 +48649,7 @@ fn run(
                                 s.finish_active_challenge("quit")?;
                             }
                             pending_backup_transition =
-                                Some(PendingBackupTransition::QuitApplication {
+                                Some(backup_policy::PendingBackupTransition::QuitApplication {
                                     discard_temporary,
                                 });
                             s.quit_requested = false;

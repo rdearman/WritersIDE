@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -435,4 +436,63 @@ mod tests {
         assert!(error.contains("outside the project"));
         assert!(!unsafe_destination.exists());
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PendingBackupTransition {
+    CloseProject,
+    OpenProject,
+    QuitApplication { discard_temporary: bool },
+}
+
+pub(crate) fn transition_failure_prompt(transition: PendingBackupTransition) -> &'static str {
+    match transition {
+        PendingBackupTransition::CloseProject => {
+            "Retry Backup (r) · Close Anyway (x) · Cancel Close (Esc)"
+        }
+        PendingBackupTransition::OpenProject => {
+            "Retry Backup (r) · Open Anyway (x) · Cancel Open (Esc)"
+        }
+        PendingBackupTransition::QuitApplication { .. } => {
+            "Retry Backup (r) · Exit Anyway (x) · Cancel Exit (Esc)"
+        }
+    }
+}
+
+pub(crate) fn transition_progress_prompt(transition: PendingBackupTransition) -> &'static str {
+    match transition {
+        PendingBackupTransition::CloseProject => {
+            "Creating required project-close backup; Esc cancels close (backup continues)"
+        }
+        PendingBackupTransition::OpenProject => {
+            "Creating required project-switch backup; Esc cancels open (backup continues)"
+        }
+        PendingBackupTransition::QuitApplication { .. } => {
+            "Creating required exit backup; Esc cancels exit (backup continues)"
+        }
+    }
+}
+
+pub(crate) fn transition_stalled_prompt(transition: PendingBackupTransition) -> &'static str {
+    match transition {
+        PendingBackupTransition::CloseProject => {
+            "Backup is still running · Close Anyway (x) · Cancel Close (Esc)"
+        }
+        PendingBackupTransition::OpenProject => {
+            "Backup is still running · Open Anyway (x) · Cancel Open (Esc)"
+        }
+        PendingBackupTransition::QuitApplication { .. } => {
+            "Backup is still running · Exit Anyway (x) · Cancel Exit (Esc)"
+        }
+    }
+}
+
+pub(crate) fn transition_wait_limit() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Ok(milliseconds) = std::env::var("WIDE_TEST_BACKUP_TRANSITION_TIMEOUT_MS")
+        && let Ok(milliseconds) = milliseconds.parse::<u64>()
+    {
+        return Duration::from_millis(milliseconds);
+    }
+    Duration::from_secs(30)
 }
