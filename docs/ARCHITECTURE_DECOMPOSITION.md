@@ -3231,3 +3231,13 @@ word-count policy workflow and focused pane identity/live-count tests passed
 (1/1 each; 0.68 and 0.75 s) after a 2m23s serial test-target rebuild. The
 first filter matched zero tests and is not counted as verification. Formatting
 passed. No full T4 run or UAT package was started.
+
+### Workspace switching
+
+Workspace transitions, prior-view history, and Outline/Scene Cards selection
+restoration now reside in `workspace_switching.rs`. The path retains the
+existing challenge guard, per-pane analytics selection, and selected scene or
+container identity behavior. Serial `cargo check` passed in 10.54 s; focused
+per-pane workspace history and inactive registered-workspace rendering tests
+passed (2/2; 0.68 and 0.72 s) after a 1m52s serial test-target rebuild.
+Formatting passed. No full T4 run or UAT package was started.
