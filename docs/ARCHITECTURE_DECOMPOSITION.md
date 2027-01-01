@@ -1045,3 +1045,19 @@ writers-ide-terminal` passed. The 14 focused plugin unit tests passed, including
 command permissions, local AI consent, and stale-buffer rejection. The
 production PTY workflow running an external plugin and restoring the authoring
 terminal passed 1/1 (34.28 s). No full T4 run was started.
+
+### Plugin manager and permission review extraction
+
+Plugin manager opening, inventory/permission navigation, enable/disable,
+install/trust prompts, revocation, configuration/shortcut entry points and
+permission-panel refresh now live in `plugin_manager.rs`. This owns the
+terminal interaction while discovery, user preferences and process execution
+remain in the plugin host and their dedicated terminal modules. The local AI
+model preference prompt remains in the root and is not claimed as part of this
+extraction.
+
+Verification: terminal `cargo check --locked --offline -p
+writers-ide-terminal` passed, and the focused plugin manager unit workflow
+passed 1/1 after the move. The production external-plugin/terminal-restoration
+PTY workflow passed in the preceding plugin command increment; it was not
+rerun for this manager-only move. No full T4 run was started.
