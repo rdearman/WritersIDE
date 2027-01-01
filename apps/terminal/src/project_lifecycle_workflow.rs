@@ -116,7 +116,7 @@ impl AppState {
     pub(super) fn finish_close_after_scratch_resolution(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(purpose) = self.pending_project_browser.take() {
+        if let Some(purpose) = self.project_transition.take_pending_project_browser() {
             if let Err(error) = self.discard_project_changes() {
                 self.mode = None;
                 self.prompt.clear();
@@ -215,7 +215,8 @@ impl AppState {
             return Err("finish the active writing challenge before changing projects".into());
         }
         if self.project_replacement_requires_confirmation()? {
-            self.pending_project_browser = Some(purpose);
+            self.project_transition
+                .set_pending_project_browser(Some(purpose));
             self.show_project_close_confirmation();
             self.prompt = "Save Current Project and Continue (s) · Discard Project Changes and Continue (d) · Cancel (Esc)".into();
             return Ok(());

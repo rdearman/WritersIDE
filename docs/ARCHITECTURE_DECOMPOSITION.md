@@ -207,6 +207,12 @@ without duplicating persisted state. Focused tests cover bounds, orientation,
 keyboard resize and session restoration. The architecture ratchet rejects raw
 split-ratio fields returning to AppState.
 
+The project transition owner now also holds the pending replacement-browser
+choice. This value belongs to the save/discard/cancel/continue lifecycle and
+is consumed or cleared by the transition owner. The application handler and
+project-lifecycle workflow no longer maintain a parallel pending-choice field
+on AppState. The guard prevents that field from returning to the root.
+
 Verification for the ratio slice: `cargo check --locked --offline
 -p writers-ide-terminal`; `split_ratios_clamp_restore_and_adjust_by_orientation`;
 `editor_slash_is_text_and_menu_invocation_preserves_edit_state` (covers the

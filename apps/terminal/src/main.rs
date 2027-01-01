@@ -1194,7 +1194,6 @@ struct AppState {
     command_bindings: CommandBindings,
     context_command_bindings: Vec<ContextCommandBinding>,
     project_transition: ProjectTransitionState,
-    pending_project_browser: Option<FileBrowserPurpose>,
     pending_command_sequence: Option<PendingCommandSequence>,
     keybinding_manager: Option<KeybindingManagerState>,
     clipboard: String,
@@ -5528,7 +5527,6 @@ impl AppState {
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
             project_transition: ProjectTransitionState::default(),
-            pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
@@ -12821,7 +12819,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 KeyCode::Esc => {
                     s.mode = None;
                     s.prompt.clear();
-                    if s.pending_project_browser.take().is_some() {
+                    if s.project_transition
+                        .take_pending_project_browser()
+                        .is_some()
+                    {
                         s.message =
                             "Project change cancelled · current working state retained".into();
                     } else if s.project_transition.take_pending_project_open().is_some() {
@@ -12843,7 +12844,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             Ok(()) if !s.editor.has_dirty_manuscript_buffers() => {
                                 s.mode = None;
                                 s.prompt.clear();
-                                if let Some(purpose) = s.pending_project_browser.take() {
+                                if let Some(purpose) =
+                                    s.project_transition.take_pending_project_browser()
+                                {
                                     s.start_file_browser(purpose)?;
                                 } else if s.project_transition.has_pending_project_open() {
                                     if let Err(error) = s.request_project_close_after_confirmation()
@@ -12869,7 +12872,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                 }
                 KeyCode::Char('d' | 'D') => {
-                    if s.pending_project_browser.is_some() {
+                    if s.project_transition.has_pending_project_browser() {
                         if s.editor.dirty_scratch_buffer_count() > 0 {
                             s.mode = Some('k');
                             s.prompt = QUIT_SCRATCH_RESOLUTION_PROMPT.into();
@@ -13493,9 +13496,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             match k.code {
                 KeyCode::Esc => {
                     let closing_project = s.mode == Some('k');
-                    let replacing_project = closing_project && s.pending_project_browser.is_some();
+                    let replacing_project =
+                        closing_project && s.project_transition.has_pending_project_browser();
                     if replacing_project {
-                        s.pending_project_browser = None;
+                        s.project_transition.set_pending_project_browser(None);
                     }
                     s.mode = None;
                     s.prompt.clear();
@@ -13575,7 +13579,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Char('k' | 'K') => {
                     if s.mode == Some('k') {
-                        let replacing_project = s.pending_project_browser.take().is_some();
+                        let replacing_project = s
+                            .project_transition
+                            .take_pending_project_browser()
+                            .is_some();
                         s.mode = None;
                         s.prompt.clear();
                         s.message = if replacing_project {

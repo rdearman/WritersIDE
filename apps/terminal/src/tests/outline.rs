@@ -6404,7 +6404,6 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
         project_transition: ProjectTransitionState::default(),
-        pending_project_browser: None,
         pending_command_sequence: None,
         keybinding_manager: None,
         clipboard: String::new(),

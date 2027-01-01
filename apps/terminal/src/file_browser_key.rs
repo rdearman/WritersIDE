@@ -1228,7 +1228,7 @@ impl AppState {
                         }
                         let quit_after_save = self.project_transition.quit_after_save();
                         let close_after_save = self.project_transition.close_after_save();
-                        let pending_browser = self.pending_project_browser;
+                        let pending_browser = self.project_transition.pending_project_browser();
                         let pending_open = self.project_transition.pending_project_open_cloned();
                         match self.save_project_copy(&destination) {
                             Ok(()) => {

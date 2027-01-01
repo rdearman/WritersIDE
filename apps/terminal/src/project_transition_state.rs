@@ -1,5 +1,6 @@
 //! Pending close, quit and project-open transition state.
 
+use super::FileBrowserPurpose;
 #[cfg(test)]
 use std::path::Path;
 use std::path::PathBuf;
@@ -11,6 +12,7 @@ pub(super) struct ProjectTransitionState {
     quit_after_save: bool,
     close_after_save: bool,
     pending_project_open: Option<PathBuf>,
+    pending_project_browser: Option<FileBrowserPurpose>,
 }
 
 #[cfg(test)]
@@ -32,6 +34,24 @@ mod tests {
         assert!(state.quit_requested());
         assert!(state.take_quit_requested());
         assert!(!state.quit_requested());
+    }
+
+    #[test]
+    fn pending_project_browser_is_consumed_only_by_the_transition_owner() {
+        let mut state = ProjectTransitionState::default();
+        assert!(!state.has_pending_project_browser());
+
+        state.set_pending_project_browser(Some(FileBrowserPurpose::OpenProject));
+
+        assert_eq!(
+            state.pending_project_browser(),
+            Some(FileBrowserPurpose::OpenProject)
+        );
+        assert_eq!(
+            state.take_pending_project_browser(),
+            Some(FileBrowserPurpose::OpenProject)
+        );
+        assert!(!state.has_pending_project_browser());
     }
 }
 
@@ -91,5 +111,21 @@ impl ProjectTransitionState {
 
     pub(super) fn take_pending_project_open(&mut self) -> Option<PathBuf> {
         self.pending_project_open.take()
+    }
+
+    pub(super) fn pending_project_browser(&self) -> Option<FileBrowserPurpose> {
+        self.pending_project_browser
+    }
+
+    pub(super) fn has_pending_project_browser(&self) -> bool {
+        self.pending_project_browser.is_some()
+    }
+
+    pub(super) fn set_pending_project_browser(&mut self, purpose: Option<FileBrowserPurpose>) {
+        self.pending_project_browser = purpose;
+    }
+
+    pub(super) fn take_pending_project_browser(&mut self) -> Option<FileBrowserPurpose> {
+        self.pending_project_browser.take()
     }
 }

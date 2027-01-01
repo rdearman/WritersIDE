@@ -1812,7 +1812,7 @@ fn new_project_and_import_use_the_same_save_discard_cancel_gate() {
     assert!(state.file_browser.is_none());
     key(&mut state, KeyCode::Esc, KeyModifiers::NONE);
     assert!(state.project_has_unsaved_changes());
-    assert!(state.pending_project_browser.is_none());
+    assert!(!state.project_transition.has_pending_project_browser());
     state
         .dispatch_registered_command_id("file.import-scrivener")
         .unwrap();
