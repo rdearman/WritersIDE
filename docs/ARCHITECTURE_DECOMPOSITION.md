@@ -3795,3 +3795,13 @@ the existing external-reference open/session persistence workflow passed, and
 `cargo check -p writers-ide-terminal` passed. The inventory now records the
 new owner and the architecture guard prevents the old raw field returning.
 Human acceptance remains pending.
+
+### Story-app writing progress services
+
+Writing challenge records, writing goals, goal reconciliation/progress and
+writing-session records now live in `writing_progress.rs`. The public
+`WriterApp` methods and the existing `ProjectStore` persistence boundary are
+unchanged. `cargo check -p story-app` passed, as did terminal lifecycle checks
+for an active writing session over unsaved non-fiction prose and a completed
+challenge with early-quit handling. The root is now 17,594 lines and the
+service module is 173 lines. No full regression cycle or UAT package was run.
