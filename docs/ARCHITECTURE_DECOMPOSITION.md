@@ -2588,3 +2588,17 @@ Focused test `selected_scenes_open_as_ordered_live_continuous_documents`
 passed (1/1, 0.98 seconds; serial test-target compilation 2m22s). Formatting
 and non-test compilation are checked for the extraction. No full T4 run or UAT
 package was started.
+
+### Outline movement workflow
+
+Move-destination discovery, hierarchy validation, insertion positions, and
+post-move selection/reveal transitions now live in
+`outline_movement_workflow.rs`. This groups the UI-facing move workflow while
+delegating persistent subtree changes to the existing application/storage
+services. Rename, creation and deletion workflows remain separate.
+
+Focused tests `outline_scene_move_expands_destination_and_keeps_moved_scene_selected`
+and `outline_move_to_reparents_a_chapter_branch_and_preserves_its_scene_content`
+passed (1/1 each; 0.72 and 1.47 seconds). Serial test-target compilation took
+2m04s. Formatting and non-test compilation are checked. No full T4 run or UAT
+package was started.
