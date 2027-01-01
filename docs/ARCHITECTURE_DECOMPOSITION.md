@@ -3754,3 +3754,19 @@ passed (8 tests total). `cargo check -p story-app` passed. The root fell from
 19,709 to 18,931 lines; the new cohesive module is 939 lines. This is an
 application-service extraction, not completion of the broader WriterApp
 facade decomposition.
+
+### Story-app narrative service boundaries
+
+The `WriterApp` façade now delegates narrative entity and scene-association
+use cases to `narrative_entities.rs`: Character profiles and aliases, locations,
+plotlines, participation, and Scene associations. Story-event chronology,
+dependencies and location continuity policy are in `story_events.rs`. These
+modules use the existing `WriterApp`/`ProjectStore` application boundary and
+retain the same public `WriterApp` method signatures; no alternate storage
+model was introduced. The two modules have explicit domain imports and no
+terminal/UI dependency. Focused checks passed for Character profile validation,
+atomic Scene participation, event dependency review and persisted/read-only
+location incompatibility rules (4 tests), as well as `cargo check -p
+story-app`. The root is 18,555 lines; the extracted modules are 252 and 191
+lines. This is further subsystem separation, while the remaining WriterApp
+operations still require inventory-driven decomposition.

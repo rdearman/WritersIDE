@@ -189,3 +189,8 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep external-plugin transaction Undo/Redo records inside the story-app
   `PluginTransactionState` owner. `WriterApp` coordinates plugin use cases but
   must not regain separate raw transaction-history fields.
+- Keep story-app use cases in cohesive domain modules (for example narrative
+  entities and story events/continuity), using the existing `WriterApp` and
+  `ProjectStore` boundary. Preserve the public façade where useful, but do not
+  reaccumulate unrelated business rules in `story-app/src/lib.rs` or add a
+  parallel persistence path.
