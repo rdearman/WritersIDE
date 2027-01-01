@@ -96,7 +96,7 @@ interrupted and is not a qualification result.
 
 | Measurement | Baseline | Evidence / qualification |
 | --- | ---: | --- |
-| Terminal `main.rs` | 141,620 lines / 5,795,807 bytes before; 76,055 lines / 3,168,065 bytes at the latest checkpoint | `wc -lc apps/terminal/src/main.rs`. The reduction includes moved tests and extracted production responsibilities; it does not mean those responsibilities disappeared. |
+| Terminal `main.rs` | 141,620 lines / 5,795,807 bytes before; 75,171 lines / 3,132,245 bytes at the latest checkpoint | `wc -lc apps/terminal/src/main.rs`. The reduction includes moved tests and extracted production responsibilities; it does not mean those responsibilities disappeared. |
 | Embedded root tests | 50,813 lines / 805 tests before; 10 subsystem modules under `apps/terminal/src/tests/` at the checkpoint | Test IDs and assertion-macro counts were compared with `HEAD`; separate inline and PTY tests remain. |
 | Terminal PTY source | 20,259 lines / 778,340 bytes | Includes roughly 302 `#[test]` cases in `pty_smoke.rs`; test source is also a large module. |
 | Other largest crate files | storage 34,623 lines; app 20,030; document 8,364; import 6,578; plugin host 4,941 | Source inventory via `wc` and file-size listing. These need their own justified plans, not automatic splitting. |
@@ -207,7 +207,7 @@ The first checkpoint made the following behavior-preserving moves:
   identifiers remain unique and each body is byte-identical apart from
   trailing whitespace. One representative test in each new module passed.
 
-The terminal root fell from 141,620 lines to 76,055 lines at this checkpoint. The tests remain
+After the outline projection extraction, the terminal root was 76,055 lines. The tests remain
 part of the same crate, as intended; extraction improves ownership and review
 boundaries but does not by itself reduce total code or prove independent test
 execution. The module-sized source still has shared fixtures/private-state
@@ -263,6 +263,19 @@ active menu is Characters. These need separate root-cause work and should not
 be folded into a behavior-preserving taxonomy extraction.
 
 
+### Analytics report output extraction
+
+Chart-data parsing, SVG generation and CSV/TSV/text/Markdown/HTML output
+formatting moved to `apps/terminal/src/analytics_output.rs`. The module owns
+serialization and output-file creation; report scope, selection, activity
+lifecycle and drill-down remain in the terminal. Existing tests still assert
+chart denominators, escaping, overlaps, budget totals and unsaved-buffer
+counts. Eight focused chart/export tests passed, and the production PTY
+Scene Purpose report plus SVG export workflow passed (23.78 s).
+
+The resulting terminal root is 75,171 lines / 3,132,245 bytes. No full T4 suite
+or UAT package was run.
+
 ### Outliner and scene-card projection extraction
 
 Outliner and scene-card row construction, presentation sorting, configurable
@@ -308,8 +321,9 @@ At the linguistic checkpoint, `main.rs` was 84,153 lines / 3,508,960 bytes and
 measures and report-row projection into a domain crate without terminal
 dependencies. The same author-visible report strings remain covered by terminal
 tests. Subsequent editor and session extractions reduced the root to 77,590 lines /
-3,224,150 bytes; the later outline projection extraction reduced it to 76,055
-lines / 3,168,065 bytes.
+3,224,150 bytes; the outline projection extraction reduced it to 76,055 lines /
+3,168,065 bytes; the analytics output extraction reduced it to 75,171 lines /
+3,132,245 bytes.
 
 The 39-workflow production gate stopped before completion and remains
 unqualified. The linguistic extraction then passed the full `story-analysis`
