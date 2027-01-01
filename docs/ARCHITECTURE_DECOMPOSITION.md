@@ -942,3 +942,22 @@ compiling the generated index passed 1/1 (13.18 s). Initial compilation
 identified missing explicit imports for `Workspace` and
 `UnicodeSegmentation`; those were added without changing behavior. No full T4
 run was started.
+
+### Custom metadata interaction extraction
+
+Custom-field action selection, value editing, definition/configuration dialogues,
+owner applicability, reference-kind selection and long-text editing now live
+in `custom_metadata.rs`. This module imports the specific root data types and
+conversion helpers it uses. It preserves the existing application-service
+persistence routes and all-level owner model; metadata storage and domain
+validation were not duplicated. The dialogue's transient state remains in
+`AppState`, and inspector rendering and command routing remain in the
+composition module, so this is a workflow boundary rather than a claim of
+complete metadata subsystem independence.
+
+Verification: terminal `cargo check --locked --offline -p
+writers-ide-terminal` passed. The focused custom-metadata unit group passed
+5/5, including book-level definition/value persistence, character inspector
+reuse and analytics owner-denominator coverage. The production PTY workflow
+creating/editing Section and Chapter metadata passed 1/1 (13.96 s). No full T4
+run was started.
