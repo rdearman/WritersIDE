@@ -898,3 +898,26 @@ passed in 12.22 s. The attempted WordStar prefix route extension was reverted
 after the new assertion showed the existing top-level command dispatcher
 intercepts that chord; no behavior was changed in response. No full T4 run was
 started.
+
+### Semantic table editing extraction
+
+Markdown table parsing, cursor-to-cell/table context resolution, table-row
+recognition, insertion, deletion, alignment and replacement/undo now live in
+`editor_ops/table.rs`. The command dispatcher retains only the mapping from
+registered table actions to `TableEdit` operations. Shared buffer replacement
+and pane remapping still use the established `AppState` services; table
+operations do not introduce a second document or undo implementation. The
+table module imports only its required root state/types and is independently
+compilable as part of the terminal crate, though the stateful editing methods
+remain coupled to `AppState`.
+
+Verification: terminal `cargo check --locked --offline -p
+writers-ide-terminal` passed in 9.96 s. The focused `table_` run passed 30/30
+terminal unit tests and the production PTY `table_is_inserted_and_edited_through_the_real_insert_menu`;
+the PTY subset ran for 338.10 s with 8 passes and one unrelated existing
+Find/Replace zero-match workflow failure. Its captured screen showed the
+no-match diagnostic and editable Find/Replace fields, but its Rust wrapper
+still reported the acceptance assertion as failed. The failure was not caused
+by table extraction, and the modified PTY wrapper was left untouched. The
+failure remains unclassified pending a focused investigation. No full T4 run
+was started.

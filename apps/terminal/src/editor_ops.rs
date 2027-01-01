@@ -9,6 +9,7 @@ mod formatting;
 mod history;
 mod navigation;
 mod objects;
+mod table;
 mod text;
 mod wordstar;
 
@@ -24,4 +25,5 @@ pub(crate) use formatting::{
 pub(crate) use objects::{
     escape_markdown_image_alt_text, markdown_image_alt_range, parse_table_dimensions,
 };
+pub(crate) use table::TableEdit;
 pub(crate) use wordstar::handle_wordstar_editor_key;
