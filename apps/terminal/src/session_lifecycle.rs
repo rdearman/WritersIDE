@@ -158,7 +158,7 @@ impl AppState {
             restore_pane_layout: self.restore_pane_layout.clone(),
             pane_view_states: self
                 .pane_states
-                .panes
+                .panes()
                 .iter()
                 .map(|pane| {
                     let focused = pane.pane_id == self.pane_states.focused_id();
@@ -482,7 +482,7 @@ impl AppState {
         }
         let initial_pane_id = self
             .pane_states
-            .panes
+            .panes()
             .first()
             .map(|pane| pane.pane_id)
             .ok_or("session restoration requires an initial registered pane")?;
@@ -767,7 +767,7 @@ impl AppState {
             saved_references.push((pane_id, format!("scene:{legacy}")));
         }
         let mut restored_panes = if legacy_reference_snapshot {
-            let mut panes = self.pane_states.panes.clone();
+            let mut panes = self.pane_states.panes().to_vec();
             for pane in &mut panes {
                 pane.collapsed_outline_nodes = legacy_collapsed_outline_nodes.clone();
                 pane.selected_card_chapter = restore_card_chapter(pane.selection_key.as_deref());
@@ -1376,7 +1376,7 @@ impl AppState {
         if restored_panes.is_empty() {
             let mut fallback = self
                 .pane_states
-                .panes
+                .panes()
                 .first()
                 .cloned()
                 .ok_or("session restoration has no registered fallback view")?;
@@ -1439,7 +1439,7 @@ impl AppState {
             .map_err(std::io::Error::other)?;
         let continuous_panes = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .filter_map(|pane| {
                 pane.continuous_edit
@@ -1457,7 +1457,7 @@ impl AppState {
         }
         if self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .any(|pane| pane.removed_scenes_list)
         {
@@ -1478,7 +1478,7 @@ impl AppState {
         if !self.pane_states.has_valid_focus() {
             let fallback = self
                 .pane_states
-                .panes
+                .panes()
                 .first()
                 .map(|pane| pane.pane_id)
                 .ok_or("session restoration produced no registered panes")?;
@@ -1486,16 +1486,16 @@ impl AppState {
             stale_reference = true;
         }
         if snapshot.pane_layout.is_none() {
-            if snapshot.pane_view_states.is_empty() && self.pane_states.panes.len() > 1 {
+            if snapshot.pane_view_states.is_empty() && self.pane_states.panes().len() > 1 {
                 let root_id = self
                     .pane_states
-                    .panes
+                    .panes()
                     .first()
                     .map(|pane| pane.pane_id)
                     .ok_or("session restoration requires a registered root pane")?;
                 let peers = self
                     .pane_states
-                    .panes
+                    .panes()
                     .iter()
                     .filter(|pane| pane.pane_id != root_id)
                     .map(|pane| pane.pane_id)
@@ -1522,7 +1522,7 @@ impl AppState {
                 } else {
                     stale_reference = true;
                     self.pane_states
-                        .panes
+                        .panes()
                         .first()
                         .map_or(1, |pane| pane.pane_id)
                 };
@@ -1530,7 +1530,7 @@ impl AppState {
             }
             let root_id = self
                 .pane_states
-                .panes
+                .panes()
                 .first()
                 .map(|pane| pane.pane_id)
                 .ok_or("session restoration requires a registered root pane")?;
@@ -1579,7 +1579,7 @@ impl AppState {
         if let Some(mut layout) = snapshot.pane_layout.clone() {
             let available = self
                 .pane_states
-                .panes
+                .panes()
                 .iter()
                 .map(|pane| pane.pane_id)
                 .collect::<Vec<_>>();
@@ -1611,7 +1611,7 @@ impl AppState {
         self.restore_pane_layout = snapshot.restore_pane_layout.clone().filter(|layout| {
             let available = self
                 .pane_states
-                .panes
+                .panes()
                 .iter()
                 .map(|pane| pane.pane_id)
                 .collect::<Vec<_>>();
@@ -1674,7 +1674,7 @@ impl AppState {
         }
         if !self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .any(|pane| pane.reading_document.is_some())
             && let Some(reading_id) = snapshot
@@ -1690,7 +1690,7 @@ impl AppState {
         let mut reading_documents = self.app.list_reading_documents()?;
         reading_documents.extend(self.app.list_removed_reading_documents()?);
         let mut restored_reading_buffers = BTreeSet::new();
-        for pane in &mut self.pane_states.panes {
+        for pane in self.pane_states.panes_mut() {
             let Some(reading_id) = pane.reading_document else {
                 continue;
             };
@@ -1856,7 +1856,7 @@ impl AppState {
                 stale_reference = true;
             }
         }
-        for pane in &mut self.pane_states.panes {
+        for pane in self.pane_states.panes_mut() {
             if let Some(path) = self
                 .editor
                 .get_buffer(&pane.source_key)

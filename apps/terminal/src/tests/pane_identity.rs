@@ -511,7 +511,7 @@ fn temporary_pane_cleanup_prefers_registered_peer_identity_without_layout() {
     };
     state.pane_states.push(retained);
     state.pane_states.preferred_other_pane_id = Some(2);
-    state.pane_states.panes.swap(1, 2);
+    state.pane_states.swap_order(1, 2);
 
     state
         .retire_temporary_panes_except(Some("retained"))
@@ -585,7 +585,7 @@ fn retiring_a_temporary_pane_keeps_dirty_document_buffer_without_saving_it() {
 
     state.retire_temporary_panes_except(None).unwrap();
 
-    assert_eq!(state.pane_states.panes.len(), 1);
+    assert_eq!(state.pane_states.panes().len(), 1);
     assert_eq!(
         state.pane_states.get(1).unwrap().ownership,
         PaneOwnership::Author
@@ -831,7 +831,7 @@ fn registered_search_panes_keep_independent_result_context_when_focus_changes() 
         .unwrap();
     let second = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .find(|pane| pane.pane_id != first)
         .unwrap()
@@ -868,7 +868,7 @@ fn revision_and_review_navigation_state_stays_with_its_registered_pane() {
         .unwrap();
     let second = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .find(|pane| pane.pane_id != first)
         .unwrap()
@@ -909,7 +909,7 @@ fn series_browsing_context_is_independent_per_pane() {
         .unwrap();
     let second = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .find(|pane| pane.pane_id != first)
         .unwrap()
@@ -990,7 +990,7 @@ fn planning_board_context_is_pane_local_and_restored_per_pane() {
         .unwrap();
     let second_pane = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .find(|pane| pane.pane_id != first_pane)
         .unwrap()
@@ -1216,7 +1216,7 @@ fn pane_frames_follow_keyboard_focus_and_survive_narrow_viewports() {
     assert_frames(&terminal, &state);
     let associations = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .map(|pane| {
             (
@@ -1243,7 +1243,7 @@ fn pane_frames_follow_keyboard_focus_and_survive_narrow_viewports() {
     assert_eq!(
         state
             .pane_states
-            .panes
+            .panes()
             .iter()
             .map(|pane| (
                 pane.pane_id,
@@ -1260,7 +1260,7 @@ fn pane_frames_follow_keyboard_focus_and_survive_narrow_viewports() {
     terminal.backend_mut().resize(160, 40);
     terminal.draw(|frame| draw(frame, &mut state)).unwrap();
     assert_frames(&terminal, &state);
-    assert_eq!(state.pane_states.panes.len(), 2);
+    assert_eq!(state.pane_states.panes().len(), 2);
 }
 
 #[test]
@@ -1582,7 +1582,7 @@ fn legacy_reference_session_restores_focus_by_pane_identity() {
     );
     reopened.restore_session().unwrap();
 
-    assert_eq!(reopened.pane_states.panes.len(), 2);
+    assert_eq!(reopened.pane_states.panes().len(), 2);
     assert_eq!(reopened.pane_states.focused_id(), peer_id);
     assert_eq!(reopened.pane_states.preferred_other_pane_id, Some(peer_id));
     assert_eq!(
@@ -1608,7 +1608,7 @@ fn selected_additional_pane_tracks_stable_identity_across_reorder_and_close() {
 
     panes.preferred_other_pane_id = Some(3);
     assert_eq!(panes.preferred_other_pane_id, Some(3));
-    panes.panes.swap(1, 2);
+    panes.swap_order(1, 2);
     assert_eq!(panes.focused_id(), 1);
     assert_eq!(panes.focused_additional_index(), 0);
     assert_eq!(
@@ -1835,7 +1835,7 @@ fn pane_reordering_moves_geometry_without_privileging_the_first_pane() {
     let original_order = before.panes();
     let identities = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .map(|pane| {
             (
@@ -1862,7 +1862,7 @@ fn pane_reordering_moves_geometry_without_privileging_the_first_pane() {
     assert_eq!(
         state
             .pane_states
-            .panes
+            .panes()
             .iter()
             .map(|pane| (
                 pane.pane_id,
@@ -2019,7 +2019,7 @@ fn same_buffer_reference_uses_an_independent_pane_without_repeated_duplicates() 
         "same manuscript buffer".into(),
     );
 
-    assert_eq!(state.pane_states.panes.len(), 2);
+    assert_eq!(state.pane_states.panes().len(), 2);
     let reference_pane = state.pane_states.focused_id();
     assert_ne!(reference_pane, 1);
     assert_eq!(
@@ -2033,7 +2033,7 @@ fn same_buffer_reference_uses_an_independent_pane_without_repeated_duplicates() 
         "Draft".into(),
         "same manuscript buffer".into(),
     );
-    assert_eq!(state.pane_states.panes.len(), 2);
+    assert_eq!(state.pane_states.panes().len(), 2);
     assert_eq!(state.pane_states.focused_id(), reference_pane);
     assert_eq!(
         state.pane_states.get(reference_pane).unwrap().source_key,
@@ -2498,7 +2498,7 @@ fn pane_number_one_focuses_the_only_registered_pane_without_primary_identity() {
     reopened.restore_session().unwrap();
     assert_eq!(reopened.pane_states.focused_id(), 17);
     assert_eq!(reopened.pane_layout.as_ref().unwrap().number(17), Some(1));
-    assert_eq!(reopened.pane_states.panes.len(), 1);
+    assert_eq!(reopened.pane_states.panes().len(), 1);
     assert_eq!(reopened.pane_states.focused_id(), 17);
     assert_eq!(reopened.pane_states.get(17).unwrap().pane_id, 17);
     assert_eq!(
@@ -2638,7 +2638,7 @@ fn pane_identity_is_preserved_when_reusing_remapped_temporary_view() {
         true,
     );
 
-    assert_eq!(state.pane_states.panes.len(), 2);
+    assert_eq!(state.pane_states.panes().len(), 2);
     assert_eq!(state.focused_pane_id(), 17);
     let pane = state.pane_states.get(17).unwrap();
     assert_eq!(pane.pane_id, 17);
@@ -2696,7 +2696,7 @@ fn pane_identity_recovers_a_session_with_colliding_view_ids() {
 
     reopened.restore_session().unwrap();
 
-    assert_eq!(reopened.pane_states.panes.len(), 2);
+    assert_eq!(reopened.pane_states.panes().len(), 2);
     assert_ne!(
         reopened.pane_states.get(1).unwrap().pane_id,
         reopened.pane_states.get(2).unwrap().pane_id
@@ -3042,7 +3042,7 @@ fn linked_scene_metadata_pane_is_metadata_only_interactive_and_follows_scene() {
     assert!(
         reopened
             .pane_states
-            .panes
+            .panes()
             .iter()
             .any(|pane| pane.source_key == "workspace:scene-metadata-linked")
     );
@@ -3222,7 +3222,7 @@ fn reading_panes_restore_independent_document_and_navigation_state() {
         .unwrap();
     let pane_ids = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .map(|pane| pane.pane_id)
         .collect::<Vec<_>>();
@@ -3685,7 +3685,7 @@ fn splitting_a_registered_pane_preserves_its_identity_and_view_state() {
     assert_eq!(focused.narrowed_passage, Some((17, 24)));
     let scratch = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .find(|pane| pane.source_key.starts_with("scratch-buffer:"))
         .unwrap();
@@ -3704,7 +3704,7 @@ fn splitting_a_registered_pane_preserves_its_identity_and_view_state() {
     );
     assert!(scratch.source_key.starts_with("scratch-buffer:"));
     assert!(
-        state.pane_states.panes.iter().all(|pane| {
+        state.pane_states.panes().iter().all(|pane| {
             pane.pane_id == scratch.pane_id || pane.source_key != scratch.source_key
         })
     );
@@ -6258,7 +6258,8 @@ fn named_window_layout_load_missing_view_or_invalid_name_leaves_layout_unchanged
 
     assert!(validate_window_layout_name("../outside").is_err());
     let before = state.pane_layout.clone();
-    state.pane_states.panes.truncate(1);
+    let removed_pane_id = state.pane_states.panes().last().unwrap().pane_id;
+    state.pane_states.remove_id(removed_pane_id).unwrap();
     assert!(state.load_named_window_layout("Research").is_err());
     assert_eq!(state.pane_layout, before);
 }

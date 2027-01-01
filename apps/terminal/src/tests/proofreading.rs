@@ -97,7 +97,7 @@ fn spelling_activity_closes_without_replacing_author_panes_and_refuses_a_full_la
         .unwrap();
     let peer = state
         .pane_states
-        .panes
+        .panes_mut()
         .iter_mut()
         .find(|pane| pane.pane_id != origin)
         .unwrap();
@@ -107,7 +107,7 @@ fn spelling_activity_closes_without_replacing_author_panes_and_refuses_a_full_la
     peer.editor_selection = Some((0, 2));
     let original_panes = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .map(|pane| {
             (
@@ -176,7 +176,7 @@ fn spelling_activity_closes_without_replacing_author_panes_and_refuses_a_full_la
         assert_eq!(
             state
                 .pane_states
-                .panes
+                .panes()
                 .iter()
                 .map(|pane| {
                     (
@@ -207,7 +207,7 @@ fn spelling_activity_closes_without_replacing_author_panes_and_refuses_a_full_la
         .unwrap();
     let author_panes = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .map(|pane| (pane.pane_id, pane.source_key.clone()))
         .collect::<Vec<_>>();
@@ -223,7 +223,7 @@ fn spelling_activity_closes_without_replacing_author_panes_and_refuses_a_full_la
     assert_eq!(
         state
             .pane_states
-            .panes
+            .panes()
             .iter()
             .map(|pane| (pane.pane_id, pane.source_key.clone()))
             .collect::<Vec<_>>(),
@@ -232,7 +232,7 @@ fn spelling_activity_closes_without_replacing_author_panes_and_refuses_a_full_la
     assert!(
         state
             .pane_states
-            .panes
+            .panes()
             .iter()
             .all(|pane| pane.spelling.is_none())
     );
@@ -352,7 +352,7 @@ fn spelling_review_highlight_is_owned_by_its_second_source_pane() {
         .unwrap();
     let pane_two = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .find(|pane| pane.pane_id != pane_one)
         .unwrap()
@@ -499,7 +499,7 @@ fn spelling_navigation_follows_each_finding_and_clears_highlight_on_escape() {
         "closing Spell Check removes its transient source highlight; panes: {:?}",
         state
             .pane_states
-            .panes
+            .panes()
             .iter()
             .map(|pane| (
                 pane.pane_id,
@@ -694,7 +694,7 @@ fn spelling_navigation_preserves_unsaved_source_buffer_and_review_focus() {
     );
     let author_pane = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .find(|pane| pane.source_key == buffer_id)
         .unwrap();
@@ -1840,7 +1840,7 @@ fn proofreading_acceptance_targets_scene_buffer_when_active_facade_differs() {
         .unwrap();
     let origin_pane_id = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .find(|pane| pane.pane_id != first_author_pane)
         .expect("split creates a second registered author pane")

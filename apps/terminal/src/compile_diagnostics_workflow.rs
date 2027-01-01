@@ -164,7 +164,7 @@ impl AppState {
         // the stable diagnostics pane identity across focus changes.
         let cursor_pane_id = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .find(|pane| pane.source_key == "diagnostics:project")
             .map_or(self.focused_pane_id(), |pane| pane.pane_id);

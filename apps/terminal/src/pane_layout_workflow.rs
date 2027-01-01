@@ -28,14 +28,14 @@ impl AppState {
                 .ok_or_else(|| format!("Window {pane_id} has no open view to save"))?;
             let pane_index = self
                 .pane_states
-                .panes
+                .panes()
                 .iter()
                 .position(|candidate| candidate.pane_id == pane.pane_id)
                 .ok_or_else(|| format!("Window {pane_id} has no registered view to save"))?;
             let source_key = pane.source_key.clone();
             let source_occurrence = self
                 .pane_states
-                .panes
+                .panes()
                 .iter()
                 .take(pane_index)
                 .filter(|candidate| candidate.source_key == source_key)
@@ -134,14 +134,14 @@ impl AppState {
         let mut mapping = Vec::with_capacity(saved.panes.len());
         let reserved = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .map(|pane| pane.pane_id)
             .collect::<BTreeSet<_>>();
         for source in &saved.panes {
             let pane_id = self
                 .pane_states
-                .panes
+                .panes()
                 .iter()
                 .filter(|pane| pane.source_key == source.source_key)
                 .nth(source.source_occurrence)
@@ -151,7 +151,7 @@ impl AppState {
                         return None;
                     }
                     self.pane_states
-                        .panes
+                        .panes()
                         .iter()
                         .find(|pane| {
                             pane.workspace == Workspace::Editor
@@ -195,7 +195,7 @@ impl AppState {
         if !saved.layout.is_valid_subset_of_panes(
             &self
                 .pane_states
-                .panes
+                .panes()
                 .iter()
                 .map(|pane| pane.pane_id)
                 .collect::<Vec<_>>(),

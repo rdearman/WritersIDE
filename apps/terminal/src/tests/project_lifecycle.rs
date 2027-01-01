@@ -2769,7 +2769,7 @@ fn invalid_session_layout_is_not_restored() {
                 layout.is_valid_subset_of_panes(
                     &reopened
                         .pane_states
-                        .panes
+                        .panes()
                         .iter()
                         .map(|pane| pane.pane_id)
                         .collect::<Vec<_>>()
@@ -3635,7 +3635,7 @@ fn maximize_menu_action_toggles_and_restores_the_exact_recursive_layout() {
         .execute_legacy_palette_command("window-maximize")
         .unwrap();
     assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [2]);
-    assert_eq!(state.pane_states.panes.len(), 3);
+    assert_eq!(state.pane_states.panes().len(), 3);
     assert_eq!(
         displayed_command_label(&state, command_by_id("window.maximize").unwrap()),
         "Restore Windows"
@@ -3644,7 +3644,7 @@ fn maximize_menu_action_toggles_and_restores_the_exact_recursive_layout() {
         .execute_legacy_palette_command("window-maximize")
         .unwrap();
     assert_eq!(state.pane_layout.as_ref().unwrap(), &before);
-    assert_eq!(state.pane_states.panes.len(), 3);
+    assert_eq!(state.pane_states.panes().len(), 3);
     assert_eq!(state.editor, ["Unsaved pane text"]);
     assert!(state.editor.dirty);
 }

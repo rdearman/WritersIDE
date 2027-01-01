@@ -54,7 +54,7 @@ impl AppState {
                 };
                 let pane = self
                     .pane_states
-                    .panes
+                    .panes()
                     .iter()
                     .find(|pane| pane.source_key == id);
                 let title = if let Some(path) = buffer.named_path.as_deref() {
@@ -149,7 +149,7 @@ impl AppState {
                         .is_some_and(|pane| pane.source_key == id),
                     visible_panes: self
                         .pane_states
-                        .panes
+                        .panes()
                         .iter()
                         .filter(|pane| pane.source_key == id)
                         .count(),
@@ -289,7 +289,7 @@ impl AppState {
         } else {
             None
         };
-        if self.pane_layout.is_none() && self.pane_states.panes.len() > 1 {
+        if self.pane_layout.is_none() && self.pane_states.panes().len() > 1 {
             self.ensure_manual_pane_layout()?;
         }
         if workspace == self.workspace

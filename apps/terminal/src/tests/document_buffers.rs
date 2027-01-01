@@ -644,7 +644,7 @@ fn closing_a_dirty_buffer_requires_confirmation_and_replaces_every_shared_view()
         .unwrap();
     let second_pane_id = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .find(|pane| pane.pane_id != first_pane_id)
         .unwrap()
@@ -1370,7 +1370,7 @@ fn closing_the_first_pane_removes_only_its_view_and_other_pane_can_reopen_docume
     state.close_focused_window().unwrap();
     assert!(!state.pane_layout.as_ref().unwrap().panes().contains(&1));
     assert!(state.pane_states.get(1).is_none());
-    assert_eq!(state.pane_states.panes.len(), 1);
+    assert_eq!(state.pane_states.panes().len(), 1);
     assert_eq!(state.pane_states.focused_id(), 2);
     assert!(state.pane_states.get(2).is_some());
     assert_eq!(state.app.load_scene_text(scene).unwrap().0, "");

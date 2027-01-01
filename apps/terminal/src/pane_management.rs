@@ -197,7 +197,7 @@ impl AppState {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let retiring = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .filter_map(|pane| match &pane.ownership {
                 PaneOwnership::Author => None,
@@ -220,7 +220,7 @@ impl AppState {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let associated = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .filter_map(|pane| match &pane.ownership {
                 PaneOwnership::ApplicationTemporary {
@@ -301,7 +301,7 @@ impl AppState {
             // Spell Check marks a range in the shared document buffer while
             // this temporary activity is open. Dismissing the activity must
             // remove that marker from every pane displaying the same source.
-            for pane in &mut self.pane_states.panes {
+            for pane in self.pane_states.panes_mut() {
                 if pane.source_key == source_key {
                     pane.proofreading_highlight = None;
                 }
@@ -380,7 +380,7 @@ impl AppState {
                 } else {
                     self.reset_temporary_pane_to_outline(pane_id);
                 }
-            } else if self.pane_states.panes.len() > 1 {
+            } else if self.pane_states.panes().len() > 1 {
                 removed_focused |= self.pane_states.focused_id() == pane_id;
                 self.pane_states.remove_id(pane_id);
             } else {
@@ -405,7 +405,13 @@ impl AppState {
                 .pane_states
                 .preferred_other_pane_id
                 .filter(|pane_id| self.pane_states.get(*pane_id).is_some())
-                .or_else(|| self.pane_states.panes.iter().map(|pane| pane.pane_id).min())
+                .or_else(|| {
+                    self.pane_states
+                        .panes()
+                        .iter()
+                        .map(|pane| pane.pane_id)
+                        .min()
+                })
             {
                 self.pane_states.focus(focused)?;
                 if !self.focus_manual_pane(focused) {
@@ -510,7 +516,7 @@ impl AppState {
 
         if let Some(scene) = scene {
             let source_key = format!("scene:{scene}");
-            if let Some(pane) = self.pane_states.panes.iter().find(|pane| {
+            if let Some(pane) = self.pane_states.panes().iter().find(|pane| {
                 pane.workspace == Workspace::Editor
                     && (self.scene_id_for_pane(pane.pane_id) == Some(scene)
                         || pane.source_key == source_key)
@@ -520,7 +526,7 @@ impl AppState {
         }
 
         self.pane_states
-            .panes
+            .panes()
             .iter()
             .find(|pane| {
                 pane.workspace == Workspace::Editor
@@ -714,7 +720,7 @@ impl AppState {
             .map(|pane| pane.pane_id)
             .or_else(|| {
                 self.pane_states
-                    .panes
+                    .panes()
                     .iter()
                     .find(|pane| {
                         pane_is_authoring_view(pane)
@@ -730,7 +736,7 @@ impl AppState {
     pub(super) fn focus_document_buffer_pane(&mut self, buffer_id: &str) -> bool {
         let target = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .find(|pane| {
                 pane.workspace == Workspace::Editor
@@ -756,7 +762,7 @@ impl AppState {
             .filter(|pane_id| self.pane_states.get(*pane_id).is_some())
             .or_else(|| {
                 self.pane_states
-                    .panes
+                    .panes()
                     .iter()
                     .find(|pane| pane.pane_id != focused_id)
                     .map(|pane| pane.pane_id)
@@ -800,7 +806,7 @@ impl AppState {
         }
         let pane_ids = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .map(|pane| pane.pane_id)
             .collect::<Vec<_>>();
@@ -847,7 +853,7 @@ impl AppState {
         {
             return Ok(());
         }
-        if self.pane_states.panes.len() > 1 {
+        if self.pane_states.panes().len() > 1 {
             return self.ensure_manual_pane_layout();
         }
         let focused_pane_id = self.pane_states.focused_id();
@@ -1151,7 +1157,7 @@ impl AppState {
         // Reference panes are also application panes. Promote the legacy
         // reference-only collection to the shared layout before cycling so
         // next/previous always traverses the manuscript editor as well.
-        if self.pane_layout.is_none() && self.pane_states.panes.len() > 1 {
+        if self.pane_layout.is_none() && self.pane_states.panes().len() > 1 {
             self.ensure_manual_pane_layout()?;
         }
         if let Some(layout) = self.pane_layout.as_mut() {
@@ -1215,7 +1221,7 @@ impl AppState {
         self.ensure_manual_pane_layout()?;
         let Some(mut layout) = self.pane_layout.clone() else {
             let closing = self.pane_states.focused_id();
-            if self.pane_states.panes.len() <= 1 {
+            if self.pane_states.panes().len() <= 1 {
                 self.restore_pane_layout = None;
                 self.editor_focus_mode = false;
                 self.switch(Workspace::Outline);
@@ -1233,7 +1239,7 @@ impl AppState {
                 .filter(|pane_id| *pane_id != closing)
                 .or_else(|| {
                     self.pane_states
-                        .panes
+                        .panes()
                         .iter()
                         .find(|pane| pane.pane_id != closing)
                         .map(|pane| pane.pane_id)
@@ -1356,7 +1362,7 @@ impl AppState {
             self.editor.clear_scratch_buffer(&buffer_id);
             for pane in self
                 .pane_states
-                .panes
+                .panes_mut()
                 .iter_mut()
                 .filter(|pane| pane.source_key == buffer_id)
             {
@@ -1390,7 +1396,7 @@ impl AppState {
         }
         let affected_panes = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .filter(|pane| pane.source_key == buffer_id)
             .map(|pane| (pane.pane_id, pane.workspace))
@@ -1723,7 +1729,7 @@ impl AppState {
         false
     }
     pub(super) fn cycle_reference(&mut self, forward: bool) {
-        if self.pane_states.panes.len() < 2 {
+        if self.pane_states.panes().len() < 2 {
             return;
         }
         if let Some(layout) = self.pane_layout.as_ref()
@@ -1735,7 +1741,7 @@ impl AppState {
         }
         let ids = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .map(|pane| pane.pane_id)
             .collect::<Vec<_>>();
@@ -1802,7 +1808,7 @@ impl AppState {
         };
         let pane_ids = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .filter(|pane| pane.follow_context)
             .map(|pane| pane.pane_id)
@@ -1863,7 +1869,7 @@ impl AppState {
         );
         let reference_id = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .find(|pane| pane.source_key == key)
             .map(|pane| pane.pane_id)
@@ -2055,7 +2061,7 @@ impl AppState {
         let focused_pane_id = self.pane_states.focused_id();
         let matching_pane_ids = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .filter(|pane| match &ownership {
                 PaneOwnership::Author => pane.source_key == source_key,
@@ -2351,7 +2357,7 @@ impl AppState {
             }
             if self
                 .pane_states
-                .panes
+                .panes()
                 .first()
                 .is_some_and(|root| root.pane_id != pane_id)
             {

@@ -62,6 +62,29 @@ def main() -> int:
                     f"{relative} adds unrestricted crate imports; use explicit, narrow imports"
                 )
 
+        if relative != "apps/terminal/src/pane_registry.rs" and re.search(
+            r"\.pane_states\s*\.\s*panes\b(?!\s*\()", source
+        ):
+            errors.append(
+                f"{relative} bypasses PaneStates' slice API; use panes()/panes_mut() "
+                "and registry methods for membership changes"
+            )
+
+    pane_registry = (ROOT / "apps/terminal/src/pane_registry.rs").read_text(
+        encoding="utf-8"
+    )
+    pane_states = re.search(
+        r"pub\(super\)\s+struct\s+PaneStates\s*\{(?P<body>.*?)\n\}",
+        pane_registry,
+        re.DOTALL,
+    )
+    if pane_states is None or re.search(
+        r"^\s*pub(?:\([^)]*\))?\s+panes\s*:",
+        pane_states.group("body"),
+        re.MULTILINE,
+    ):
+        errors.append("PaneStates must keep its registered pane Vec private")
+
     if errors:
         print("Terminal architecture guard failed:", file=sys.stderr)
         for error in errors:

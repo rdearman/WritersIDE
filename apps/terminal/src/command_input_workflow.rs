@@ -152,7 +152,7 @@ impl AppState {
                 .last()
                 .map(|line| line.graphemes(true).count())
                 .unwrap_or(0);
-            for pane in &mut self.pane_states.panes {
+            for pane in self.pane_states.panes_mut() {
                 if pane.source_key == source_buffer_id {
                     pane.cursor = (final_row, final_column);
                     pane.editor_selection = None;

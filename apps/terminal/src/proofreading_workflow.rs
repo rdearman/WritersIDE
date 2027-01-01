@@ -190,7 +190,7 @@ impl AppState {
             })
             .or_else(|| {
                 self.pane_states
-                    .panes
+                    .panes()
                     .iter()
                     .find(|pane| {
                         pane.source_key == source_key
@@ -208,7 +208,7 @@ impl AppState {
             })
             .or_else(|| {
                 self.pane_states
-                    .panes
+                    .panes()
                     .iter()
                     .find(|pane| {
                         matches!(pane.ownership, PaneOwnership::Author)

@@ -706,7 +706,7 @@ impl AppState {
             let buffer_key = format!("content-unit:{}", dialog.id);
             let affected_panes = self
                 .pane_states
-                .panes
+                .panes()
                 .iter()
                 .filter(|pane| pane.source_key == buffer_key)
                 .map(|pane| pane.pane_id)

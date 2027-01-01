@@ -3460,6 +3460,23 @@ The current terminal root is 16,002 lines after this slice (down from the
 original 145-field access concentrations remain historical baseline data and
 will be regenerated as further ownership slices move.
 
+`PaneStates::panes` is now private. Other terminal modules receive a read-only
+slice for inspection or a mutable slice for pane-local updates; only registry
+methods may add, retire, or replace registered panes. This removes direct
+`Vec` access from callers and prevents them from bypassing focus/allocation
+bookkeeping when changing collection membership. Pane-local fields remain
+visible to those consumers, so stable identity itself is still a follow-up
+boundary rather than a completed encapsulation claim. Workspace order changes
+in tests go through a test-only registry operation, and malformed restored-pane
+coverage now uses the same `replace_all`/`remove_id` paths as production. The
+focused pane-identity allocation, temporary-pane retirement, and invalid named
+layout tests passed after this boundary change.
+
+The architectural guard now rejects both a publicly exposed pane vector and
+direct `.pane_states.panes` accesses outside the registry. This is a
+source-level ratchet for the collection boundary, not a substitute for future
+typed operations on pane identity and pane-local state.
+
 The first two fields now have an explicit owner record:
 
 | AppState field | Owner and lifecycle | Readers | Writers | Cross-subsystem consumers |

@@ -1561,7 +1561,7 @@ fn scratch_save_browser_preserves_identity_undo_and_views_and_rejects_overwrite(
     assert_eq!(
         state
             .pane_states
-            .panes
+            .panes()
             .iter()
             .filter(|pane| pane.source_key == id)
             .count(),

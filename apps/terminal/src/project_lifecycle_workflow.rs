@@ -192,7 +192,7 @@ impl AppState {
             self.editor.clear_scratch_buffer(id);
             for pane in self
                 .pane_states
-                .panes
+                .panes_mut()
                 .iter_mut()
                 .filter(|pane| pane.source_key == *id)
             {

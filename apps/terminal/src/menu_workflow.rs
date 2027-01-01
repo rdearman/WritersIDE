@@ -245,7 +245,7 @@ impl AppState {
             let focused_reference = self
                 .focused_registered_pane()
                 .is_some_and(|pane| !pane_is_authoring_view(pane));
-            let has_authoring_view = self.pane_states.panes.iter().any(|pane| {
+            let has_authoring_view = self.pane_states.panes().iter().any(|pane| {
                 pane_is_authoring_view(pane)
                     && (pane.workspace == Workspace::Editor
                         || pane.source_key == "manuscript-editor")
@@ -259,7 +259,7 @@ impl AppState {
                 .pane_layout
                 .as_ref()
                 .is_some_and(|layout| layout.pane_count() > 1)
-                || self.pane_states.panes.len() > 1;
+                || self.pane_states.panes().len() > 1;
             direct.retain(|command| match command.id {
                 "view.formatting-marks" => editor,
                 "view.rendered-markdown" => editor || self.workspace == Workspace::Reading,
@@ -653,7 +653,7 @@ impl AppState {
         let pane_count = self
             .pane_layout
             .as_ref()
-            .map_or(self.pane_states.panes.len(), |layout| layout.pane_count());
+            .map_or(self.pane_states.panes().len(), |layout| layout.pane_count());
         match spec.id {
             "window.split-side-by-side" | "window.split-top-bottom" if pane_count >= 4 => {
                 return Some("All four visible panes are already in use");

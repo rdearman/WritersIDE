@@ -153,7 +153,7 @@ impl AppState {
         buffer.saved_hash = hash;
         buffer.dirty = false;
         if saved_id.starts_with("scratch-buffer:") {
-            for pane in &mut self.pane_states.panes {
+            for pane in self.pane_states.panes_mut() {
                 if pane.source_key == saved_id {
                     pane.title = path
                         .file_name()
@@ -724,7 +724,7 @@ impl AppState {
                     buffer.undo_stack.clear();
                     buffer.redo_stack.clear();
                 } else {
-                    for pane in &mut self.pane_states.panes {
+                    for pane in self.pane_states.panes_mut() {
                         if pane.source_key == id {
                             pane.source_key = String::new();
                             pane.scene_id = None;

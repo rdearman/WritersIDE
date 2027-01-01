@@ -6,7 +6,7 @@ impl AppState {
     pub(super) fn refresh(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let character_anchors = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .filter(|pane| {
                 pane.workspace == Workspace::Characters
@@ -20,7 +20,7 @@ impl AppState {
             .collect::<Vec<_>>();
         let unfocused_outline_anchors = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .filter(|pane| {
                 pane.workspace == Workspace::Outline
@@ -56,7 +56,7 @@ impl AppState {
             .flatten();
         let timeline_anchors = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .filter(|pane| pane.workspace == Workspace::Timeline)
             .map(|pane| {
@@ -184,7 +184,7 @@ impl AppState {
         }
         if self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .any(|pane| pane.selected_card_chapter.is_some())
         {
@@ -195,7 +195,7 @@ impl AppState {
                 .filter(|node| node.kind == "chapter")
                 .map(|node| node.id)
                 .collect::<BTreeSet<_>>();
-            for pane in &mut self.pane_states.panes {
+            for pane in self.pane_states.panes_mut() {
                 if pane
                     .selected_card_chapter
                     .is_some_and(|(chapter, _)| !chapters.contains(&chapter))
@@ -218,7 +218,7 @@ impl AppState {
     pub(super) fn refresh_scene_catalog(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let include_removed = self
             .pane_states
-            .panes
+            .panes()
             .iter()
             .any(|pane| pane.removed_scenes_list);
         let mut active = Vec::new();

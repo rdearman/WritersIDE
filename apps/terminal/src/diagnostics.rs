@@ -239,7 +239,7 @@ fn snapshot(state: &AppState) -> serde_json::Value {
     let buffer = id.and_then(|id| state.editor.get_buffer(id));
     let panes = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .map(|pane| {
             serde_json::json!({
@@ -267,7 +267,7 @@ fn snapshot(state: &AppState) -> serde_json::Value {
         .map(|id| {
             state
                 .pane_states
-                .panes
+                .panes()
                 .iter()
                 .filter(|pane| pane.source_key == id)
                 .map(|pane| pane.pane_id)
@@ -381,11 +381,11 @@ pub(super) fn refresh(state: &AppState) {
             let next = snapshot(state);
             let focused = state.pane_states.focused_id();
             if next != debug.snapshot {
-                let reason = if state.pane_states.panes.len() > 4 {
+                let reason = if state.pane_states.panes().len() > 4 {
                     Some("workspace-pane-limit-exceeded")
                 } else if !state
                     .pane_states
-                    .panes
+                    .panes()
                     .iter()
                     .any(|pane| pane.pane_id == focused)
                 {

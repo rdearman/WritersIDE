@@ -1447,7 +1447,7 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         unicode_policy_dialog: state.unicode_policy_dialog.is_some(),
         focused_pane_id: state.focused_pane_id(),
         editor_focus_mode: state.editor_focus_mode,
-        pane_count: state.pane_states.panes.len(),
+        pane_count: state.pane_states.panes().len(),
     }
 }
 
@@ -5437,8 +5437,8 @@ impl AppState {
         .collect::<Vec<_>>()
         .join(" · ");
         let mut pane_states = PaneStates::for_workspace(Workspace::Dashboard);
-        pane_states.panes[0].display = EditorDisplay::from(&editor_preferences);
-        pane_states.panes[0].selected_series_root = selected_series_root;
+        pane_states.panes_mut()[0].display = EditorDisplay::from(&editor_preferences);
+        pane_states.panes_mut()[0].selected_series_root = selected_series_root;
         Self {
             app,
             temporary_project: false,
@@ -5718,7 +5718,7 @@ impl AppState {
             }
             open_ids.extend(
                 self.pane_states
-                    .panes
+                    .panes()
                     .iter()
                     .filter_map(|pane| pane.scene_id),
             );
@@ -7528,7 +7528,7 @@ impl AppState {
                 .ok_or("compile diagnostic index is no longer present")?;
             let cursor_pane_id = self
                 .pane_states
-                .panes
+                .panes()
                 .iter()
                 .find(|pane| pane.source_key == "diagnostics:project")
                 .map_or(self.focused_pane_id(), |pane| pane.pane_id);
@@ -7564,7 +7564,7 @@ impl AppState {
         } else if cmd == "reference-return" {
             let editor_pane = self
                 .pane_states
-                .panes
+                .panes()
                 .iter()
                 .find(|pane| {
                     pane.workspace == Workspace::Editor && is_editable_buffer_key(&pane.source_key)
@@ -7602,7 +7602,7 @@ impl AppState {
             };
             self.save_session()?;
         } else if cmd == "window-swap" {
-            if self.pane_states.panes.len() <= 1 {
+            if self.pane_states.panes().len() <= 1 {
                 return Err("open a reference pane before swapping window sides".into());
             }
             if self.restore_pane_layout.is_some() {
@@ -13525,7 +13525,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     };
                     let pane_id = s
                         .pane_states
-                        .panes
+                        .panes()
                         .iter()
                         .find(|pane| pane.source_key == scratch_id)
                         .map(|pane| pane.pane_id);
@@ -14291,7 +14291,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         // even if pane restoration changed the registered pane
                         // identity while the temporary activity was closed.
                         if let Some(source_buffer_id) = source_buffer_id.as_deref() {
-                            for pane in &mut s.pane_states.panes {
+                            for pane in s.pane_states.panes_mut() {
                                 if pane.source_key == source_buffer_id {
                                     pane.proofreading_highlight = None;
                                 }

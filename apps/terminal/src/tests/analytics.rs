@@ -3333,7 +3333,7 @@ fn timeline_navigation_uses_manuscript_pane_and_keeps_unsaved_buffer_and_timelin
         .unwrap();
     let timeline_pane = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .find(|pane| pane.pane_id != state.pane_states.focused_id())
         .map(|pane| pane.pane_id)

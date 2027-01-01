@@ -55,7 +55,7 @@ impl AppState {
                 .is_some_and(|panel| panel.title.starts_with("Tutorial ·")),
             "cards" => self.workspace == Workspace::Cards,
             "reference-open" => self.workspace == Workspace::Editor,
-            "reference-focus" => self.pane_states.panes.len() > 1,
+            "reference-focus" => self.pane_states.panes().len() > 1,
             "search" => self.has_active_search_results(),
             "compile" => {
                 self.message.starts_with("Compiled ") || self.message.starts_with("Compiled to ")
@@ -413,7 +413,7 @@ impl AppState {
                 }
                 if !self
                     .pane_states
-                    .panes
+                    .panes()
                     .iter()
                     .any(|pane| pane.source_key == "outline:project")
                 {

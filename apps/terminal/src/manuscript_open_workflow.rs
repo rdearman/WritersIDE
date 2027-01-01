@@ -367,7 +367,7 @@ impl AppState {
         self.editor.activate(buffer_key.clone());
         self.set_focused_assembly_draft_identity(None);
         self.record_tutorial_action("scene");
-        for pane in &mut self.pane_states.panes {
+        for pane in self.pane_states.panes_mut() {
             let is_scene_document = pane.source_key.starts_with("scene:");
             pane.shared_scene = is_scene_document && pane.scene_id == Some(id);
             if is_scene_document {
@@ -404,7 +404,7 @@ impl AppState {
             .map(|pane| pane.pane_id)
             .or_else(|| {
                 self.pane_states
-                    .panes
+                    .panes()
                     .iter()
                     .find(|pane| is_authoring_editor(pane))
                     .map(|pane| pane.pane_id)

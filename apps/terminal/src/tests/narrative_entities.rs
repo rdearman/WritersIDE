@@ -508,7 +508,7 @@ fn workspace_and_manuscript_location_history_follows_each_pane() {
         .unwrap();
     let second = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .find(|pane| pane.pane_id != first)
         .unwrap()
@@ -615,7 +615,9 @@ fn pane_identity_allocation_never_reuses_closed_pane_ids() {
     let scene = app.create_scene(chapter, "Scene", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_states.panes[0].pane_id = 3;
+    let mut restored_root = state.pane_states.panes()[0].clone();
+    restored_root.pane_id = 3;
+    state.pane_states.replace_all(vec![restored_root]).unwrap();
     state.pane_states.focus(3).unwrap();
     state.pane_layout = None;
     state.pane_bounds = pane_layout::PaneRect {
@@ -630,10 +632,10 @@ fn pane_identity_allocation_never_reuses_closed_pane_ids() {
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
         assert_eq!(
-            state.pane_states.panes.len(),
+            state.pane_states.panes().len(),
             state
                 .pane_states
-                .panes
+                .panes()
                 .iter()
                 .map(|pane| pane.pane_id)
                 .collect::<BTreeSet<_>>()
@@ -643,7 +645,7 @@ fn pane_identity_allocation_never_reuses_closed_pane_ids() {
         let layout = state.pane_layout.as_ref().unwrap();
         for pane in state
             .pane_states
-            .panes
+            .panes()
             .iter()
             .filter(|pane| pane.pane_id != 3)
         {

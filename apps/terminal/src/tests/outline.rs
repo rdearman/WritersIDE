@@ -141,7 +141,7 @@ fn structural_synopsis_detail_preserves_paragraph_boundaries() {
         .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
         .unwrap();
 
-    let mut pane = state.pane_states.panes[0].clone();
+    let mut pane = state.pane_states.panes()[0].clone();
     pane.workspace = Workspace::Outline;
     pane.selected = state.selected;
     pane.outline_detail_field = 3; // Custom metadata follows all synopsis paragraphs.
@@ -2622,7 +2622,7 @@ fn final_temporary_pane_becomes_default_outline_and_dirty_temporary_buffer_stays
     };
 
     state.retire_temporary_panes_except(None).unwrap();
-    assert_eq!(state.pane_states.panes.len(), 1);
+    assert_eq!(state.pane_states.panes().len(), 1);
     assert_eq!(
         state.pane_states.get(1).unwrap().workspace,
         Workspace::Outline
@@ -4072,7 +4072,7 @@ fn following_scene_card_refreshes_when_its_registered_pane_becomes_root() {
     );
     let card_pane_id = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .find(|pane| pane.source_key == format!("scene-card:{first}"))
         .unwrap()
@@ -4084,11 +4084,11 @@ fn following_scene_card_refreshes_when_its_registered_pane_becomes_root() {
         .follow_context = true;
     let card_index = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .position(|pane| pane.pane_id == card_pane_id)
         .unwrap();
-    state.pane_states.panes.swap(0, card_index);
+    state.pane_states.swap_order(0, card_index);
 
     state.focus_editor_pane();
     state.open_scene(second).unwrap();
@@ -4185,7 +4185,7 @@ fn editor_outline_bootstrap_preserves_nonprimary_root_identity() {
     assert_eq!(state.pane_states.get(17).unwrap().pane_id, 17);
     let outline_id = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .find(|pane| pane.workspace == Workspace::Outline)
         .unwrap()
@@ -4351,7 +4351,7 @@ fn closing_the_last_pane_restores_outline_without_closing_the_project() {
 
     state.close_focused_window().unwrap();
     assert_eq!(state.workspace, Workspace::Outline);
-    assert_eq!(state.pane_states.panes.len(), 1);
+    assert_eq!(state.pane_states.panes().len(), 1);
     assert_eq!(state.focused_scene_id(), Some(scene));
     assert_eq!(state.app.load_scene_text(scene).unwrap().0, "");
 

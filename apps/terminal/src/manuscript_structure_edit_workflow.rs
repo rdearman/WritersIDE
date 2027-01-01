@@ -156,7 +156,7 @@ impl AppState {
         let primary_title = self.app.get_scene_metadata(primary)?.title;
         for scene in scenes.iter().copied().skip(1) {
             let old_buffer = format!("scene:{scene}");
-            for pane in &mut self.pane_states.panes {
+            for pane in self.pane_states.panes_mut() {
                 if pane.source_key == old_buffer {
                     pane.source_key = primary_buffer.clone();
                     pane.scene_id = Some(primary);

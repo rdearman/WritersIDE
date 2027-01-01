@@ -375,7 +375,7 @@ pub(super) fn timeline_workspace_rows_for_state(state: &AppState, selected: usiz
         .or_else(|| {
             state
                 .pane_states
-                .panes
+                .panes()
                 .iter()
                 .filter(|pane| pane.workspace == Workspace::Editor)
                 .find_map(|pane| state.scene_id_for_pane(pane.pane_id))

@@ -164,3 +164,6 @@ indicate a credible data-integrity risk. Do not weaken tests.
   broad coupling. Establish and review a baseline; do not disguise large code
   with `include!`, and do not grandfather newly extracted modules into
   unrestricted crate-wide access.
+- Keep the `PaneStates` backing vector private; use its read-only or mutable
+  pane slice for pane-local work and registry methods for membership changes.
+  The terminal architecture check guards this boundary against regression.

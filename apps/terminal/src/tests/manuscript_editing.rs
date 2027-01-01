@@ -170,7 +170,7 @@ fn scene_synopsis_preserves_paragraphs_and_keeps_later_fields_aligned() {
         .unwrap();
     state.selected = selected;
 
-    let mut pane = state.pane_states.panes[0].clone();
+    let mut pane = state.pane_states.panes()[0].clone();
     pane.workspace = Workspace::Outline;
     pane.selected = selected;
     pane.outline_detail_focused = true;
@@ -1926,7 +1926,7 @@ fn mention_preview_at_cursor_shows_confirmed_profile_without_creating_participat
         "focused pane id {focused_pane_id}; registered panes: {:?}",
         state
             .pane_states
-            .panes
+            .panes()
             .iter()
             .map(|pane| (pane.pane_id, pane.cursor))
             .collect::<Vec<_>>()
@@ -2150,7 +2150,7 @@ fn maximized_peer_editor_keeps_semantic_formatting_and_its_caret() {
     }));
     assert_eq!(state.focused_scene_id(), Some(second));
     assert_eq!(state.focused_registered_buffer_text().unwrap(), source);
-    assert_eq!(state.pane_states.panes.len(), 2);
+    assert_eq!(state.pane_states.panes().len(), 2);
 }
 
 #[test]
@@ -5249,7 +5249,7 @@ fn external_text_file_opens_read_only_and_copies_selected_text_into_manuscript()
     assert!(state.file_browser.is_none());
     assert_eq!(state.workspace, Workspace::Editor);
     assert_eq!(state.pane_states.focused_id(), external_pane_id);
-    assert_eq!(state.pane_states.panes.len(), 2);
+    assert_eq!(state.pane_states.panes().len(), 2);
     state.menu = Some(MenuState {
         top: 0,
         selected: 0,
@@ -5418,14 +5418,14 @@ fn external_text_file_opens_read_only_and_copies_selected_text_into_manuscript()
     // the same source in Pane 1 and keep its focus, selection and read-only
     // behavior through the common focused-pane path.
     assert!(state.focus_manual_pane(1));
-    let pane_count = state.pane_states.panes.len();
+    let pane_count = state.pane_states.panes().len();
     let primary_reference = directory.path().join("primary-reference.org");
     fs::write(&primary_reference, external_text).unwrap();
     state
         .open_external_text_file(&primary_reference, state.pane_states.focused_id())
         .unwrap();
     assert_eq!(state.pane_states.focused_id(), 1);
-    assert_eq!(state.pane_states.panes.len(), pane_count);
+    assert_eq!(state.pane_states.panes().len(), pane_count);
     let external_pane = state.focused_external_text_pane().unwrap();
     let external_key = external_pane.source_key.clone();
     assert_eq!(

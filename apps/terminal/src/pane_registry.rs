@@ -1260,7 +1260,7 @@ impl InlineFormatState {
 /// no pane has a privileged lifecycle position.
 #[derive(Clone, Debug)]
 pub(super) struct PaneStates {
-    pub(super) panes: Vec<PaneState>,
+    panes: Vec<PaneState>,
     focused_id: u64,
     next_id: u64,
     discard_next_key_after_focus_repair: bool,
@@ -1285,6 +1285,25 @@ impl Default for PaneStates {
 }
 
 impl PaneStates {
+    /// Read-only registered pane view. Collection insertion, removal and
+    /// replacement stay inside this registry so callers cannot bypass its
+    /// focus and identity bookkeeping.
+    pub(super) fn panes(&self) -> &[PaneState] {
+        &self.panes
+    }
+
+    /// Mutable pane view for pane-local state updates. This deliberately
+    /// exposes a slice rather than the registry vector: callers cannot alter
+    /// collection membership or ordering through this view.
+    pub(super) fn panes_mut(&mut self) -> &mut [PaneState] {
+        &mut self.panes
+    }
+
+    #[cfg(test)]
+    pub(super) fn swap_order(&mut self, left: usize, right: usize) {
+        self.panes.swap(left, right);
+    }
+
     pub(super) fn capture_maximized_scroll_positions(&mut self) {
         self.maximized_scroll_positions = Some(
             self.panes

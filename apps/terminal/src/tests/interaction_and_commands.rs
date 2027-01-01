@@ -2521,13 +2521,13 @@ fn tools_inspect_unicode_opens_navigable_results_and_previews_one_safe_normalisa
     state.editor_preferences.contextual_help = false;
     let review_index = state
         .pane_states
-        .panes
+        .panes()
         .iter()
         .position(|pane| pane.pane_id == state.pane_states.focused_id())
         .unwrap();
     for put_review_first in [false, true, false] {
         if put_review_first || state.pane_states.focused_is_root() {
-            state.pane_states.panes.swap(0, review_index);
+            state.pane_states.swap_order(0, review_index);
         }
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(180, 30)).unwrap();
@@ -3055,7 +3055,7 @@ fn window_prefix_p_opens_a_selectable_layout_dialog_and_enter_loads_it() {
     assert!(state.pane_navigation.layout_picker().is_none());
     assert_eq!(state.pane_layout.as_ref().unwrap().pane_count(), 1);
     assert!(state.message.contains("Loaded workspace layout"));
-    assert_eq!(state.pane_states.panes.len(), 2);
+    assert_eq!(state.pane_states.panes().len(), 2);
     assert_eq!(
         state.editor.get_buffer(&scratch_key).unwrap().join("\n"),
         "n"
@@ -3063,7 +3063,7 @@ fn window_prefix_p_opens_a_selectable_layout_dialog_and_enter_loads_it() {
     assert!(state.editor.get_buffer(&scratch_key).unwrap().dirty);
     state.load_named_window_layout("Split").unwrap();
     assert_eq!(state.pane_layout.as_ref().unwrap().pane_count(), 2);
-    assert_eq!(state.pane_states.panes.len(), 2);
+    assert_eq!(state.pane_states.panes().len(), 2);
     assert_eq!(
         state.pane_states.get(scratch_pane_id).unwrap().source_key,
         scratch_key
@@ -3606,7 +3606,7 @@ fn manual_layout_operations_reject_unregistered_layout_leaves_atomically() {
     assert!(state.ensure_manual_pane_layout().is_err());
     assert_eq!(state.pane_layout.as_ref(), Some(&original));
     assert_eq!(state.pane_states.focused_id(), 1);
-    assert_eq!(state.pane_states.panes.len(), 1);
+    assert_eq!(state.pane_states.panes().len(), 1);
 }
 
 #[test]
