@@ -3121,3 +3121,16 @@ Review-menu grammar-settings PTY workflow passed (1/1; 12.12 s). The serial
 test-target rebuild took 2m15s; serial `cargo check` passed in 21.38 s and the
 formatter check passed. No full T4 run or UAT package was started. `main.rs`
 is 21,508 lines and `proofreading_workflow.rs` is 1,752 lines.
+
+### Planning-board command routing
+
+The legacy planning-board command adapter for board creation, opening,
+listing, card placement, movement, resizing, connectors and exports now lives
+in `planning_board_interaction.rs`. The application dispatcher delegates to
+the subsystem and preserves the existing command strings and application
+service calls. The serial `cargo check -p writers-ide-terminal` passed in
+5.81 s; all five focused planning-board tests passed, including command-driven
+SVG export and its symlink safety check (19.86 s). The formatter check passed.
+No full T4 run or UAT package was started. This extraction moves command
+routing only; planning-board persistence and mutations remain in the existing
+application services.

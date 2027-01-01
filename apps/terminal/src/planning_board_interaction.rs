@@ -1,6 +1,9 @@
 //! Coordinate transforms, viewport changes and pointer interaction for boards.
 
-use super::{AppState, PlanningBoardDrag, PlanningBoardView, Workspace};
+use super::{
+    AppState, PlanningBoardDrag, PlanningBoardView, Workspace, format_planning_board_markdown,
+    write_board_svg_export,
+};
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 
@@ -221,4 +224,126 @@ pub(super) fn handle_planning_board_mouse(
         _ => {}
     }
     Ok(())
+}
+
+impl AppState {
+    pub(super) fn handle_legacy_planning_board_command(
+        &mut self,
+        cmd: &str,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        if cmd == "board-back" {
+            self.planning_board_id = None;
+            self.planning_connector_source = None;
+            self.planning_board_view = None;
+            self.selected = 0;
+            self.message = "Planning board list".into();
+        } else if let Some(value) = cmd.strip_prefix("board-open ") {
+            let id = story_core::PlanningBoardId(value.trim().parse()?);
+            if !self
+                .app
+                .list_planning_boards()?
+                .iter()
+                .any(|board| board.id == id)
+            {
+                return Err("planning board no longer exists".into());
+            }
+            self.planning_board_id = Some(id);
+            self.planning_connector_source = None;
+            self.planning_board_view = None;
+            self.selected = 0;
+            self.switch(Workspace::PlanningBoards);
+            self.message = format!("Opened planning board {id} · Ctrl+arrows move cards");
+        } else if let Some(title) = cmd.strip_prefix("board ") {
+            let id = self.app.create_planning_board(title.trim())?;
+            self.planning_board_id = Some(id);
+            self.planning_connector_source = None;
+            self.planning_board_view = None;
+            self.selected = 0;
+            self.switch(Workspace::PlanningBoards);
+            self.message = format!("Created planning board {id}");
+        } else if let Some(rest) = cmd.strip_prefix("board-list ") {
+            let board = story_core::PlanningBoardId(rest.trim().parse()?);
+            self.message = self
+                .app
+                .list_planning_board_items(board)?
+                .into_iter()
+                .map(|item| {
+                    format!(
+                        "{} · {} {} at ({}, {})",
+                        item.id, item.entity_kind, item.entity_id, item.x, item.y
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" | ");
+        } else if let Some(rest) = cmd.strip_prefix("board-export ") {
+            let board = story_core::PlanningBoardId(rest.trim().parse()?);
+            let title = self
+                .app
+                .list_planning_boards()?
+                .into_iter()
+                .find(|candidate| candidate.id == board)
+                .ok_or("planning board not found")?
+                .title;
+            self.message =
+                format_planning_board_markdown(&title, &self.app.list_planning_board_items(board)?);
+        } else if let Some(rest) = cmd.strip_prefix("board-export-svg ") {
+            let board = story_core::PlanningBoardId(rest.trim().parse()?);
+            let bytes = self.app.planning_board_svg(board)?;
+            let output = write_board_svg_export(
+                self.app.project_root(),
+                &format!("board-{board}.svg"),
+                bytes.as_bytes(),
+            )?;
+            self.message = format!("Exported SVG planning board to {}", output.display());
+        } else if let Some(rest) = cmd.strip_prefix("board-move ") {
+            let mut parts = rest.split_whitespace();
+            let item = story_core::PlanningBoardItemId(
+                parts.next().ok_or("missing board item UUID")?.parse()?,
+            );
+            let x = parts.next().ok_or("missing x coordinate")?.parse()?;
+            let y = parts.next().ok_or("missing y coordinate")?.parse()?;
+            self.app.move_planning_board_item(item, x, y)?;
+            self.message = format!("Moved planning card to ({x}, {y})");
+        } else if let Some(rest) = cmd.strip_prefix("board-resize ") {
+            let mut parts = rest.split_whitespace();
+            let item = story_core::PlanningBoardItemId(
+                parts.next().ok_or("missing board item UUID")?.parse()?,
+            );
+            let width = parts.next().ok_or("missing width")?.parse()?;
+            let height = parts.next().ok_or("missing height")?.parse()?;
+            self.app.resize_planning_board_item(item, width, height)?;
+            self.message = format!("Resized planning card to {width:.1}×{height:.1}");
+        } else if let Some(rest) = cmd.strip_prefix("board-connect ") {
+            let mut parts = rest.split_whitespace();
+            let board =
+                story_core::PlanningBoardId(parts.next().ok_or("missing board UUID")?.parse()?);
+            let source = story_core::PlanningBoardItemId(
+                parts.next().ok_or("missing source item UUID")?.parse()?,
+            );
+            let target = story_core::PlanningBoardItemId(
+                parts.next().ok_or("missing target item UUID")?.parse()?,
+            );
+            let label = parts.next().unwrap_or("");
+            let id = self
+                .app
+                .connect_planning_board_items(board, source, target, label)?;
+            self.message = format!("Added board connector {id}");
+        } else if let Some(rest) = cmd.strip_prefix("board-add ") {
+            let mut parts = rest.split_whitespace();
+            let board =
+                story_core::PlanningBoardId(parts.next().ok_or("missing board UUID")?.parse()?);
+            let kind = parts.next().ok_or("missing entity kind")?;
+            let entity = parts.next().ok_or("missing entity UUID")?;
+            let x: f64 = parts.next().ok_or("missing x coordinate")?.parse()?;
+            let y: f64 = parts.next().ok_or("missing y coordinate")?.parse()?;
+            let note = parts.collect::<Vec<_>>().join(" ");
+            let id = self
+                .app
+                .add_planning_board_item(board, kind, entity, x, y, &note)?;
+            self.message = format!("Placed {kind} on planning board as {id}");
+        } else {
+            return Ok(false);
+        }
+        Ok(true)
+    }
 }
