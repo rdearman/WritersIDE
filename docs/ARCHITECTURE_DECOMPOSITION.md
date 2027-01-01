@@ -2665,6 +2665,18 @@ passed (1/1 each; 1.37 and 1.59 seconds; serial test-target compilation
 2m16s). Formatting and non-test compilation are checked. No full T4 run or UAT
 package was started.
 
+### Analytics author workflows
+
+Analysis export selection, saved-report creation/editing and report execution
+coordination now live in `analytics_workflow.rs`. Report definitions,
+calculations and rendering remain in the analysis/report modules; this module
+owns dialogue completion and stable result selection through `WriterApp`.
+
+Focused test `saved_custom_report_supports_multiple_filters_and_drills_down_by_scene_identity`
+passed (1/1, 0.75 seconds; serial test-target compilation 1m31s). Formatting
+and non-test compilation are checked. No full T4 run or UAT package was
+started.
+
 ## Current measured checkpoint
 
 At pushed revision `86dbc6a8`, the terminal root is 30,732 lines / 1,304,551
