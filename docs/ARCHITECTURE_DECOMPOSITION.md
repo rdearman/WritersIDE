@@ -2692,6 +2692,19 @@ passed (1/1 each; 0.80 and 0.74 seconds; serial test-target compilation
 1m55s). Formatting and non-test compilation are checked. No full T4 run or UAT
 package was started.
 
+### Command macro workflow ownership
+
+Command-macro recording, persistence, replay validation and legacy command
+entry points now live in `editor_macro_workflow.rs`. Replay continues through
+registered command IDs and the common dispatcher; macro state remains attached
+to the project/editor tools state.
+
+Focused tests `command_macros_record_registry_ids_persist_and_replay_via_dispatcher`
+and `command_macro_rejects_a_stale_registry_invocation_before_running_steps`
+passed (1/1 each; 0.79 and 0.71 seconds; serial test-target compilation
+2m15s). Formatting and non-test compilation are checked. No full T4 run or UAT
+package was started.
+
 ## Current measured checkpoint
 
 At pushed revision `86dbc6a8`, the terminal root is 30,732 lines / 1,304,551
