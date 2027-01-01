@@ -940,6 +940,24 @@ production terminal PTY test for the series management workflow; service
 coverage therefore does not establish author-facing acceptance. No full T4
 run was started.
 
+### Project transition and Scrivener import workflow extraction
+
+Project switch preparation/completion and the terminal Scrivener import wizard
+(inventory selection, mapping/inclusion review, import, report creation and
+destination project opening) now live in `project_transition_workflow.rs`.
+The existing `WriterApp` project/import services remain responsible for
+persistence and importing; the moved module owns UI sequencing and state
+transitions. Several staging and session helpers remain root-level utilities,
+which is a dependency seam to revisit if later extraction demonstrates a
+stable home for them.
+
+The module is 521 lines; `main.rs` is 55,075 lines. Serial terminal
+`cargo check --locked --offline -p writers-ide-terminal` passed. The modern
+Scrivener import/edit/reopen/compile production PTY passed 1/1 in 36.04 s, and
+the legacy `Files/Docs` prose/synopsis import PTY passed 1/1 in 27.79 s. These
+tests exercise the author-facing import routes after the move; they do not
+cover all Scrivener front-matter mapping cases. No full T4 run was started.
+
 ### Semantic table editing extraction
 
 Markdown table parsing, cursor-to-cell/table context resolution, table-row
