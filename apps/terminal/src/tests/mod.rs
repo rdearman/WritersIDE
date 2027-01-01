@@ -82,18 +82,6 @@ fn enter_series_form_values(
     Ok(())
 }
 
-#[cfg(unix)]
-#[cfg(unix)]
-#[cfg(unix)]
-#[cfg(unix)]
-#[cfg(unix)]
-use crossterm::event::KeyModifiers;
-
-#[cfg(unix)]
-#[cfg(target_os = "linux")]
-#[cfg(target_os = "linux")]
-#[cfg(unix)]
-#[cfg(unix)]
 mod analytics;
 mod interaction_and_commands;
 mod manuscript_editing;

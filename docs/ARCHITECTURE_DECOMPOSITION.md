@@ -105,7 +105,7 @@ interrupted and is not a qualification result.
 | Full regression | no complete result for the current tree | The prior 39-workflow production gate was interrupted at workflow 14. The preserved partial log is `/tmp/wide-critical-39-audit.log`; it is not a pass. |
 | Targeted unit verification | Full terminal binary unit command executed serially at the first test-extraction checkpoint: 908 total, 887 passed, 17 failed, 4 ignored; 928.49 s | `/tmp/wide-terminal-unit-extraction.log`. The failing tests are not yet proven pre-existing because a clean pre-extraction run was not captured. Three isolated key-sequence tests were added and passed afterwards. |
 | Focused verification | 33 proofreading tests passed; story-document spelling tests 3/3 passed; key-sequence tests 3/3 passed; seven existing keybinding/configuration workflows passed after `keymap.rs` extraction; command taxonomy test 1/1 passed; menu renderer tests 2/2 passed; selected real-PTY startup/menu/resize/exit test 1/1 passed; command registry lookup 1/1 passed; print failure workflow 1/1 passed | Exact commands and full outputs are retained in task logs. These are focused results, not complete qualification. |
-| Formatter after extraction | Latest `cargo fmt --all -- --check`: 3.97 s / 175,248 KiB peak RSS; rustfmt write-mode on touched terminal files: 1.20 s / 170,120 KiB | Measured with `/usr/bin/time -v`; check completed successfully on this worktree. Both are far below the prior OOM observation. |
+| Formatter after extraction | Latest `cargo fmt --all -- --check`: 3.97 s / 175,380 KiB peak RSS; rustfmt write-mode on touched terminal files: 1.20 s / 170,120 KiB | Measured with `/usr/bin/time -v`; check completed successfully on this worktree. Both are far below the prior OOM observation. |
 | Compilation | terminal crate `cargo check --locked --offline -p writers-ide-terminal` passed after the process and registry extractions; observed incremental check was about 10.55 s | Environment-local incremental result, not a clean build baseline. Test binary builds took about 51–103 s in observed focused runs. |
 | Full regression | no complete result for the current tree | The prior 39-workflow production gate was interrupted at workflow 14. `/tmp/wide-critical-39-audit.log` is preserved and is not a pass. |
 
@@ -151,6 +151,9 @@ The first checkpoint made the following behavior-preserving moves:
   source. The `assert!`, `assert_eq!`, `assert_ne!`, and `panic!` macro counts
   were unchanged by the test move. One moved `include_str!` path now resolves
   from `CARGO_MANIFEST_DIR` so it is independent of the child module depth.
+  The extracted module root was also cleaned of duplicated platform `cfg`
+  attributes accidentally left around its child module declaration; those
+  declarations match the original root test module's unconditional scope.
 - Local spelling provider calls, suggestions, and project dictionary file
   operations moved to `crates/story-document/src/spelling.rs`. The terminal
   retains review activity lifecycle, navigation and source highlighting. The
