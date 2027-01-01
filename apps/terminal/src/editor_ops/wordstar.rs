@@ -1,4 +1,5 @@
-use crate::{AppState, CursorMotion, KEY_SEQUENCE_TIMEOUT, PendingCommandSequence, grapheme_count};
+use crate::key_sequence::KEY_SEQUENCE_TIMEOUT;
+use crate::{AppState, CursorMotion, PendingCommandSequence, grapheme_count};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::time::Instant;
 

@@ -336,6 +336,8 @@ mod workspace_selection;
 mod workspace_switching;
 mod writing_challenge;
 mod writing_statistics;
+#[cfg(test)]
+use command_palette::load_command_history;
 
 #[cfg(test)]
 use analytics_browser::analytics_subsections;
@@ -394,7 +396,6 @@ use character_workspace_projection::{
     character_workspace_detail_for_pane, relationship_matrix_pair_indices,
 };
 use command_palette::{command_palette_invocation, handle_command_palette_key};
-use command_palette::{load_command_history, save_command_history};
 use command_registry::{
     CommandAction, CommandSpec, MENU_CATEGORIES, MENU_CATEGORY_COMMAND_IDS, MENU_COMMON_COMMANDS,
     NAVIGATE_MENU_INDEX, OUTLINE_MENU_INDEX, PLUGIN_MENU_INDEX, PUBLISH_MENU_INDEX,
@@ -431,12 +432,14 @@ use find_panel::{
 };
 use grammar_dialog::{GrammarProviderDialog, draw_grammar_provider_dialog_overlay};
 #[cfg(test)]
+use key_sequence::KEY_SEQUENCE_TIMEOUT;
+#[cfg(test)]
 use key_sequence::format_key_sequence;
 #[cfg(test)]
 use key_sequence::parse_key_sequence;
 use key_sequence::{
-    KEY_SEQUENCE_TIMEOUT, format_key_event, is_reserved_command_shortcut, key_sequence_starts_with,
-    key_sequences_equal, parse_effective_shortcut, parse_shortcut, same_keycode,
+    format_key_event, is_reserved_command_shortcut, key_sequence_starts_with,
+    parse_effective_shortcut, parse_shortcut, same_keycode,
 };
 use keybinding_dialog::active_keybinding_context;
 #[cfg(test)]
@@ -6802,251 +6805,6 @@ impl AppState {
             .into_iter()
             .filter(|record| record.scene.id == id)
             .collect())
-    }
-    fn toggle_menu(&mut self) {
-        self.pending_command_sequence = None;
-        self.command_palette = None;
-        self.recent_project_picker = None;
-        if self.menu.take().is_some() {
-            self.message = "Menu closed; editor focus restored".into();
-        } else {
-            self.menu = Some(MenuState {
-                top: 0,
-                selected: 0,
-            });
-            if self.editor_preferences.contextual_help {
-                self.message = "Main menu · arrows navigate · Enter selects · Esc closes".into();
-            }
-            self.record_tutorial_action("menu");
-        }
-    }
-    fn record_recent_command(&mut self, command_id: &str) {
-        if command_id == "command.palette-open"
-            || command_id == "menu.main"
-            || command_id.starts_with("menu.")
-            // Command-history persistence uses a durable atomic write (file
-            // and directory fsync). Never put that synchronous convenience
-            // write after a project lifecycle command: on a stalled journal
-            // it can freeze the UI after Close Project has started its
-            // cancellable background inspection, or after Save/Open/Quit has
-            // otherwise completed its author-facing action.
-            || matches!(
-                command_id,
-                "file.open-project"
-                    | "file.close-project"
-                    | "file.save"
-                    | "file.save-as"
-                    | "file.backup-archive"
-                    | "file.restore-backup"
-                    | "file.quit"
-            )
-        {
-            return;
-        }
-        let mut recent_commands = match load_command_history(self.app.project_root()) {
-            Ok(commands) => commands,
-            Err(error) => {
-                self.message = format!("Command ran; recent-command history unavailable: {error}");
-                return;
-            }
-        };
-        recent_commands.retain(|id| id != command_id);
-        recent_commands.insert(0, command_id.to_owned());
-        recent_commands.truncate(12);
-        match save_command_history(self.app.project_root(), &recent_commands) {
-            Ok(()) => {
-                if let Some(palette) = self.command_palette.as_mut() {
-                    palette.recent_commands.clone_from(&recent_commands);
-                }
-            }
-            Err(error) => {
-                self.message =
-                    format!("Command ran; recent-command history was not saved: {error}");
-            }
-        }
-    }
-
-    fn handle_context_command_key(
-        &mut self,
-        key: KeyEvent,
-        context: &str,
-    ) -> Result<bool, Box<dyn std::error::Error>> {
-        let pending = self.pending_command_sequence.take();
-        let had_pending = pending.is_some();
-        let mut prefix = Vec::new();
-        if let Some(pending) = pending
-            && pending.context == context
-            && (pending.started.elapsed() < KEY_SEQUENCE_TIMEOUT
-                || (context == "menu"
-                    && pending
-                        .sequence
-                        .first()
-                        .is_some_and(|first| self.is_configured_opener_for_current_menu(*first))))
-        {
-            prefix = pending.sequence;
-        }
-        let sequence_key = match (context, key.code, key.modifiers) {
-            ("menu", KeyCode::Char(character), KeyModifiers::SHIFT)
-                if character.is_ascii_alphabetic() && !prefix.is_empty() =>
-            {
-                let unshifted = KeyEvent::new(
-                    KeyCode::Char(character.to_ascii_lowercase()),
-                    KeyModifiers::NONE,
-                );
-                let mut exact = prefix.clone();
-                exact.push(key);
-                let mut fallback = prefix.clone();
-                fallback.push(unshifted);
-                if !self.context_command_bindings.iter().any(|binding| {
-                    binding.context == context
-                        && key_sequence_starts_with(&binding.sequence, &exact)
-                }) && self.context_command_bindings.iter().any(|binding| {
-                    binding.context == context
-                        && key_sequence_starts_with(&binding.sequence, &fallback)
-                }) {
-                    unshifted
-                } else {
-                    key
-                }
-            }
-            _ => key,
-        };
-        prefix.push(sequence_key);
-        let candidates = self
-            .context_command_bindings
-            .iter()
-            .filter(|binding| {
-                binding.context == context && key_sequence_starts_with(&binding.sequence, &prefix)
-            })
-            .collect::<Vec<_>>();
-        if candidates.is_empty() {
-            return if had_pending {
-                self.handle_context_command_key(key, context)
-            } else {
-                Ok(false)
-            };
-        }
-        if let Some(binding) = candidates
-            .iter()
-            .find(|binding| key_sequences_equal(&binding.sequence, &prefix))
-        {
-            let command_id = binding.command_id.clone();
-            let menu_bridge = context == "menu"
-                && prefix.len() > 1
-                && self.is_configured_opener_for_current_menu(prefix[0]);
-            if menu_bridge {
-                if let Some(index) = self
-                    .menu_visible_entries()
-                    .iter()
-                    .position(|command| command.id == command_id)
-                {
-                    if let Some(menu) = self.menu.as_mut() {
-                        menu.selected = index;
-                    }
-                    return self
-                        .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
-                        .map(|()| true);
-                }
-                self.message = "That command is not available in this menu".into();
-                return Ok(true);
-            }
-            self.message.clear();
-            self.dispatch_registered_command_id(&command_id)?;
-            diagnostics::handler("contextual-command-binding", "handle_context_command_key");
-            return Ok(true);
-        }
-        self.pending_command_sequence = Some(PendingCommandSequence {
-            context: context.to_owned(),
-            sequence: prefix,
-            started: Instant::now(),
-        });
-        self.message = format!(
-            "Key sequence pending for {context} · next chord within {} ms; Esc cancels",
-            KEY_SEQUENCE_TIMEOUT.as_millis()
-        );
-        Ok(true)
-    }
-
-    fn dispatch_registered(
-        &mut self,
-        action: CommandAction,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        self.dispatch_registered_with_args(action, None)
-    }
-    fn open_command_palette(&mut self, view_only: bool) {
-        self.menu = None;
-        let recent_commands = match load_command_history(self.app.project_root()) {
-            Ok(commands) => commands,
-            Err(error) => {
-                self.message = format!("Recent commands unavailable: {error}");
-                Vec::new()
-            }
-        };
-        self.command_palette = Some(CommandPaletteState {
-            query: String::new(),
-            selected: 0,
-            recent_commands,
-            exclude_command_id: None,
-            view_only,
-            buffer_only: false,
-            buffer_choices: Vec::new(),
-        });
-        if self.message.is_empty() || !self.message.starts_with("Recent commands unavailable") {
-            self.message = if view_only {
-                "Switch View · search open and available views · Enter selects · Esc returns".into()
-            } else {
-                "Search commands · recent commands appear first".into()
-            };
-        }
-    }
-    fn prompt_for_registered_command(
-        &mut self,
-        command: CommandSpec,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        self.hidden_command_prefix_len = None;
-        if command.id == "compile.configuration" {
-            return self.open_compile_configurations();
-        }
-        match command.action {
-            CommandAction::CreateSection => {
-                self.mode = Some('P');
-                self.prompt.clear();
-                self.message =
-                    "New section · enter a title · Enter creates it at the selected outline location · Esc cancels".into();
-                return Ok(());
-            }
-            CommandAction::CreateChapter => {
-                self.mode = Some('H');
-                self.prompt.clear();
-                self.message = "New chapter · enter a title · Enter creates it at the selected outline location · Esc cancels".into();
-                return Ok(());
-            }
-            CommandAction::EditPictureAltText => {
-                self.start_picture_alt_text_edit();
-                return Ok(());
-            }
-            CommandAction::ReplacePicture => {
-                self.start_picture_replacement()?;
-                return Ok(());
-            }
-            _ => {}
-        }
-        if command.id == "scene.subchapter" {
-            self.execute_legacy_palette_command("subchapter")?;
-            return Ok(());
-        }
-        let prefix = command
-            .palette_prefix
-            .or_else(|| command.palette_aliases.first().copied())
-            .ok_or("argument command has no command-palette invocation")?;
-        self.mode = Some(':');
-        self.prompt = format!("{prefix} ");
-        self.hidden_command_prefix_len = Some(self.prompt.len());
-        self.message = format!(
-            "{} · enter the requested details · Enter runs · Esc cancels",
-            command.description
-        );
-        Ok(())
     }
     fn command(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let outline_detail_context = self

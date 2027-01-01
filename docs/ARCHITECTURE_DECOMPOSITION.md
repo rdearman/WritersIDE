@@ -3257,3 +3257,16 @@ projection methods do not mutate scene metadata; this is recorded as an
 outstanding reproduced author-workflow defect with baseline status unverified,
 not attributed to the extraction. Formatting passed. No full T4 run or UAT
 package was started.
+
+### Menu and command workflow
+
+Main-menu opening/closing, recent-command persistence, contextual key-sequence
+matching, command-palette startup, parameter prompting and registered-command
+dispatch now reside in `menu_workflow.rs`. Registry actions still route through
+the existing application services and handlers; menu chord routing retains the
+same configured binding and availability checks. `wordstar.rs` now imports its
+key-sequence timeout from the owning subsystem rather than relying on a root
+module re-export. Serial `cargo check` passed before test compilation, and the
+focused command-palette dispatch and configurable menu-chord PTY/unit workflows
+passed (1/1 each; 1.26 and 0.75 s). Formatting and `git diff --check` passed.
+The test binary compiled serially. No full T4 run or UAT package was started.
