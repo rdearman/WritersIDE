@@ -2534,3 +2534,17 @@ Focused test `scene_card_reference_follows_context_until_pinned_and_restores_mod
 passed (1/1, 0.76 seconds). The terminal test target compiled serially in 1m28s.
 No production PTY or full T4 run was needed for this non-interactive projection
 move; no UAT package was started.
+
+### Project and buffer persistence boundary
+
+The save-buffer, manuscript flush, project save, baseline validation, and
+discard-transition methods now live in `project_persistence.rs` as an
+`AppState` extension. File selection and command dispatch remain in their
+existing owners; persistence decisions and dirty-buffer invariants are kept
+together. No save semantics or command routing were changed.
+
+All 43 tests in `project_persistence_tests` passed (56.92 seconds; terminal
+test-target compilation 2m10s, serial Cargo build). This covers project save,
+Save As, external conflicts, dirty documents, scratch, assemblies, recovery,
+discard, close and quit paths. Formatting passed after the move. No full T4
+run or UAT package was started.
