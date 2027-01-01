@@ -446,7 +446,7 @@ impl AppState {
             );
         }
         let result = self.persist_project_buffers();
-        self.project_persistence_failed = result.is_err();
+        self.project_session.set_persistence_failed(result.is_err());
         result?;
         self.start_file_browser(FileBrowserPurpose::SaveProjectAs)
     }

@@ -27,6 +27,7 @@ OWNER_HINTS = {
     "vertical_split_ratio": "Pane layout owner (extraction pending)",
     "writing_activity": "WritingActivityState",
     "project_transition": "ProjectTransitionState",
+    "project_session": "ProjectSessionState",
     "command_bindings": "Keymap / command-binding owner (split boundary)",
     "context_command_bindings": "Keymap / command-binding owner (split boundary)",
     "function_bindings": "Keymap / command-binding owner (split boundary)",

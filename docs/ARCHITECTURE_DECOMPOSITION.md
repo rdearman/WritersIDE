@@ -3577,10 +3577,10 @@ durable save baselines and recovery remain owned by their existing components;
 this owner records only the current transition intent. The affected failed
 open, explicit discard, close/cancel and recovery-failure lifecycle tests pass.
 
-The current terminal root is 15,996 lines after this slice (down from the
-16,502-line decomposition ratchet baseline). The field count is now 136; the
-original 145-field access concentrations remain historical baseline data and
-will be regenerated as further ownership slices move.
+Before the current project-session ownership slice, the terminal root was
+15,989 lines and `AppState` had 132 fields. The original 145-field access
+concentrations above remain historical baseline data; the live inventory is
+regenerated as ownership slices move.
 
 `PaneStates::panes` is now private. Other terminal modules receive a read-only
 slice for inspection or a mutable slice for pane-local updates; only registry
@@ -3603,6 +3603,22 @@ The same guard rejects reintroducing the five project close/open transition
 flags directly into the `AppState` definition. Other owners such as editor
 buffers, focus identity and pane-local state remain to be reduced behind
 narrower operations; the current slices are not a complete AppState audit.
+
+The next lifecycle slice moved temporary-project status, project persistence
+failure status, the observed session-checkpoint revision, and ownership of the
+temporary scratch directory into `ProjectSessionState`. The state is a single
+AppState-owned value with typed queries and setters; scratch lifetime is not
+copied elsewhere, and session conflict checks still compare the observed
+revision against the durable checkpoint before save or discard. Callers no
+longer read or write those four fields directly. The standalone state test
+covers the distinction between an unobserved checkpoint, an observed missing
+checkpoint, and a present revision. The architecture guard rejects all four
+raw fields from returning to AppState. Targeted verification passed: terminal
+`cargo check`, the standalone checkpoint-state test, and all 43
+`project_persistence_tests` (including save conflict, temporary-project
+retention/discard, recovery, and scratch handling). Human acceptance remains
+separate. This reduces the current `AppState` field count from 132 to 129; other project
+and editor state remains for subsequent ownership slices.
 
 The first two fields now have an explicit owner record:
 
@@ -3688,7 +3704,7 @@ extracts a cohesive use-case boundary, but the façade still owns many unrelated
 operations and remains a major decomposition target.
 
 The generated field inventory is checked in at
-`docs/APP_STATE_ACCESS_INVENTORY.csv` (136 AppState rows plus header). It is a static
+`docs/APP_STATE_ACCESS_INVENTORY.csv` (129 AppState rows plus header). It is a static
 reader/writer candidate map, not a reason to change every listed field
 independently. The ongoing migration groups fields by lifecycle owner and
 reduces cross-subsystem access at those seams.

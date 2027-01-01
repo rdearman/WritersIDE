@@ -175,8 +175,11 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep close, discard, quit and pending-open state transitions behind their
   owning transition state; do not add parallel lifecycle flags to `AppState`.
   Pending replacement browsers, asynchronous close checks and close-start
-  preparation tasks belong there as well. The architecture guard checks this
-  ownership boundary.
+  preparation tasks belong there as well. Keep temporary-project lifetime,
+  scratch-directory ownership, session checkpoint revision and persistence
+  failure status together in `ProjectSessionState`; do not expose those raw
+  fields to other subsystems. The architecture guard checks these ownership
+  boundaries.
 - Keep pane split-ratio values behind `PaneLayoutRatios` operations and
   projections. Session snapshots may retain serialized horizontal/vertical
   fields for compatibility, but raw ratio state belongs to the layout owner.

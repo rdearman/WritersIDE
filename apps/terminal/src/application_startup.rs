@@ -87,7 +87,9 @@ pub(super) fn run_application() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     let mut state = AppState::new(app, function_bindings);
     state.workspace = default_authoring_workspace(state.app.get_project()?.book_type);
-    state.temporary_project = startup_scratch.is_some() || is_staged_project(&project_path);
+    state
+        .project_session
+        .set_temporary(startup_scratch.is_some() || is_staged_project(&project_path));
     state.recent_projects_path = Some(recent_projects_path.clone());
     state.command_bindings = command_bindings;
     state.context_command_bindings = context_command_bindings;
@@ -184,7 +186,7 @@ pub(super) fn run_application() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     show_recovered_manuscript_notice(&mut state);
-    state.scratch_guard = startup_scratch;
+    state.project_session.set_scratch_guard(startup_scratch);
     diagnostics::refresh(&state);
     let mut terminal = setup()?;
     let result = run(&mut terminal, &mut state, &mut _raw_mode);

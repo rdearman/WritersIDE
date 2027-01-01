@@ -218,7 +218,7 @@ impl AppState {
                 "finish or quit the active writing challenge before starting the tutorial".into(),
             );
         }
-        if self.temporary_project && self.scratch_guard.is_some() {
+        if self.project_session.is_temporary() && self.project_session.has_scratch_guard() {
             self.save_session()?;
             let staged = allocate_staged_project_path(&self.app.get_project()?.title)?;
             self.app.backup_project(&staged)?;

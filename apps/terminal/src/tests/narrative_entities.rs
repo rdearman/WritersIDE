@@ -1314,10 +1314,7 @@ fn editor_accepts_shifted_characters_and_moves_between_lines() {
     let saved_hash = app.load_scene_text(scene).unwrap().1;
     let mut state = AppState {
         app,
-        temporary_project: false,
-        project_persistence_failed: false,
-        session_revision: None,
-        scratch_guard: None,
+        project_session: ProjectSessionState::default(),
         pending_system_print: None,
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),
@@ -1629,10 +1626,7 @@ fn reading_entity_link_can_navigate_to_story_character() {
     .unwrap();
     let mut state = AppState {
         app,
-        temporary_project: false,
-        project_persistence_failed: false,
-        session_revision: None,
-        scratch_guard: None,
+        project_session: ProjectSessionState::default(),
         pending_system_print: None,
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),

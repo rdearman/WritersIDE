@@ -502,7 +502,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             format!(
                 " Project: {}{} · {}",
                 project.title,
-                if s.temporary_project {
+                if s.project_session.is_temporary() {
                     " (temporary)"
                 } else {
                     ""

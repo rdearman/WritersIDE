@@ -4315,10 +4315,7 @@ fn editor_keeps_dirty_document_buffers_when_opening_another_scene() {
         .collect();
     let mut state = AppState {
         app,
-        temporary_project: false,
-        project_persistence_failed: false,
-        session_revision: None,
-        scratch_guard: None,
+        project_session: ProjectSessionState::default(),
         pending_system_print: None,
         scenes,
         removed_scene_rows: Vec::new(),
@@ -4647,10 +4644,7 @@ fn keyboard_save_is_not_a_quit_or_workspace_command() {
     let directory = tempfile::tempdir().unwrap();
     let mut state = AppState {
         app: WriterApp::create_project(directory.path().join("N"), "N").unwrap(),
-        temporary_project: false,
-        project_persistence_failed: false,
-        session_revision: None,
-        scratch_guard: None,
+        project_session: ProjectSessionState::default(),
         pending_system_print: None,
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),
@@ -4838,10 +4832,7 @@ fn revisions_workspace_restores_only_the_selected_changed_hunk() {
         .collect();
     let mut state = AppState {
         app,
-        temporary_project: false,
-        project_persistence_failed: false,
-        session_revision: None,
-        scratch_guard: None,
+        project_session: ProjectSessionState::default(),
         pending_system_print: None,
         scenes,
         removed_scene_rows: Vec::new(),
@@ -5183,10 +5174,7 @@ fn project_search_routes_each_story_entity_to_its_record_workspace() {
     let issue = app.create_issue("Check the map").unwrap();
     let mut state = AppState {
         app,
-        temporary_project: false,
-        project_persistence_failed: false,
-        session_revision: None,
-        scratch_guard: None,
+        project_session: ProjectSessionState::default(),
         pending_system_print: None,
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),

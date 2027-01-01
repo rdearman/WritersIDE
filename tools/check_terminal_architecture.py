@@ -103,12 +103,13 @@ def main() -> int:
         r"^\s{4}(?:quit_requested|abandon_unsaved_project_changes|"
         r"quit_after_project_save|close_after_project_save|pending_project_open|"
         r"pending_project_browser|pending_project_close_check|pending_close_start_screen|"
+        r"temporary_project|project_persistence_failed|session_revision|scratch_guard|"
         r"horizontal_split_ratio|vertical_split_ratio)\s*:",
         app_state.group("body"),
         re.MULTILINE,
     ):
         errors.append(
-            "project transition flags or raw split ratios must remain owned by "
+            "project transition/session flags or raw split ratios must remain owned by "
             "their typed state objects, not return to AppState"
         )
 

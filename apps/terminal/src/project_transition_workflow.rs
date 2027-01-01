@@ -72,7 +72,7 @@ impl AppState {
             .set_pending_project_open(Some(path.clone()));
         if needs_confirmation {
             self.mode = Some('X');
-            self.prompt = if self.temporary_project {
+            self.prompt = if self.project_session.is_temporary() {
                 "Save Project and Open Selected (s) · Discard and Open Selected (d) · Cancel (Esc)"
                     .into()
             } else {
@@ -83,7 +83,7 @@ impl AppState {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or("the selected project");
-            self.message = if self.temporary_project {
+            self.message = if self.project_session.is_temporary() {
                 format!("Discard removes this temporary project. Open {target}?")
             } else {
                 format!("Discard may erase outside changes. Open {target}?")
@@ -146,7 +146,7 @@ impl AppState {
         next.workspace = manuscript_return_view.unwrap_or(default_authoring_workspace(
             next.app.get_project()?.book_type,
         ));
-        next.temporary_project = is_staged_project(&path);
+        next.project_session.set_temporary(is_staged_project(&path));
         next.recent_projects_path = recent_projects_path.clone();
         next.last_file_browser_directory = last_file_browser_directory;
         next.command_bindings = command_bindings;

@@ -294,9 +294,9 @@ impl AppState {
             .as_ref()
             .map(|previous| story_storage::sha256_bytes(previous));
         if self
-            .session_revision
-            .as_ref()
-            .is_some_and(|expected| *expected != observed)
+            .project_session
+            .session_revision()
+            .is_some_and(|expected| expected != observed.as_deref())
         {
             return Err(
                 "The saved session changed outside WIDE; preserve it and resolve the conflict before checkpointing."
@@ -305,10 +305,10 @@ impl AppState {
         }
         if let Some(previous) = &previous {
             if *previous == bytes {
-                self.session_revision = Some(observed);
+                self.project_session.set_session_revision(Some(observed));
                 return Ok(());
             }
-            if self.session_revision.is_none() {
+            if self.project_session.session_revision().is_none() {
                 parse_session_snapshot(&path, self.app.get_project()?.id, previous)?;
             }
         }
@@ -317,7 +317,8 @@ impl AppState {
         temporary.write_all(&bytes)?;
         temporary.as_file().sync_all()?;
         publish_session_checkpoint(temporary, &path, previous.as_deref())?;
-        self.session_revision = Some(Some(story_storage::sha256_bytes(&bytes)));
+        self.project_session
+            .set_session_revision(Some(Some(story_storage::sha256_bytes(&bytes))));
         fs::File::open(parent)?.sync_all()?;
         Ok(())
     }
@@ -339,10 +340,11 @@ impl AppState {
         let Some((mut snapshot, revision)) =
             read_session_snapshot(&path, self.app.get_project()?.id)?
         else {
-            self.session_revision = Some(None);
+            self.project_session.set_session_revision(Some(None));
             return Ok(());
         };
-        self.session_revision = Some(Some(revision));
+        self.project_session
+            .set_session_revision(Some(Some(revision)));
         self.last_file_browser_directory = snapshot
             .last_file_browser_directory
             .as_deref()
@@ -1915,12 +1917,16 @@ impl AppState {
         if discard_temporary {
             let project = self.app.project_root();
             let session_matches_checkpoint = match fs::read(self.session_path()) {
-                Ok(bytes) => self.session_revision.as_ref().is_some_and(|expected| {
-                    expected.as_ref() == Some(&story_storage::sha256_bytes(&bytes))
-                }),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    self.session_revision.as_ref().is_some_and(Option::is_none)
+                Ok(bytes) => {
+                    let observed = story_storage::sha256_bytes(&bytes);
+                    self.project_session
+                        .session_revision()
+                        .is_some_and(|expected| expected == Some(observed.as_str()))
                 }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => self
+                    .project_session
+                    .session_revision()
+                    .is_some_and(|revision| revision.is_none()),
                 Err(_) => false,
             };
             match self.app.project_has_unsaved_changes_including_files() {

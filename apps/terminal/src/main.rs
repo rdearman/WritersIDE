@@ -306,6 +306,8 @@ mod project_git_workflow;
 mod project_lifecycle_workflow;
 mod project_transition_state;
 use project_transition_state::ProjectTransitionState;
+mod project_session_state;
+use project_session_state::ProjectSessionState;
 mod project_persistence;
 #[cfg(test)]
 mod project_persistence_tests;
@@ -1123,11 +1125,7 @@ enum BookPublicationField {
 
 struct AppState {
     app: WriterApp,
-    temporary_project: bool,
-    project_persistence_failed: bool,
-    // Outer None means unobserved; inner None records an observed missing file.
-    session_revision: Option<Option<String>>,
-    scratch_guard: Option<tempfile::TempDir>,
+    project_session: ProjectSessionState,
     pending_system_print: Option<PendingSystemPrint>,
     scenes: Vec<SceneRow>,
     removed_scene_rows: Vec<SceneRow>,
@@ -5424,10 +5422,7 @@ impl AppState {
         pane_states.panes_mut()[0].selected_series_root = selected_series_root;
         Self {
             app,
-            temporary_project: false,
-            project_persistence_failed: false,
-            session_revision: None,
-            scratch_guard: None,
+            project_session: ProjectSessionState::default(),
             pending_system_print: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
@@ -9418,7 +9413,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
 }
 
 fn project_save_indicator(s: &AppState) -> (&'static str, Color) {
-    if s.project_persistence_failed
+    if s.project_session.persistence_failed()
         || s.message.starts_with("Save conflict/error:")
         || s.message.starts_with("Autosave failed")
         || s.message.starts_with("Autosave could not save")
@@ -9432,7 +9427,7 @@ fn project_save_indicator(s: &AppState) -> (&'static str, Color) {
         .unwrap_or(false)
     {
         ("[FILES CHANGED]", Color::Yellow)
-    } else if s.temporary_project {
+    } else if s.project_session.is_temporary() {
         ("[TEMPORARY]", Color::Yellow)
     } else {
         ("[SAVED]", Color::Green)
@@ -12814,7 +12809,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                 }
                 KeyCode::Char('s' | 'S') => {
-                    if s.temporary_project {
+                    if s.project_session.is_temporary() {
                         s.project_transition.set_close_after_save(true);
                         if let Err(error) = s.start_save_project_as() {
                             s.project_transition.set_close_after_save(false);
@@ -13597,7 +13592,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     return Ok(false);
                 }
                 KeyCode::Char('s' | 'S') => {
-                    if s.temporary_project {
+                    if s.project_session.is_temporary() {
                         s.project_transition.set_quit_after_save(true);
                         if let Err(error) = s.start_save_project_as() {
                             s.project_transition.set_quit_after_save(false);
@@ -13699,7 +13694,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.persist_challenge_draft()?;
                     s.finish_active_challenge("quit")?;
                     s.mode = Some('q');
-                    if s.temporary_project {
+                    if s.project_session.is_temporary() {
                         s.project_transition.set_quit_after_save(true);
                         s.start_save_project_as()?;
                         return Ok(false);

@@ -489,7 +489,7 @@ impl AppState {
                     })
                 {
                     self.save_buffer(false)?;
-                } else if self.temporary_project {
+                } else if self.project_session.is_temporary() {
                     if let Err(error) = self.start_save_project_as()
                         && !self.message.starts_with("Save conflict/error:")
                     {

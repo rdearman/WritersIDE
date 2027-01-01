@@ -31,7 +31,7 @@ fn wait_for_project_close(state: &mut AppState) {
         !state.project_transition.close_start_screen_pending(),
         "project close start-screen preparation did not complete"
     );
-    assert!(state.temporary_project, "{}", state.message);
+    assert!(state.project_session.is_temporary(), "{}", state.message);
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn temporary_project_quit_keeping_work_does_not_mark_it_for_discard() {
     let scene = app.create_scene(chapter, "Scene", 0).unwrap();
     write_staged_project_marker(&project).unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.temporary_project = true;
+    state.project_session.set_temporary(true);
     state.open_scene(scene).unwrap();
     state.insert_text_at_cursor("Temporary work").unwrap();
     state.request_quit();
@@ -408,7 +408,11 @@ fn project_save_dispatch_commits_hidden_documents_and_metadata_not_scratch() {
         .to_owned();
 
     assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
-    assert!(!state.project_persistence_failed, "{}", state.message);
+    assert!(
+        !state.project_session.persistence_failed(),
+        "{}",
+        state.message
+    );
     assert!(state.file_browser.is_none());
     assert!(state.editor.get_buffer(&scratch).unwrap().dirty);
     assert_eq!(state.app.load_scene_text(first).unwrap().0, "A");
@@ -564,7 +568,7 @@ fn project_save_preflights_external_conflicts_before_writing_dirty_buffers() {
         }
 
         assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
-        assert!(state.project_persistence_failed);
+        assert!(state.project_session.persistence_failed());
         assert!(
             state.message.contains("mismatch")
                 || state.message.contains("modified externally")
@@ -606,7 +610,7 @@ fn replaced_database_blocks_project_save_before_dirty_buffers_are_flushed() {
     fs::rename(&replacement, &database).unwrap();
 
     assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
-    assert!(state.project_persistence_failed);
+    assert!(state.project_session.persistence_failed());
     assert!(state.message.contains("database file was replaced"));
     assert_eq!(fs::read(database).unwrap(), replacement_bytes);
     let buffer = state.editor.get_buffer(&format!("scene:{scene}")).unwrap();
@@ -631,7 +635,7 @@ fn external_database_commit_blocks_project_save_before_dirty_buffers_are_flushed
     drop(external);
 
     assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
-    assert!(state.project_persistence_failed);
+    assert!(state.project_session.persistence_failed());
     assert!(state.message.contains("another connection"));
     assert_eq!(state.app.load_scene_text(scene).unwrap().0, "");
     assert_eq!(state.app.list_characters().unwrap().len(), 1);
@@ -682,7 +686,7 @@ fn missing_or_corrupt_save_baseline_does_not_flush_dirty_documents() {
         }
 
         assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
-        assert!(state.project_persistence_failed);
+        assert!(state.project_session.persistence_failed());
         assert!(
             state.message.contains(if missing {
                 "baseline is unavailable"
@@ -736,7 +740,7 @@ fn corrupt_explicit_generation_blocks_save_before_dirty_documents_are_flushed() 
         state.insert_text_at_cursor("Unsaved work").unwrap();
 
         assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
-        assert!(state.project_persistence_failed);
+        assert!(state.project_session.persistence_failed());
         assert!(
             state.message.contains("checksum mismatch"),
             "{}",
@@ -780,7 +784,7 @@ fn project_save_preflights_stale_prose_buffer_before_writing_other_documents() {
 
     let error = state.save_project().unwrap_err().to_string();
     assert!(error.contains("Prose") && error.contains("newer saved version"));
-    assert!(state.project_persistence_failed);
+    assert!(state.project_session.persistence_failed());
     assert_eq!(state.app.load_scene_text(scene).unwrap().0, "");
     assert_eq!(
         state.app.load_content_unit_text(unit).unwrap().0,
@@ -825,7 +829,7 @@ fn check_save_as_preserves_dirty_assembly(temporary: bool) {
     let baseline = fs::read(&baseline_path).unwrap();
     if temporary {
         write_staged_project_marker(&root).unwrap();
-        state.temporary_project = true;
+        state.project_session.set_temporary(true);
     }
     state.open_assembly_draft(draft.id).unwrap();
     let text = state.editor.get_buffer(&id).unwrap().join("\n");
@@ -887,7 +891,7 @@ fn check_save_as_preserves_dirty_assembly(temporary: bool) {
     assert!(!state.app.project_has_unsaved_changes().unwrap());
     if temporary {
         assert!(!root.exists());
-        assert!(!state.temporary_project);
+        assert!(!state.project_session.is_temporary());
     } else {
         assert_eq!(fs::read(baseline_path).unwrap(), baseline);
     }
@@ -973,7 +977,7 @@ fn unattached_buffer_blocks_project_save_before_other_documents_are_flushed() {
             .dirty
     );
     assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
-    assert!(state.project_persistence_failed);
+    assert!(state.project_session.persistence_failed());
     assert!(state.message.contains("unattached editor buffer"));
     assert!(state.start_save_project_as().is_err());
     assert!(state.file_browser.is_none());
@@ -999,7 +1003,7 @@ fn save_key_checkpoints_active_challenge_without_saving_project() {
         let mut state = AppState::new(app, default_bindings());
         state.save_project().unwrap();
         let baseline = fs::read(root.join(".writers-ide/explicit-save.json")).unwrap();
-        state.temporary_project = temporary;
+        state.project_session.set_temporary(temporary);
         state.open_scene(scene).unwrap();
         state.prompt = format!("challenge-start 10 60 steady scene={scene}");
         state.command().unwrap();
@@ -1043,7 +1047,7 @@ fn failed_quit_save_reports_possible_partial_writes() {
     assert_eq!(state.mode, Some('q'));
     assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::NONE));
     assert_eq!(state.mode, Some('q'));
-    assert!(state.project_persistence_failed);
+    assert!(state.project_session.persistence_failed());
     assert!(
         state
             .message
@@ -1182,7 +1186,11 @@ fn project_save_keeps_assembly_identity_and_discard_restores_all_loaded_project_
     );
     state.editor.dirty = true;
     key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL);
-    assert!(!state.project_persistence_failed, "{}", state.message);
+    assert!(
+        !state.project_session.persistence_failed(),
+        "{}",
+        state.message
+    );
     assert_eq!(
         state.focused_registered_buffer_identity(),
         Some(id.as_str())
@@ -1287,7 +1295,7 @@ fn assembly_save_preserves_independently_dirty_scene_buffers() {
         );
     }
     assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
-    assert!(state.project_persistence_failed);
+    assert!(state.project_session.persistence_failed());
     assert!(state.file_browser.is_none());
     assert!(
         state.message.contains("separately open manuscript buffers"),
@@ -1341,7 +1349,7 @@ fn malformed_assembly_does_not_flush_other_dirty_documents_on_project_save() {
     assert_eq!(state.app.load_scene_text(second).unwrap().0, "");
     assert!(state.editor.get_buffer(&scene_id).unwrap().dirty);
     assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
-    assert!(state.project_persistence_failed);
+    assert!(state.project_session.persistence_failed());
     assert!(state.message.contains("expected stable scene marker"));
     assert_eq!(state.app.load_scene_text(second).unwrap().0, "");
     let scene = state.editor.get_buffer(&scene_id).unwrap();
@@ -1386,7 +1394,7 @@ fn stale_assembly_does_not_flush_other_dirty_documents_on_project_save() {
         .unwrap();
 
     assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
-    assert!(state.project_persistence_failed);
+    assert!(state.project_session.persistence_failed());
     assert!(
         state
             .message
@@ -1435,7 +1443,7 @@ fn overlapping_assembly_drafts_do_not_flush_other_dirty_documents_on_project_sav
     }
 
     assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
-    assert!(state.project_persistence_failed);
+    assert!(state.project_session.persistence_failed());
     assert!(state.message.contains("drafts include the same scene"));
     assert_eq!(state.app.load_scene_text(first).unwrap().0, "Original");
     assert_eq!(state.app.load_scene_text(second).unwrap().0, "");
@@ -1670,7 +1678,7 @@ fn temporary_project_discard_preserves_unsaved_scratch_on_close_and_quit() {
         let app = WriterApp::create_project(&project, "Project").unwrap();
         write_staged_project_marker(&project).unwrap();
         let mut state = AppState::new(app, default_bindings());
-        state.temporary_project = true;
+        state.project_session.set_temporary(true);
         state.app.create_character("Working character").unwrap();
         state
             .dispatch_registered_command_id("buffer.new-scratch")
@@ -1757,7 +1765,7 @@ fn quit_retains_temporary_project_when_session_changes_after_discard() {
     let app = WriterApp::create_project(&project, "Project").unwrap();
     write_staged_project_marker(&project).unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.temporary_project = true;
+    state.project_session.set_temporary(true);
     state.app.create_character("Working character").unwrap();
     state.request_quit();
     assert!(key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE));

@@ -360,7 +360,7 @@ impl AppState {
     pub(super) fn save_all_dirty_buffers(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let result =
             diagnostics::observe("save-dirty-buffers", || self.save_all_dirty_buffers_impl());
-        self.project_persistence_failed = result.is_err();
+        self.project_session.set_persistence_failed(result.is_err());
         result
     }
     pub(super) fn save_all_dirty_buffers_impl(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -461,7 +461,7 @@ impl AppState {
         &self,
     ) -> Result<bool, Box<dyn std::error::Error>> {
         Ok(self.editor.has_dirty_buffers()
-            || (self.temporary_project && self.scratch_guard.is_none())
+            || (self.project_session.is_temporary() && !self.project_session.has_scratch_guard())
             || self.app.project_has_unsaved_changes_including_files()?)
     }
 
@@ -553,7 +553,7 @@ impl AppState {
             self.message = manual_save_confirmation();
             Ok(())
         });
-        self.project_persistence_failed = result.is_err();
+        self.project_session.set_persistence_failed(result.is_err());
         result
     }
 
@@ -628,7 +628,7 @@ impl AppState {
         scratch_policy: ScratchDiscardPolicy,
     ) -> Result<(), Box<dyn std::error::Error>> {
         diagnostics::observe("discard-project", || {
-            if self.temporary_project
+            if self.project_session.is_temporary()
                 && scratch_policy == ScratchDiscardPolicy::RequireResolution
                 && self
                     .editor
@@ -760,7 +760,7 @@ impl AppState {
                 )
                 .into());
             }
-            self.project_persistence_failed = false;
+            self.project_session.set_persistence_failed(false);
             self.message = "Project changes discarded · attachments and templates retained".into();
             Ok(())
         })

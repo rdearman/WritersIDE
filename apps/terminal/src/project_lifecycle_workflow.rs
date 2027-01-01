@@ -38,7 +38,7 @@ impl AppState {
             self.prompt = "Save and quit (s) · Discard and quit (d) · Esc continues".into();
             self.message = "Choose whether to keep the isolated challenge draft".into();
         } else if match self.project_replacement_requires_confirmation() {
-            Ok(dirty) => dirty || self.temporary_project,
+            Ok(dirty) => dirty || self.project_session.is_temporary(),
             Err(error) => {
                 self.project_transition.set_quit_requested(false);
                 self.mode = Some('q');
@@ -52,7 +52,7 @@ impl AppState {
             self.project_transition.set_quit_requested(false);
             self.mode = Some('q');
             let dirty_scratch_buffers = self.editor.dirty_scratch_buffer_count();
-            self.prompt = if self.temporary_project {
+            self.prompt = if self.project_session.is_temporary() {
                 "Save Project and Quit (s) · Keep Work (k) · Quit Without Saving (d) · Cancel (Esc)"
                     .into()
             } else {
@@ -68,7 +68,7 @@ impl AppState {
                         "contain"
                     }
                 );
-                if self.temporary_project {
+                if self.project_session.is_temporary() {
                     format!(
                         "{scratch} Save Project does not insert scratch text into the manuscript. Keep Work retains its recovery copy; the temporary project has no permanent location."
                     )
@@ -77,7 +77,7 @@ impl AppState {
                         "{scratch} Save Project writes manuscript documents; scratch remains a separate session recovery buffer. Keep Work retains recoverable working state."
                     )
                 }
-            } else if self.temporary_project {
+            } else if self.project_session.is_temporary() {
                 "This temporary project has no permanent location. Keep Work retains it and recovery copies without an explicit Save."
                     .into()
             } else {
@@ -243,7 +243,7 @@ impl AppState {
         // SQLite integrity check runs separately so slow storage cannot freeze
         // keyboard input or strand the author in the close command.
         if self.editor.has_dirty_buffers()
-            || (self.temporary_project && self.scratch_guard.is_none())
+            || (self.project_session.is_temporary() && !self.project_session.has_scratch_guard())
         {
             self.show_project_close_confirmation();
             return Ok(());
@@ -346,7 +346,7 @@ impl AppState {
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
         if self.editor_preferences.backup_on_close
-            && !self.temporary_project
+            && !self.project_session.is_temporary()
             && !self.project_transition.discarding_project_changes()
         {
             self.mode = Some('z');
@@ -392,12 +392,12 @@ impl AppState {
         self.command_palette = None;
         self.help_panel = None;
         self.mode = Some('X');
-        self.prompt = if self.temporary_project {
+        self.prompt = if self.project_session.is_temporary() {
             "Save Project and Close (s) · Discard and Close (d) · Cancel (Esc)".into()
         } else {
             "Save and Close (s) · Close Without Saving (d) · Cancel (Esc)".into()
         };
-        self.message = if self.temporary_project {
+        self.message = if self.project_session.is_temporary() {
             "This temporary project will be removed when closed unless you save a permanent copy."
                 .into()
         } else {
@@ -499,8 +499,8 @@ impl AppState {
                     .ok()
                     .is_some_and(|preferences| preferences.active_tutorial.is_some());
                 let mut next = Self::new(app, self.function_bindings.clone());
-                next.temporary_project = true;
-                next.scratch_guard = Some(scratch);
+                next.project_session.set_temporary(true);
+                next.project_session.set_scratch_guard(Some(scratch));
                 next.recent_projects_path = self.recent_projects_path.clone();
                 next.last_file_browser_directory = last_file_browser_directory;
                 next.tutorial_preferences_path = tutorial_preferences_path;

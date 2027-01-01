@@ -288,7 +288,7 @@ fn snapshot(state: &AppState) -> serde_json::Value {
         "dirty": buffer.map(|buffer| buffer.dirty),
         "dirty_buffers": state.editor.dirty_buffer_ids().iter().map(|id| identity(id)).collect::<Vec<_>>(),
         "project_dirty": state.project_has_unsaved_changes(),
-        "project_save_failed": state.project_persistence_failed,
+        "project_save_failed": state.project_session.persistence_failed(),
         "attached_views": attached,
         "cursor": [state.cursor.0, state.cursor.1],
         "selection": state.editor_selection,

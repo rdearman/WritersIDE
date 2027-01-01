@@ -2655,7 +2655,7 @@ fn global_save_shortcut_works_from_the_outline_and_focuses_the_save_action() {
     let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.workspace = Workspace::Outline;
-    state.temporary_project = true;
+    state.project_session.set_temporary(true);
     assert_eq!(
         registered_global_command_for_key(
             &state,
@@ -6325,10 +6325,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
     let app = WriterApp::create_project(dir.path().join("Novel"), "Novel").unwrap();
     let mut state = AppState {
         app,
-        temporary_project: false,
-        project_persistence_failed: false,
-        session_revision: None,
-        scratch_guard: None,
+        project_session: ProjectSessionState::default(),
         pending_system_print: None,
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),

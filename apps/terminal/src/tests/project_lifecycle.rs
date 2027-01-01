@@ -244,7 +244,7 @@ fn project_save_status_and_identity_follow_the_baseline_across_views_and_dialogu
     assert!(!state.editor.has_dirty_manuscript_buffers());
     assert!(state.project_has_unsaved_changes());
     assert!(render(&mut state).contains("[UNSAVED]"));
-    state.project_persistence_failed = true;
+    state.project_session.set_persistence_failed(true);
     assert!(render(&mut state).contains("[SAVE FAILED]"));
 }
 
@@ -268,7 +268,7 @@ fn recent_project_confirmation_accepts_its_first_response_without_an_extra_escap
             let mut state = AppState::new(current, default_bindings());
             disable_close_backup_for_unit_test(&mut state);
             state.recent_projects_path = Some(history);
-            state.temporary_project = temporary;
+            state.project_session.set_temporary(temporary);
             state.open_scene(scene).unwrap();
             state.save_project().unwrap();
             state.insert('X');
@@ -338,7 +338,7 @@ fn failed_pending_project_open_keeps_the_current_project_after_save_or_discard()
         state.save_project().unwrap();
         if temporary {
             write_staged_project_marker(&current_path).unwrap();
-            state.temporary_project = true;
+            state.project_session.set_temporary(true);
         }
         state.insert('X');
         state.request_open_project(target_path.clone()).unwrap();
@@ -350,7 +350,7 @@ fn failed_pending_project_open_keeps_the_current_project_after_save_or_discard()
         .unwrap();
         assert_eq!(state.app.get_project().unwrap().title, "Current");
         assert_eq!(state.app.project_root(), current_path.as_path());
-        assert_eq!(state.temporary_project, temporary);
+        assert_eq!(state.project_session.is_temporary(), temporary);
         assert_eq!(is_staged_project(&current_path), temporary);
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
@@ -461,7 +461,7 @@ fn cancelling_save_as_during_open_keeps_the_open_target_and_temporary_work() {
     let target_path = target_root.path().join("Target");
     drop(WriterApp::create_project(&target_path, "Target").unwrap());
     let mut state = AppState::new(current, default_bindings());
-    state.temporary_project = true;
+    state.project_session.set_temporary(true);
     state.request_open_project(target_path.clone()).unwrap();
     handle(
         &mut state,
@@ -478,7 +478,7 @@ fn cancelling_save_as_during_open_keeps_the_open_target_and_temporary_work() {
         .unwrap();
 
     assert_eq!(state.app.get_project().unwrap().title, "Current");
-    assert!(state.temporary_project);
+    assert!(state.project_session.is_temporary());
     assert_eq!(state.mode, Some('X'));
     assert!(state.prompt.contains("Save Project and Open Selected"));
     assert_eq!(
@@ -516,7 +516,7 @@ fn close_project_safely_returns_to_start_and_preserves_the_closed_project() {
         .unwrap();
 
     wait_for_project_close(&mut state);
-    assert!(state.temporary_project);
+    assert!(state.project_session.is_temporary());
     assert!(state.help_panel.is_some());
     assert!(state.message.contains("Project closed"));
     assert_eq!(
@@ -568,7 +568,7 @@ fn close_project_cancel_and_discard_are_explicit_for_dirty_text() {
     )
     .unwrap();
     wait_for_project_close(&mut state);
-    assert!(state.temporary_project);
+    assert!(state.project_session.is_temporary());
     assert!(!state.editor.dirty);
     let reopened = WriterApp::open_project(&project_path).unwrap();
     assert_eq!(reopened.load_scene_text(scene).unwrap().0, "Saved prose.");
@@ -603,7 +603,7 @@ fn close_project_saves_dirty_text_before_returning_to_start() {
     .unwrap();
 
     wait_for_project_close(&mut state);
-    assert!(state.temporary_project);
+    assert!(state.project_session.is_temporary());
     let reopened = WriterApp::open_project(&project_path).unwrap();
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
@@ -622,7 +622,7 @@ fn closing_temporary_project_saves_a_permanent_copy_before_returning_to_start() 
         .unwrap();
     let mut state = AppState::new(app, default_bindings());
     disable_close_backup_for_unit_test(&mut state);
-    state.temporary_project = true;
+    state.project_session.set_temporary(true);
 
     state
         .dispatch_registered_command_id("file.close-project")
@@ -666,7 +666,7 @@ fn closing_temporary_project_saves_a_permanent_copy_before_returning_to_start() 
         "{}",
         state.message
     );
-    assert!(state.temporary_project);
+    assert!(state.project_session.is_temporary());
     assert!(state.file_browser.is_none(), "{}", state.message);
     let reopened = WriterApp::open_project(destination).unwrap();
     assert_eq!(reopened.get_project().unwrap().title, "Temporary");
@@ -728,7 +728,7 @@ fn file_menu_creates_a_new_project_without_reusing_an_existing_directory() {
     assert_eq!(state.app.get_project().unwrap().title, "A New Project");
     assert!(state.app.project_root().starts_with(staged_projects_root()));
     assert!(is_staged_project(state.app.project_root()));
-    assert!(state.temporary_project);
+    assert!(state.project_session.is_temporary());
     assert_eq!(
         state.app.get_project().unwrap().book_type,
         story_core::BookType::Fiction
@@ -2270,7 +2270,7 @@ fn project_recovery_does_not_fail_or_mark_hidden_scratch_saved() {
 
     state.save_all_dirty_buffers().unwrap();
     assert!(state.editor.get_buffer(hidden_buffer_id).unwrap().dirty);
-    assert!(!state.project_persistence_failed);
+    assert!(!state.project_session.persistence_failed());
 }
 
 #[test]
@@ -2345,7 +2345,7 @@ fn session_checkpoint_does_not_replace_damaged_or_foreign_session() {
 
     for bytes in [b"{unfinished scratch".to_vec(), foreign_bytes] {
         fs::write(state.session_path(), &bytes).unwrap();
-        state.session_revision = None;
+        state.project_session.set_session_revision(None);
         let error = state.save_session().unwrap_err().to_string();
         assert!(
             error.contains("invalid") || error.contains("another project"),
@@ -4348,10 +4348,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         .collect();
     let mut state = AppState {
         app,
-        temporary_project: false,
-        project_persistence_failed: false,
-        session_revision: None,
-        scratch_guard: None,
+        project_session: ProjectSessionState::default(),
         pending_system_print: None,
         scenes,
         removed_scene_rows: Vec::new(),
@@ -4610,7 +4607,7 @@ fn close_without_saving_leaves_external_conflict_untouched_and_returns_to_start(
         .unwrap()
     );
     wait_for_project_close(&mut state);
-    assert!(state.temporary_project);
+    assert!(state.project_session.is_temporary());
     assert!(state.message.contains("Project closed"));
     assert_eq!(
         fs::read_to_string(project.join("manuscript").join(format!("{scene}.md"))).unwrap(),
@@ -5349,10 +5346,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         .collect::<Vec<_>>();
     let mut state = AppState {
         app,
-        temporary_project: false,
-        project_persistence_failed: false,
-        session_revision: None,
-        scratch_guard: None,
+        project_session: ProjectSessionState::default(),
         pending_system_print: None,
         scenes: scenes.into_iter().take(1).collect(),
         removed_scene_rows: Vec::new(),
@@ -5592,8 +5586,8 @@ fn tutorial_return_preserves_startup_temporary_project_across_restart() {
     let demo = directory.path().join("tutorial");
     let preferences = directory.path().join("preferences/tutorial.json");
     let mut state = AppState::new(app, default_bindings());
-    state.temporary_project = true;
-    state.scratch_guard = Some(scratch);
+    state.project_session.set_temporary(true);
+    state.project_session.set_scratch_guard(Some(scratch));
     state.app.create_character("Working character").unwrap();
     state
         .begin_tutorial_at(
@@ -5615,7 +5609,7 @@ fn tutorial_return_preserves_startup_temporary_project_across_restart() {
     resumed.tutorial_preferences_path = preferences;
     resumed.exit_tutorial().unwrap();
     assert_eq!(resumed.app.project_root(), preserved);
-    assert!(resumed.temporary_project);
+    assert!(resumed.project_session.is_temporary());
     assert!(resumed.app.project_has_unsaved_changes().unwrap());
     assert_eq!(
         resumed.app.list_characters().unwrap()[0].name,
@@ -6101,7 +6095,7 @@ fn first_save_promotes_temporary_project_as_a_complete_independent_copy() {
     write_staged_project_marker(&temporary_root).unwrap();
 
     let mut state = AppState::new(project, default_bindings());
-    state.temporary_project = true;
+    state.project_session.set_temporary(true);
     state.open_scene(scene).unwrap();
     let mut temporary_screen =
         ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
@@ -6143,7 +6137,7 @@ fn first_save_promotes_temporary_project_as_a_complete_independent_copy() {
 
     let destination = parent.join("Saved Novel");
     assert_eq!(state.app.project_root(), destination, "{}", state.message);
-    assert!(!state.temporary_project);
+    assert!(!state.project_session.is_temporary());
     assert_eq!(
         state.app.load_scene_text(scene).unwrap().0,
         "Beginning with saved changes."
@@ -6250,7 +6244,7 @@ fn save_project_as_cancel_and_existing_destination_preserve_the_current_project(
     let current_path = directory.path().join("Current");
     let project = WriterApp::create_project(&current_path, "Current").unwrap();
     let mut state = AppState::new(project, default_bindings());
-    state.temporary_project = true;
+    state.project_session.set_temporary(true);
     let existing = directory.path().join("Existing");
     fs::create_dir(&existing).unwrap();
     fs::write(existing.join("keep.txt"), "do not overwrite").unwrap();
@@ -6274,7 +6268,7 @@ fn save_project_as_cancel_and_existing_destination_preserve_the_current_project(
         .unwrap();
     assert!(state.file_browser.is_none());
     assert_eq!(state.app.project_root(), current_path);
-    assert!(state.temporary_project);
+    assert!(state.project_session.is_temporary());
 }
 
 #[test]
@@ -6282,7 +6276,7 @@ fn temporary_project_quit_requires_a_permanent_save_or_explicit_discard() {
     let directory = tempfile::tempdir().unwrap();
     let project = WriterApp::create_project(directory.path().join("Current"), "Current").unwrap();
     let mut state = AppState::new(project, default_bindings());
-    state.temporary_project = true;
+    state.project_session.set_temporary(true);
     state.request_quit();
     assert!(state.prompt.contains("Save Project and Quit"));
     assert!(!state.project_transition.quit_requested());
@@ -6307,7 +6301,7 @@ fn temporary_project_quit_requires_a_permanent_save_or_explicit_discard() {
     )
     .unwrap();
     assert!(should_quit);
-    assert!(state.temporary_project);
+    assert!(state.project_session.is_temporary());
 }
 
 #[test]

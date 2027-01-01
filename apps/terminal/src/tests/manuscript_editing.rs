@@ -1270,10 +1270,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
     let saved_hash = app.load_scene_text(scene).unwrap().1;
     let mut state = AppState {
         app,
-        temporary_project: false,
-        project_persistence_failed: false,
-        session_revision: None,
-        scratch_guard: None,
+        project_session: ProjectSessionState::default(),
         pending_system_print: None,
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),
@@ -4353,10 +4350,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
     let saved_hash = app.load_scene_text(scene).unwrap().1;
     let mut state = AppState {
         app,
-        temporary_project: false,
-        project_persistence_failed: false,
-        session_revision: None,
-        scratch_guard: None,
+        project_session: ProjectSessionState::default(),
         pending_system_print: None,
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),
@@ -4525,10 +4519,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
 fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
     let mut state = AppState {
         app: WriterApp::create_project(tempfile::tempdir().unwrap().path().join("N"), "N").unwrap(),
-        temporary_project: false,
-        project_persistence_failed: false,
-        session_revision: None,
-        scratch_guard: None,
+        project_session: ProjectSessionState::default(),
         pending_system_print: None,
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),

@@ -439,7 +439,7 @@ pub(super) fn run(
             && !matches!(s.mode, Some('b'));
         let periodic_backup_due = s.editor_preferences.automatic_backups
             && automatic_backup_job.is_none()
-            && !s.temporary_project
+            && !s.project_session.is_temporary()
             && s.active_challenge.is_none()
             && last_author_activity.elapsed() >= Duration::from_secs(3)
             && (automatic_backup_retry_at.is_some_and(|deadline| Instant::now() >= deadline)
@@ -1010,7 +1010,7 @@ pub(super) fn run(
             && autosave_deadline.is_some_and(|deadline| Instant::now() >= deadline)
         {
             autosave_deadline = None;
-            let previous_persistence_failure = s.project_persistence_failed;
+            let previous_persistence_failure = s.project_session.persistence_failed();
             let previous_message = std::mem::take(&mut s.message);
             let save_started = render_trace_path.as_ref().map(|_| Instant::now());
             let diagnostic_save = diagnostics::enabled().then(Instant::now);

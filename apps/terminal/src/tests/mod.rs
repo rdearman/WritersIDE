@@ -24,7 +24,7 @@ fn wait_for_project_close(state: &mut AppState) {
             && !state.project_transition.close_start_screen_pending(),
         "project close checks did not complete"
     );
-    assert!(state.temporary_project, "{}", state.message);
+    assert!(state.project_session.is_temporary(), "{}", state.message);
 }
 
 fn select_series_menu_action(

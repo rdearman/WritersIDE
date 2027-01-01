@@ -402,7 +402,7 @@ fn standalone_scrivener_import_works_without_series_and_preserves_source() {
     assert!(state.selected_series_root.is_none());
     assert!(state.scrivener_import.is_none());
     assert_eq!(state.workspace, Workspace::Outline);
-    assert!(state.temporary_project);
+    assert!(state.project_session.is_temporary());
     assert!(state.message.contains("temporary workspace"));
 
     assert_eq!(state.app.get_project().unwrap().title, "Windows Regression");
@@ -494,7 +494,7 @@ fn normal_scrivener_browser_f5_imports_selected_project_without_review_confirmat
     assert!(state.scrivener_import.is_none());
     assert_eq!(state.workspace, Workspace::Outline);
     assert_eq!(state.app.get_project().unwrap().title, "Windows Regression");
-    assert!(state.temporary_project);
+    assert!(state.project_session.is_temporary());
     assert!(state.message.contains("temporary workspace"));
     drop(state);
     let _ = fs::remove_dir_all(staged_root);

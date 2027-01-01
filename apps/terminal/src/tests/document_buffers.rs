@@ -10,8 +10,8 @@ fn untouched_startup_workspace_opens_without_confirmation_but_retains_modified_w
         let current_path = scratch.path().join("Temporary Start Project");
         let current = WriterApp::create_project(&current_path, "Temporary Start Project").unwrap();
         let mut state = AppState::new(current, default_bindings());
-        state.temporary_project = true;
-        state.scratch_guard = Some(scratch);
+        state.project_session.set_temporary(true);
+        state.project_session.set_scratch_guard(Some(scratch));
         assert!(!state.project_has_unsaved_changes());
         if modified {
             state
@@ -24,7 +24,7 @@ fn untouched_startup_workspace_opens_without_confirmation_but_retains_modified_w
                 .request_open_project(root.path().join("Missing"))
                 .is_err()
         );
-        assert!(state.scratch_guard.is_some());
+        assert!(state.project_session.has_scratch_guard());
         assert!(current_path.exists());
         state.request_open_project(target_path.clone()).unwrap();
         if modified {
@@ -51,7 +51,7 @@ fn opening_a_project_from_a_temporary_workspace_offers_cancel_without_switching(
     let target_path = target_root.path().join("Target");
     drop(WriterApp::create_project(&target_path, "Target").unwrap());
     let mut state = AppState::new(current, default_bindings());
-    state.temporary_project = true;
+    state.project_session.set_temporary(true);
     state
         .dispatch_registered_command_id("file.open-project")
         .unwrap();
@@ -119,7 +119,7 @@ fn new_project_preflight_checks_hidden_dirty_document_buffers() {
         .unwrap();
 
     assert_eq!(state.app.project_root(), current_path);
-    assert!(!state.temporary_project);
+    assert!(!state.project_session.is_temporary());
     assert!(state.file_browser.is_some());
     assert!(state.message.contains("Save all manuscript buffers"));
     assert!(
