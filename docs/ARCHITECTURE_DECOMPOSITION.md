@@ -1566,3 +1566,19 @@ of this increment. Existing metadata report tests
 and `tests::analytics::analytics_required_metadata_reports_only_missing_applicable_owner_values`
 passed 1/1 each; test compilation took 2m17s, and executions took 0.76s and
 0.71s. No full T4 run or UAT package was started.
+
+### POV and semantic content analytics extraction
+
+POV distribution, manuscript-content composition, semantic prose-document
+collection, figure/table and heading-hierarchy reports, and semantic image
+alt-text/count helpers now live in `analytics_content_reports.rs`. Parsing uses
+the existing `story_document::SemanticDocument`; publication and manuscript
+models are not duplicated. The report dispatcher continues to assemble these
+rows alongside other report families.
+
+`main.rs` is 45,479 lines and `analytics_content_reports.rs` is 407 lines.
+Serial terminal cargo check passed in 14.17 seconds after the final import
+cleanup. Existing regressions `tests::analytics::analytics_semantic_media_counts_images_and_markdown_tables_without_inference`
+and `tests::analytics::analytics_pov_distribution_reports_each_character_and_unassigned_scenes`
+passed 1/1 each; test compilation took 2m08s and the executions took 0.00s and
+1.23s. No full T4 run or UAT package was started.
