@@ -174,6 +174,7 @@ mod editor_ops;
 mod editor_workspace;
 mod event_queue;
 mod external_process;
+mod external_review_workflow;
 mod file_browser_key;
 mod file_browser_workflow;
 use file_browser_workflow::{
@@ -13375,139 +13376,8 @@ impl AppState {
                 .app
                 .add_planning_board_item(board, kind, entity, x, y, &note)?;
             self.message = format!("Placed {kind} on planning board as {id}");
-        } else if let Some(arguments) = cmd.strip_prefix("review-merge ") {
-            let mut parts = arguments.split_whitespace();
-            let scene = SceneId(parts.next().ok_or("missing scene UUID")?.parse()?);
-            let base_path = parts.next().ok_or("missing base manuscript file")?;
-            let reviewed_path = parts.next().ok_or("missing reviewed manuscript file")?;
-            let base = fs::read_to_string(base_path)?;
-            let reviewed = fs::read_to_string(reviewed_path)?;
-            let result = self.app.merge_review_text(scene, &base, &reviewed)?;
-            self.message = if result.merged_text.is_some() {
-                if self.focused_scene_id() == Some(scene) {
-                    self.refresh_saved_scene_buffer(scene)?;
-                    self.cursor = (0, 0);
-                }
-                "Editorial merge applied through the manuscript write journal".into()
-            } else {
-                if self.focused_pane_buffer_is_dirty() {
-                    return Err(
-                        "save the open scene buffer before reviewing an editorial merge".into(),
-                    );
-                }
-                self.open_scene(scene)?;
-                let content = format_conflict_review(&result.conflicts, self.width);
-                self.open_temporary_activity_buffer(
-                    "review-conflict",
-                    format!("review-conflict:{scene}"),
-                    None,
-                    "Editorial conflict review".into(),
-                    content,
-                );
-                self.focus_editor_pane();
-                format!(
-                    "{} conflict(s) shown beside the canonical scene; prose unchanged",
-                    result.conflicts.len()
-                )
-            };
-        } else if let Some(arguments) = cmd.strip_prefix("review-resolve ") {
-            let mut parts = arguments.split_whitespace();
-            let scene = SceneId(parts.next().ok_or("missing scene UUID")?.parse()?);
-            let base_path = parts.next().ok_or("missing base manuscript file")?;
-            let reviewed_path = parts.next().ok_or("missing reviewed manuscript file")?;
-            let raw_choices = parts
-                .next()
-                .ok_or("missing comma-separated conflict choices")?;
-            let choices = raw_choices
-                .split(',')
-                .map(|choice| match choice {
-                    "base" => Ok(story_import::MergeConflictChoice::Base),
-                    "local" => Ok(story_import::MergeConflictChoice::Local),
-                    "external" => Ok(story_import::MergeConflictChoice::External),
-                    _ => Err("choices must be base, local, or external"),
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let base = fs::read_to_string(base_path)?;
-            let reviewed = fs::read_to_string(reviewed_path)?;
-            self.app
-                .resolve_review_text(scene, &base, &reviewed, &choices)?;
-            if self.focused_scene_id() == Some(scene) {
-                self.refresh_saved_scene_buffer(scene)?;
-                self.cursor = (0, 0);
-            }
-            self.message = format!(
-                "Resolved {} conflict(s) and saved through the manuscript write journal",
-                choices.len()
-            );
-        } else if let Some(path) = cmd.strip_prefix("review-inspect ") {
-            self.message = self
-                .app
-                .inspect_docx_review(path.trim())?
-                .into_iter()
-                .map(|item| {
-                    format!(
-                        "{} p{} {}{}: {}",
-                        item.kind,
-                        item.paragraph_index
-                            .map(|index| (index + 1).to_string())
-                            .unwrap_or_else(|| "?".into()),
-                        item.author.unwrap_or_else(|| "unknown author".into()),
-                        item.date
-                            .map(|date| format!(" · {date}"))
-                            .unwrap_or_default(),
-                        item.text
-                    ) + &item
-                        .anchor_text
-                        .map(|text| {
-                            format!(
-                                " · on: {text}{}",
-                                if item.anchor_complete == Some(false) {
-                                    " (partial anchor)"
-                                } else {
-                                    ""
-                                }
-                            )
-                        })
-                        .unwrap_or_default()
-                })
-                .collect::<Vec<_>>()
-                .join(" | ");
-        } else if let Some(arguments) = cmd.strip_prefix("review-docx ") {
-            let mut parts = arguments.split_whitespace();
-            let scene = SceneId(parts.next().ok_or("missing scene UUID")?.parse()?);
-            let base_path = parts.next().ok_or("missing base manuscript file")?;
-            let review_path = parts.next().ok_or("missing reviewed DOCX file")?;
-            let accept_changes = match parts.next().ok_or("choose accept or reject")? {
-                "accept" => true,
-                "reject" => false,
-                _ => return Err("review disposition must be accept or reject".into()),
-            };
-            if parts.next().is_some() {
-                return Err("usage: review-docx SCENE BASE_FILE REVIEW.docx accept|reject".into());
-            }
-            let base = fs::read_to_string(base_path)?;
-            let result = self
-                .app
-                .merge_docx_review(scene, &base, review_path, accept_changes)?;
-            self.message = if result.merged_text.is_some() {
-                if self.focused_scene_id() == Some(scene) {
-                    self.refresh_saved_scene_buffer(scene)?;
-                    self.cursor = (0, 0);
-                }
-                format!(
-                    "DOCX review changes {} and merged through the durable save journal",
-                    if accept_changes {
-                        "accepted"
-                    } else {
-                        "rejected"
-                    }
-                )
-            } else {
-                format!(
-                    "{} overlapping review conflict(s); manuscript left unchanged",
-                    result.conflicts.len()
-                )
-            };
+        } else if external_review_workflow::handle(self, cmd)? {
+            return Ok(());
         } else if let Some(rest) = cmd.strip_prefix("scratchpad ") {
             let (title, body) = rest.split_once('|').unwrap_or((rest, ""));
             let id = self.app.create_scratchpad_note(title.trim(), body.trim())?;

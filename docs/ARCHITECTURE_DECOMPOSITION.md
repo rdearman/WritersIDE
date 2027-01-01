@@ -2871,6 +2871,19 @@ No full T4 run or UAT package was started. At this checkpoint `main.rs` is
 25,323 lines / 1,059,276 bytes and `outline_structure_workflow.rs` is 657
 lines / 28,189 bytes.
 
+### External editorial review commands
+
+Review merge, conflict resolution, DOCX tracked-change inspection and review
+application now route through `external_review_workflow.rs`, which delegates
+to the existing editorial merge services and safe buffer refresh path.
+
+Focused test `terminal_accepts_docx_tracked_changes_through_review_merge`
+passed (1/1; 0.90 s execution; serial test-target compilation 1m26s).
+Formatting, diff checks and serial terminal compilation passed (17.12 s).
+No full T4 run or UAT package was started. At this checkpoint `main.rs` is
+25,193 lines / 1,052,923 bytes and `external_review_workflow.rs` is 146 lines
+/ 6,314 bytes.
+
 ## Current measured checkpoint
 
 The historical resource snapshot below was taken at pushed revision
