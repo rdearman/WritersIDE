@@ -347,8 +347,7 @@ use assembly_buffer::{assembly_scene_marker, format_assembly_draft, parse_assemb
 use atomic_json::write_json_atomically;
 use scene_cards_rendering::draw_scene_cards_workspace;
 use series_workflow::{
-    filtered_story_event_choices, filtered_story_link_choices, parse_pipe_fields,
-    parse_terminal_link_kind,
+    filtered_story_event_choices, filtered_story_link_choices, parse_terminal_link_kind,
 };
 use timeline_workspace::{
     calendar_story_time, format_story_interval, parse_book_story_time,
@@ -8977,6 +8976,9 @@ impl AppState {
         &mut self,
         cmd: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.dispatch_legacy_series_command(cmd)? {
+            return Ok(());
+        }
         if cmd == "analytics-export" {
             if self.workspace != Workspace::Analytics {
                 self.switch(Workspace::Analytics);
@@ -9082,68 +9084,6 @@ impl AppState {
             self.refresh()?;
             return self.open_content_unit(id);
         }
-        if cmd == "series-open" {
-            self.scrivener_import = None;
-            self.series_reference_view = false;
-            self.series_removed_books_view = false;
-            self.selected = 0;
-            self.switch(Workspace::Series);
-            self.message =
-                "Series Books · Enter opens a book · Ctrl+/ opens File and Series actions".into();
-            return Ok(());
-        }
-        if cmd == "series-remove-selected-book" {
-            if self.workspace != Workspace::Series
-                || self.series_reference_view
-                || self.series_removed_books_view
-            {
-                return Err("Open the active Series Books list and select a book first".into());
-            }
-            let (book, _) = self
-                .series_books()?
-                .get(self.selected)
-                .cloned()
-                .ok_or("Select a book to remove from the series")?;
-            self.selected_series_root = Some(self.series_root()?);
-            self.pending_series_book_removal = Some(book.clone());
-            self.message = format!(
-                "Remove '{}' from this series? Its project and manuscript will be kept.",
-                book.title
-            );
-            return Ok(());
-        }
-        if cmd == "series-removed-books" {
-            let root = self.series_root()?;
-            self.selected_series_root = Some(root);
-            self.series_reference_view = false;
-            self.series_removed_books_view = true;
-            self.scrivener_import = None;
-            self.selected = 0;
-            self.switch(Workspace::Series);
-            self.message = "Removed Books · projects and manuscript files are preserved · Enter restores the selected membership".into();
-            return Ok(());
-        }
-        if cmd == "series-restore-selected-book" {
-            if self.workspace != Workspace::Series || !self.series_removed_books_view {
-                return Err("Show Removed Books first".into());
-            }
-            let root = self.series_root()?;
-            let mut series = story_series::SeriesStore::open(&root)?;
-            let book = series
-                .list_removed_books()?
-                .get(self.selected)
-                .cloned()
-                .ok_or("Select a removed book to restore")?;
-            series.restore_book(book.id)?;
-            self.series_removed_books_view = false;
-            self.selected_series_root = Some(root);
-            self.selected = 0;
-            self.message = format!(
-                "Restored '{}' to the series · original position retained",
-                book.title
-            );
-            return Ok(());
-        }
         if let Some(path) = cmd
             .strip_prefix("open-project ")
             .or_else(|| cmd.strip_prefix("project-open "))
@@ -9156,72 +9096,6 @@ impl AppState {
                 Ok(()) => {}
                 Err(error) => self.message = format!("Could not open project '{path}': {error}"),
             }
-            return Ok(());
-        }
-        if let Some(arguments) = cmd.strip_prefix("series-create ") {
-            let fields =
-                parse_pipe_fields(arguments, 2, "use series-create <directory> | <title>")?;
-            let root = PathBuf::from(fields[0]);
-            let series = story_series::SeriesStore::create(&root, fields[1])?;
-            self.selected_series_root = Some(series.root().to_owned());
-            self.series_reference_view = false;
-            self.scrivener_import = None;
-            self.selected = 0;
-            self.switch(Workspace::Series);
-            self.message = format!(
-                "Created series '{}' · import books or create Book 3 from the Series menu",
-                series.title()
-            );
-            return Ok(());
-        }
-        if let Some(root) = cmd.strip_prefix("series-select ") {
-            let root = PathBuf::from(root.trim());
-            let series = story_series::SeriesStore::open(&root)?;
-            self.selected_series_root = Some(series.root().to_owned());
-            self.series_reference_view = false;
-            self.scrivener_import = None;
-            self.selected = 0;
-            self.switch(Workspace::Series);
-            self.message = format!("Selected series '{}' · Enter opens a book", series.title());
-            return Ok(());
-        }
-        if let Some(title) = cmd.strip_prefix("series-add-current ") {
-            let root = self.series_root()?;
-            let project_id = self.app.get_project()?.id;
-            let mut series = story_series::SeriesStore::open(&root)?;
-            let book = series.add_book(project_id, self.app.project_root(), title.trim(), None)?;
-            self.selected_series_root = Some(root);
-            self.series_reference_view = false;
-            self.scrivener_import = None;
-            self.selected = 0;
-            self.switch(Workspace::Series);
-            self.message = format!("Added current project as '{}'", book.title);
-            return Ok(());
-        }
-        if let Some(arguments) = cmd.strip_prefix("series-import ") {
-            let fields = parse_pipe_fields(
-                arguments,
-                3,
-                "use series-import <.scriv path> | <book folder> | <book title>",
-            )?;
-            self.start_scrivener_import(
-                PathBuf::from(fields[0]),
-                fields[1].to_owned(),
-                fields[2].to_owned(),
-            )?;
-            return Ok(());
-        }
-        if let Some(arguments) = cmd.strip_prefix("series-new-book ") {
-            let fields = parse_pipe_fields(
-                arguments,
-                2,
-                "use series-new-book <book folder> | <book title>",
-            )?;
-            self.create_series_book(fields[0], fields[1])?;
-            return Ok(());
-        }
-        if cmd == "series-references" {
-            self.list_series_references()?;
             return Ok(());
         }
         if cmd == "tags-export" {

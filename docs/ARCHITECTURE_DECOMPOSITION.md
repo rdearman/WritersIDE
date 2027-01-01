@@ -3086,3 +3086,16 @@ The test-target rebuild took 1m51s after correcting a missing module-local
 `BTreeSet` import; serial `cargo check` passed in 10.65 s and formatting passed.
 No full T4 run or UAT package was started. `main.rs` is 21,813 lines and
 `publication_workflow.rs` is 803 lines.
+
+### Series command routing
+
+Legacy command routes for opening, creating, selecting, importing and managing
+Series membership now live in `series_workflow.rs` with the existing Series
+workspace operations. The terminal command adapter delegates to this handler
+and retains the shared command IDs and aliases. Focused Series coverage passed
+(11/11; 17.40 s), including create/select/open, removal/restore, pane
+independence and Scrivener import entry points. That first targeted run found
+one unused import after the move; it was removed, the helper visibility was
+narrowed to the module, and the clean serial terminal `cargo check` passed in
+24.08 s with formatter check passing. No full T4 run or UAT package was
+started. `main.rs` is 21,687 lines and `series_workflow.rs` is 1,082 lines.
