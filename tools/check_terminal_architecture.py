@@ -114,6 +114,24 @@ def main() -> int:
             "must remain owned by their typed state objects, not return to AppState"
         )
 
+    story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(encoding="utf-8")
+    writer_app = re.search(
+        r"pub\s+struct\s+WriterApp\s*\{(?P<body>.*?)\n\}",
+        story_app_root,
+        re.DOTALL,
+    )
+    if writer_app is None or not re.search(
+        r"^\s{4}plugin_transactions\s*:", writer_app.group("body"), re.MULTILINE
+    ) or re.search(
+        r"^\s{4}last_plugin_(?:character_creation|character_association|"
+        r"character_relationship|character_update|custom_metadata)\s*:",
+        writer_app.group("body"),
+        re.MULTILINE,
+    ):
+        errors.append(
+            "WriterApp plugin transaction undo state must remain behind its subsystem owner"
+        )
+
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(
         encoding="utf-8"
     )

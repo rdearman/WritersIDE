@@ -3736,3 +3736,21 @@ imports are temporarily allowlisted as migration debt; new broad imports fail
 CI. The guard is a first boundary, not proof of state ownership.
 It should become stricter as AppState fields move behind owner APIs, rather
 than freezing today's broad access pattern as acceptable.
+
+### Story-app plugin transaction ownership
+
+The five plugin-originated character, relationship, association and custom
+metadata Undo/Redo records no longer live as independent `WriterApp` fields.
+They are owned by `PluginTransactionState` in
+`crates/story-app/src/plugin_transactions.rs`, alongside the existing validated
+plugin use cases that create, update, associate or change relationships. The
+owner centralizes replacement of the previous plugin transaction so one
+operation cannot leave several unrelated Undo records active. `WriterApp` keeps
+its existing public service methods and still routes every mutation through
+`ProjectStore`; no direct database access or second persistence path was added.
+The owner has a focused state test, and existing atomic character batch,
+conflict-checked external character/relationship and custom-metadata tests
+passed (8 tests total). `cargo check -p story-app` passed. The root fell from
+19,709 to 18,931 lines; the new cohesive module is 939 lines. This is an
+application-service extraction, not completion of the broader WriterApp
+facade decomposition.
