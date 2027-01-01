@@ -2732,6 +2732,19 @@ passed (1/1; 0.93 s test execution; serial target build 55.45 s). The extraction
 has not yet received a production PTY check; no full T4 run or UAT package was
 started.
 
+### Writing-session and goal command workflow
+
+The legacy commands for local writing-session statistics and writing goals
+now live in `writing_goal_workflow.rs`. The module orchestrates the existing
+goal/session services and preserves prior command strings and time semantics;
+it does not add a second persistence path. The compatibility dispatcher
+delegates through a handled/not-handled result.
+
+Focused test `custom_goal_commands_create_events_and_show_daily_progress`
+passed (1/1; 0.68 s test execution; serial test-target compilation 1m59s).
+Formatting and a non-test compile are pending for this extraction. No full T4
+run or UAT package was started.
+
 ## Current measured checkpoint
 
 At pushed revision `86dbc6a8`, the terminal root is 30,732 lines / 1,304,551
