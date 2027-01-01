@@ -1455,6 +1455,25 @@ round-tripping and named layout identity reconnection passed (0.00 and 0.73
 seconds); test compilation took 36.32 seconds. Formatting check passed. No
 full T4 run or UAT package was started.
 
+### Reference annotation renderer extraction
+
+The pure conversion from reference text and stored annotation byte ranges to
+styled terminal `Text` now resides in `reference_pane.rs`, alongside the
+reference rendering that consumes it. Range validation, stale annotation
+handling, highlight precedence and visible styles are unchanged.
+
+`main.rs` is 42,471 lines. Serial terminal `cargo check` passed in 7.09
+seconds; `reading_render_styles_notes_and_ignores_stale_annotations` passed
+(0.00 seconds; test compilation 24.15 seconds). A subsequent broad filter for
+`reference` matched 40 tests: 37 passed, one ignored and two failed. The
+failures were `keymap_proposal::proposal_and_reference_are_valid` (checked-in
+generated proposal reference differs from current generated output) and
+`tests::publication_import::ambiguous_cross_reference_target_phrase_creates_no_link_or_anchor`
+(expected message substring missing). The latter also failed when rerun
+alone. Neither failure touches the extracted renderer; both remain unresolved
+and are recorded rather than hidden. This was not a T4 run. No UAT package
+was started.
+
 ### Series storage adapter ownership
 
 The series book-listing adapters and path-component validation have moved

@@ -85,7 +85,7 @@ use ratatui::{
 use reference_pane::{
     compile_diagnostics_reference_text, compile_results_reference_text, decode_hex, encode_hex,
     format_location_reference, latest_compile_output, outline_reference_text, parse_compile_range,
-    search_reference_text, timeline_reference_text, workspace_reference_text,
+    reading_text_display, search_reference_text, timeline_reference_text, workspace_reference_text,
 };
 use story_analysis::linguistic::analytics_readability_rows;
 #[cfg(test)]
@@ -35574,79 +35574,6 @@ fn default_split_ratio() -> u16 {
 
 fn default_focused_pane_id() -> u64 {
     1
-}
-
-fn reading_text_display(
-    text: &str,
-    annotations: &[story_storage::ReadingAnnotationRecord],
-) -> Text<'static> {
-    let mut byte_styles = vec![0u8; text.len()];
-    for annotation in annotations
-        .iter()
-        .filter(|annotation| annotation.state == "current")
-    {
-        let Ok(start) = usize::try_from(annotation.start_byte) else {
-            continue;
-        };
-        let Ok(end) = usize::try_from(annotation.end_byte) else {
-            continue;
-        };
-        if start >= end
-            || end > text.len()
-            || !text.is_char_boundary(start)
-            || !text.is_char_boundary(end)
-        {
-            continue;
-        }
-        let style = if annotation.kind == "highlight" { 1 } else { 2 };
-        for byte in &mut byte_styles[start..end] {
-            if *byte == 0 || style == 1 {
-                *byte = style;
-            }
-        }
-    }
-    let style_for = |kind| match kind {
-        1 => Style::default().fg(Color::Black).bg(Color::Yellow),
-        2 => Style::default()
-            .fg(Color::Cyan)
-            .add_modifier(Modifier::UNDERLINED),
-        _ => Style::default(),
-    };
-    let mut lines = Vec::new();
-    let mut line_start = 0usize;
-    for chunk in text.split_inclusive('\n') {
-        let line = chunk.strip_suffix('\n').unwrap_or(chunk);
-        let mut spans = Vec::new();
-        let mut segment_start = 0usize;
-        let mut current_style = line
-            .chars()
-            .next()
-            .map(|_| byte_styles[line_start])
-            .unwrap_or(0);
-        for (offset, _) in line.char_indices() {
-            let kind = byte_styles[line_start + offset];
-            if kind != current_style {
-                spans.push(Span::styled(
-                    line[segment_start..offset].to_owned(),
-                    style_for(current_style),
-                ));
-                segment_start = offset;
-                current_style = kind;
-            }
-        }
-        if !line.is_empty() {
-            spans.push(Span::styled(
-                line[segment_start..].to_owned(),
-                style_for(current_style),
-            ));
-        }
-        lines.push(Line::from(spans));
-        line_start += chunk.len();
-    }
-    if text.is_empty() {
-        lines.push(Line::from(""));
-    }
-    Text::from(lines)
 }
 
 fn analytics_percentage(value: u128, denominator: u128) -> String {

@@ -6,15 +6,87 @@
 use super::TimelineItem;
 use super::character_workspace_projection::character_reference_text;
 use super::timeline_workspace::{calendar_story_time, scene_duration_label, timeline_items};
-use super::{
-    AppState, PaneState, Workspace, WriterApp, pane_frame, reading_buffer_key, reading_text_display,
-};
+use super::{AppState, PaneState, Workspace, WriterApp, pane_frame, reading_buffer_key};
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
+    text::{Line, Span, Text},
     widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap},
 };
 use std::path::{Path, PathBuf};
+
+pub(super) fn reading_text_display(
+    text: &str,
+    annotations: &[story_storage::ReadingAnnotationRecord],
+) -> Text<'static> {
+    let mut byte_styles = vec![0u8; text.len()];
+    for annotation in annotations
+        .iter()
+        .filter(|annotation| annotation.state == "current")
+    {
+        let Ok(start) = usize::try_from(annotation.start_byte) else {
+            continue;
+        };
+        let Ok(end) = usize::try_from(annotation.end_byte) else {
+            continue;
+        };
+        if start >= end
+            || end > text.len()
+            || !text.is_char_boundary(start)
+            || !text.is_char_boundary(end)
+        {
+            continue;
+        }
+        let style = if annotation.kind == "highlight" { 1 } else { 2 };
+        for byte in &mut byte_styles[start..end] {
+            if *byte == 0 || style == 1 {
+                *byte = style;
+            }
+        }
+    }
+    let style_for = |kind| match kind {
+        1 => Style::default().fg(Color::Black).bg(Color::Yellow),
+        2 => Style::default()
+            .fg(Color::Cyan)
+            .add_modifier(Modifier::UNDERLINED),
+        _ => Style::default(),
+    };
+    let mut lines = Vec::new();
+    let mut line_start = 0usize;
+    for chunk in text.split_inclusive('\n') {
+        let line = chunk.strip_suffix('\n').unwrap_or(chunk);
+        let mut spans = Vec::new();
+        let mut segment_start = 0usize;
+        let mut current_style = line
+            .chars()
+            .next()
+            .map(|_| byte_styles[line_start])
+            .unwrap_or(0);
+        for (offset, _) in line.char_indices() {
+            let kind = byte_styles[line_start + offset];
+            if kind != current_style {
+                spans.push(Span::styled(
+                    line[segment_start..offset].to_owned(),
+                    style_for(current_style),
+                ));
+                segment_start = offset;
+                current_style = kind;
+            }
+        }
+        if !line.is_empty() {
+            spans.push(Span::styled(
+                line[segment_start..].to_owned(),
+                style_for(current_style),
+            ));
+        }
+        lines.push(Line::from(spans));
+        line_start += chunk.len();
+    }
+    if text.is_empty() {
+        lines.push(Line::from(""));
+    }
+    Text::from(lines)
+}
 
 pub(super) fn draw_reading_pane(
     frame: &mut ratatui::Frame<'_>,
