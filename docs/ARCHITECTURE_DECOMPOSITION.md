@@ -1597,3 +1597,18 @@ Serial terminal cargo check passed in 21.48 seconds. Existing regressions
 and `tests::analytics::scene_length_report_uses_live_word_counts_and_handles_empty_manuscripts`
 passed 1/1 each; test compilation took 1m35s and executions took 0.70s and
 0.00s. No full T4 run or UAT package was started.
+
+### Linguistic analytics adapter extraction
+
+The terminal-specific readability projections for a single document, an active
+selection and chapter descendants now live in `analytics_linguistic_reports.rs`.
+They reuse `story_analysis` readability implementations and the existing
+selection/document-language inputs; this extraction does not add or change
+linguistic metrics.
+
+`main.rs` is 44,989 lines and `analytics_linguistic_reports.rs` is 113 lines.
+Serial terminal cargo check passed in 20.25 seconds. Existing regressions
+`tests::analytics::analytics_readability_uses_unsaved_buffers_and_document_language_overrides`
+and `tests::analytics::analytics_chapter_readability_aggregates_descendants_by_effective_language`
+passed 1/1 each; test compilation took 1m59s and execution took 0.73s and
+0.00s. No full T4 run or UAT package was started.
