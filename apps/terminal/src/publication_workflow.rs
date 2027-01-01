@@ -7,7 +7,7 @@ use crate::{
     publication_profile_presentation_lines, publication_replacement_lines, safe_filename,
 };
 use crossterm::event::{KeyCode, KeyEvent};
-use std::{fs, path::Path};
+use std::{collections::BTreeSet, fs, path::Path};
 
 impl AppState {
     pub(super) fn open_book_metadata(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -584,5 +584,220 @@ impl AppState {
             _ => {}
         }
         Ok(true)
+    }
+
+    pub(super) fn toggle_outline_inclusion(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let selected_structural_nodes = self
+            .focused_registered_pane()
+            .filter(|pane| {
+                !pane.removed_structural_nodes_list
+                    && !pane.removed_content_units_list
+                    && !pane.removed_scenes_list
+            })
+            .map(|pane| pane.selected_structural_nodes.clone())
+            .unwrap_or_default();
+        let has_structural_selection = !selected_structural_nodes.is_empty();
+        if !self.selected_scenes.is_empty() || !selected_structural_nodes.is_empty() {
+            let mut scene_ids = self.selected_scenes.clone();
+            let mut content_unit_ids = BTreeSet::new();
+            if !selected_structural_nodes.is_empty() {
+                let nodes = self.app.list_structural_nodes()?;
+                let active_node_ids = nodes.iter().map(|node| node.id).collect::<BTreeSet<_>>();
+                if let Some(missing) = selected_structural_nodes
+                    .iter()
+                    .find(|id| !active_node_ids.contains(id))
+                {
+                    self.message = format!(
+                        "Selected outline item {missing} is no longer active · no inclusion changes made"
+                    );
+                    return Ok(());
+                }
+                let mut descendants = selected_structural_nodes;
+                loop {
+                    let before = descendants.len();
+                    for node in &nodes {
+                        if node
+                            .parent_id
+                            .is_some_and(|parent| descendants.contains(&parent))
+                        {
+                            descendants.insert(node.id);
+                        }
+                    }
+                    if descendants.len() == before {
+                        break;
+                    }
+                }
+                content_unit_ids.extend(
+                    self.app
+                        .list_content_units(false)?
+                        .into_iter()
+                        .filter(|unit| {
+                            unit.parent_id
+                                .is_some_and(|parent| descendants.contains(&parent))
+                        })
+                        .map(|unit| unit.id),
+                );
+                scene_ids.extend(
+                    self.app
+                        .list_scenes(false)?
+                        .into_iter()
+                        .filter(|scene| {
+                            scene
+                                .chapter_id
+                                .is_some_and(|parent| descendants.contains(&parent))
+                        })
+                        .map(|scene| scene.scene.id),
+                );
+            }
+            let scenes = scene_ids.into_iter().collect::<Vec<_>>();
+            let units = content_unit_ids.into_iter().collect::<Vec<_>>();
+            if scenes.is_empty() && units.is_empty() {
+                self.message = "Selected outline items contain no manuscript content".into();
+                return Ok(());
+            }
+            let mut states = Vec::with_capacity(scenes.len() + units.len());
+            for scene in &scenes {
+                states.push(self.app.scene_is_included(*scene)?);
+            }
+            for unit in &units {
+                states.push(self.app.content_unit_is_included(*unit)?);
+            }
+            let include = !states.iter().all(|included| *included);
+            self.app
+                .set_manuscript_inclusions(&units, &scenes, include)?;
+            self.refresh()?;
+            self.message = if !has_structural_selection && units.is_empty() {
+                format!(
+                    "{} {} selected scene{} · text and planning metadata retained",
+                    if include { "Included" } else { "Excluded" },
+                    scenes.len(),
+                    if scenes.len() == 1 { "" } else { "s" }
+                )
+            } else {
+                format!(
+                    "{} selected outline content · {} Scene(s), {} prose document(s); manuscript text retained",
+                    if include { "Included" } else { "Excluded" },
+                    scenes.len(),
+                    units.len()
+                )
+            };
+            return Ok(());
+        }
+        let Some(row) = outline_rows(self).get(self.selected).cloned() else {
+            self.message = "Select manuscript content to change publication inclusion".into();
+            return Ok(());
+        };
+        match row {
+            OutlineRow::Scene(scene) => {
+                let included = self.app.scene_is_included(scene)?;
+                self.app.set_scene_included(scene, !included)?;
+                let title = self.app.get_scene(scene)?.scene.title;
+                self.refresh()?;
+                self.selected = outline_rows(self)
+                    .iter()
+                    .position(|row| *row == OutlineRow::Scene(scene))
+                    .unwrap_or(self.selected);
+                self.message = if included {
+                    format!("Moved ‘{title}’ to Excluded · its text is retained")
+                } else {
+                    format!("Moved ‘{title}’ to Included")
+                };
+            }
+            OutlineRow::ContentUnit(unit) => self.toggle_content_unit_inclusion(unit)?,
+            OutlineRow::Book(_) => {
+                self.message = "Select manuscript content to change publication inclusion".into();
+            }
+            OutlineRow::Chapter { id, .. } | OutlineRow::Section { id, .. } => {
+                let nodes = self.app.list_structural_nodes()?;
+                let mut descendants = BTreeSet::from([id]);
+                loop {
+                    let before = descendants.len();
+                    for node in &nodes {
+                        if node
+                            .parent_id
+                            .is_some_and(|parent| descendants.contains(&parent))
+                        {
+                            descendants.insert(node.id);
+                        }
+                    }
+                    if before == descendants.len() {
+                        break;
+                    }
+                }
+                let units = self
+                    .app
+                    .list_content_units(false)?
+                    .into_iter()
+                    .filter(|unit| {
+                        unit.parent_id
+                            .is_some_and(|parent| descendants.contains(&parent))
+                    })
+                    .collect::<Vec<_>>();
+                let scenes = self
+                    .app
+                    .list_scenes(false)?
+                    .into_iter()
+                    .filter(|scene| {
+                        scene
+                            .chapter_id
+                            .is_some_and(|parent| descendants.contains(&parent))
+                    })
+                    .collect::<Vec<_>>();
+                if units.is_empty() && scenes.is_empty() {
+                    self.message = "This outline item has no manuscript content to include".into();
+                    return Ok(());
+                }
+                let mut states = Vec::new();
+                for unit in &units {
+                    states.push(self.app.content_unit_is_included(unit.id)?);
+                }
+                for scene in &scenes {
+                    states.push(self.app.scene_is_included(scene.scene.id)?);
+                }
+                let include = !states.iter().all(|included| *included);
+                let sole_unit_title =
+                    (units.len() == 1 && scenes.is_empty()).then(|| units[0].title.clone());
+                self.app.set_manuscript_inclusions(
+                    &units.iter().map(|unit| unit.id).collect::<Vec<_>>(),
+                    &scenes
+                        .iter()
+                        .map(|scene| scene.scene.id)
+                        .collect::<Vec<_>>(),
+                    include,
+                )?;
+                self.refresh()?;
+                self.message = match (include, sole_unit_title) {
+                    (false, Some(title)) => {
+                        format!("Moved ‘{title}’ to Excluded · its prose and metadata are retained")
+                    }
+                    (true, _) => {
+                        "Included selected outline branch and its manuscript content".into()
+                    }
+                    (false, _) => {
+                        "Excluded selected outline branch; all content is retained".into()
+                    }
+                };
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn toggle_content_unit_inclusion(
+        &mut self,
+        unit: story_core::ContentUnitId,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let included = self.app.content_unit_is_included(unit)?;
+        self.app.set_content_unit_included(unit, !included)?;
+        let title = self.app.get_content_unit(unit)?.title;
+        self.refresh()?;
+        self.selected = outline_rows(self)
+            .iter()
+            .position(|row| *row == OutlineRow::ContentUnit(unit))
+            .unwrap_or(self.selected);
+        self.message = if included {
+            format!("Moved ‘{title}’ to Excluded · its prose is retained")
+        } else {
+            format!("Moved ‘{title}’ to Included")
+        };
+        Ok(())
     }
 }

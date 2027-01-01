@@ -3074,3 +3074,15 @@ established. Serial test-target rebuild took 1m55s; terminal `cargo check`
 passed in 11.06 s and the formatter check passed. No full T4 run or UAT
 package was started. `main.rs` is 22,027 lines and
 `outline_movement_workflow.rs` is 763 lines.
+
+### Outline publication inclusion
+
+Selected Scene, subtree and prose-document publication inclusion now lives in
+`publication_workflow.rs` alongside profile-level content and heading
+settings. It still delegates all mutations to the application's existing
+inclusion service. Focused Scene and prose-document tests passed (2/2; 1.32
+s), and the production PTY report-drill-down workflow passed (1/1; 8.46 s).
+The test-target rebuild took 1m51s after correcting a missing module-local
+`BTreeSet` import; serial `cargo check` passed in 10.65 s and formatting passed.
+No full T4 run or UAT package was started. `main.rs` is 21,813 lines and
+`publication_workflow.rs` is 803 lines.
