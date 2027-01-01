@@ -1483,6 +1483,19 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Unicode inspection workflow extraction
+
+Unicode scope selection, inspection-document assembly, finding navigation,
+preview cancellation and safe normalization now live in
+`unicode_workflow.rs`. The existing language/policy dialog remains separate;
+inspection continues to use the same revision-bound buffer and undo paths.
+
+`main.rs` is 40,952 lines and `unicode_workflow.rs` is 586 lines. Serial
+terminal `cargo check` passed in 12.53 seconds. Unicode preview/navigation
+and outline-scope tests passed (1.06 and 0.73 seconds); test compilation took
+37.96 seconds. Formatting check passed. No full T4 run or UAT package was
+started.
+
 ### Configurable narrative-coverage report extraction
 
 Coverage configuration path, version/schema validation, durable save and
