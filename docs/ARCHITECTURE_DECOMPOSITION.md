@@ -1640,3 +1640,18 @@ Serial terminal cargo check passed in 19.48 seconds. Existing regressions
 and `tests::analytics::analytics_research_coverage_counts_only_explicit_citations_and_lists_scenes`
 passed 1/1 each; test compilation took 2m28s and executions took 0.62s each.
 No full T4 run or UAT package was started.
+
+### Analytics workspace assembly extraction
+
+The manuscript analytics overview and per-pane report row assembly now live in
+`analytics_workspace.rs`, with detailed calculations remaining in their
+focused report modules. The existing Analytics pane's selection, expanded
+categories, filters and scene/entity navigation are unchanged; this is an
+application workspace projection boundary, not a new report implementation.
+
+`main.rs` is 44,210 lines and `analytics_workspace.rs` is 537 lines. Serial
+terminal cargo check passed in 13.10 seconds. Existing regressions
+`tests::analytics::inactive_analytics_pane_uses_its_own_selection_snapshot_and_expansion`
+and `tests::analytics::terminal_chronology_settings_and_scene_time_are_optional_and_persistent`
+passed 1/1 each; test compilation took 2m09s and executions took 0.71s and
+0.70s. No full T4 run or UAT package was started.
