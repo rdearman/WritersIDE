@@ -2332,3 +2332,18 @@ Serial terminal cargo check passed in 8.16 seconds. Focused unit regressions
 Production PTY `recent_projects_opens_the_selected_book_from_the_production_menu_pty`
 passed (1/1, 6.53 seconds; target compilation 57.69 seconds). Formatting and
 scoped diff checks passed. No full T4 or UAT package was started.
+
+### Thesaurus data discovery extraction
+
+Thesaurus locale normalization, configured-data override handling and system
+MyThes file discovery now reside in `proofreading_workflow.rs` with the
+existing spell and grammar workflow. Both the production dialogue and unit
+test resolver use this implementation; fallback order and user-facing notes
+are unchanged.
+
+Serial terminal cargo check passed in 8.93 seconds. The focused unit
+`thesaurus_lookup_is_review_menu_discoverable_and_uses_local_locale_fallbacks`
+passed (1/1, 0.01 seconds; test-binary compilation 40.62 seconds). Production
+PTY `selected_text_thesaurus_can_replace_and_reopen_manuscript_text_in_a_real_pty`
+passed (1/1, 36.72 seconds; target compilation 1m05s). Formatting and scoped
+diff checks passed. No full T4 or UAT package was started.

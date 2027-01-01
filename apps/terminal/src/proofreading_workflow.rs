@@ -1,4 +1,5 @@
 use super::*;
+use std::path::{Path, PathBuf};
 
 impl AppState {
     pub(super) fn select_proofreading_finding(&mut self, forward: bool) -> bool {
@@ -1496,4 +1497,55 @@ pub(super) fn cycle_spelling_review_action(state: &mut AppState, forward: bool) 
         };
         pane.content = spelling_review_detail_text(review, None);
     }
+}
+
+pub(super) fn thesaurus_data_path(language: &str) -> Option<(PathBuf, Option<String>)> {
+    let override_path = std::env::var_os("WIDE_THESAURUS_DATA").map(PathBuf::from);
+    thesaurus_data_path_from(
+        language,
+        override_path.as_deref(),
+        &[
+            PathBuf::from("/usr/share/mythes"),
+            PathBuf::from("/usr/local/share/mythes"),
+        ],
+    )
+}
+
+pub(super) fn thesaurus_data_path_from(
+    language: &str,
+    override_path: Option<&Path>,
+    directories: &[PathBuf],
+) -> Option<(PathBuf, Option<String>)> {
+    if let Some(path) = override_path
+        && path.is_file()
+    {
+        return Some((path.to_owned(), None));
+    }
+    let normalized = language.replace('-', "_");
+    let mut candidates = vec![(normalized.clone(), None)];
+    if normalized.eq_ignore_ascii_case("en_GB") {
+        candidates.push((
+            "en_AU".into(),
+            Some(
+                "No British English thesaurus dataset was found; using Australian English data."
+                    .into(),
+            ),
+        ));
+        candidates.push(("en_US".into(), Some("No British or Australian English thesaurus dataset was found; using US English data.".into())));
+    }
+    for (locale, note) in candidates {
+        for directory in directories {
+            for name in [
+                format!("th_{locale}_v2.dat"),
+                format!("th_{locale}.dat"),
+                format!("thes_{locale}.dat"),
+            ] {
+                let path = directory.join(name);
+                if path.is_file() {
+                    return Some((path, note));
+                }
+            }
+        }
+    }
+    None
 }

@@ -241,10 +241,12 @@ mod proofreading_workflow;
 use proofreading_workflow::{
     SPELLING_REVIEW_ACTIVE_ERROR_LINE, cycle_spelling_review_action,
     draw_spelling_suggestions_overlay, spellcheck_terminal_project_with_engine,
+    thesaurus_data_path,
 };
 #[cfg(test)]
 use proofreading_workflow::{
     spellcheck_terminal_project, spelling_occurrences, spelling_review_pane_text,
+    thesaurus_data_path_from,
 };
 mod publication_workflow;
 mod reference_pane;
@@ -23972,57 +23974,6 @@ fn handle_interactive_result(
             false
         }
     }
-}
-
-fn thesaurus_data_path(language: &str) -> Option<(PathBuf, Option<String>)> {
-    let override_path = std::env::var_os("WIDE_THESAURUS_DATA").map(PathBuf::from);
-    thesaurus_data_path_from(
-        language,
-        override_path.as_deref(),
-        &[
-            PathBuf::from("/usr/share/mythes"),
-            PathBuf::from("/usr/local/share/mythes"),
-        ],
-    )
-}
-
-fn thesaurus_data_path_from(
-    language: &str,
-    override_path: Option<&Path>,
-    directories: &[PathBuf],
-) -> Option<(PathBuf, Option<String>)> {
-    if let Some(path) = override_path
-        && path.is_file()
-    {
-        return Some((path.to_owned(), None));
-    }
-    let normalized = language.replace('-', "_");
-    let mut candidates = vec![(normalized.clone(), None)];
-    if normalized.eq_ignore_ascii_case("en_GB") {
-        candidates.push((
-            "en_AU".into(),
-            Some(
-                "No British English thesaurus dataset was found; using Australian English data."
-                    .into(),
-            ),
-        ));
-        candidates.push(("en_US".into(), Some("No British or Australian English thesaurus dataset was found; using US English data.".into())));
-    }
-    for (locale, note) in candidates {
-        for directory in directories {
-            for name in [
-                format!("th_{locale}_v2.dat"),
-                format!("th_{locale}.dat"),
-                format!("thes_{locale}.dat"),
-            ] {
-                let path = directory.join(name);
-                if path.is_file() {
-                    return Some((path, note));
-                }
-            }
-        }
-    }
-    None
 }
 
 struct RawModeGuard {
