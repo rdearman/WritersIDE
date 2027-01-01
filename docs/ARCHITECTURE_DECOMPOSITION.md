@@ -1770,3 +1770,17 @@ serial terminal `cargo check` passed in 7.99 seconds. The representative
 analytics workspace projection test and outline collapse/expand persistence
 test passed (2/2; 0.00 and 0.79 seconds). The test binary compiled in 1m12s.
 No full T4 run or UAT package was started.
+
+### Selection picker input extraction
+
+Keyboard handling for the character-choice, scene-status, Unicode-scope and
+scene-open pickers now resides in `selection_dialogs.rs`. The application
+event loop delegates those modal states and continues normal routing when no
+picker is active. The existing picker state, completion operations and
+messages are unchanged.
+
+`main.rs` is 42,815 lines and `selection_dialogs.rs` is 106 lines. Serial
+terminal `cargo check` passed in 7.86 seconds. Existing character-choice and
+Unicode-scope author-workflow tests passed 1/1 each (0.96 and 1.08 seconds);
+test compilation took 34.73 seconds. Formatting and scoped diff checks passed.
+No full T4 run or UAT package was started.

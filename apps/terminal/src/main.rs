@@ -179,6 +179,7 @@ mod proofreading_workflow;
 mod publication_workflow;
 mod reference_pane;
 mod scene_cards_rendering;
+mod selection_dialogs;
 mod series_workflow;
 mod session_lifecycle;
 mod session_recovery;
@@ -36712,102 +36713,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return manuscript_status_dialog::handle_key(s, k);
     }
 
-    if s.character_choice_picker.is_some() {
-        match k.code {
-            KeyCode::Esc => {
-                s.character_choice_picker = None;
-                s.message = "Character details unchanged".into();
-            }
-            KeyCode::Up | KeyCode::Down => {
-                if let Some(picker) = s.character_choice_picker.as_mut()
-                    && !picker.choices.is_empty()
-                {
-                    picker.selected = if k.code == KeyCode::Up {
-                        picker.selected.saturating_sub(1)
-                    } else {
-                        (picker.selected + 1).min(picker.choices.len() - 1)
-                    };
-                }
-            }
-            KeyCode::Enter | KeyCode::Char(' ') => s.finish_character_choice_picker()?,
-            _ => {}
-        }
-        return Ok(false);
-    }
-    if s.scene_status_picker.is_some() {
-        match k.code {
-            KeyCode::Esc => {
-                let saving_query = s.scene_status_picker.as_ref().is_some_and(|picker| {
-                    matches!(picker.purpose, SceneStatusPickerPurpose::SaveQuery)
-                });
-                s.scene_status_picker = None;
-                if saving_query {
-                    s.pending_scene_query_name = None;
-                    s.pending_scene_query_custom_field = None;
-                    s.pending_scene_query_filters.clear();
-                    s.message = "Scene-query creation cancelled · no query was saved".into();
-                } else {
-                    s.message = "Scene status unchanged".into();
-                }
-            }
-            KeyCode::Up | KeyCode::Down => {
-                if let Some(picker) = s.scene_status_picker.as_mut()
-                    && !picker.choices.is_empty()
-                {
-                    picker.selected = if k.code == KeyCode::Up {
-                        (picker.selected + picker.choices.len() - 1) % picker.choices.len()
-                    } else {
-                        (picker.selected + 1) % picker.choices.len()
-                    };
-                }
-            }
-            KeyCode::Enter | KeyCode::Char(' ') => s.finish_scene_status_picker()?,
-            _ => {}
-        }
-        return Ok(false);
-    }
-    if s.unicode_scope_picker.is_some() {
-        match k.code {
-            KeyCode::Esc => {
-                s.unicode_scope_picker = None;
-                s.message = "Unicode inspection cancelled · manuscript unchanged".into();
-            }
-            KeyCode::Up | KeyCode::Down => {
-                if let Some(picker) = s.unicode_scope_picker.as_mut()
-                    && !picker.choices.is_empty()
-                {
-                    picker.selected = if k.code == KeyCode::Up {
-                        (picker.selected + picker.choices.len() - 1) % picker.choices.len()
-                    } else {
-                        (picker.selected + 1) % picker.choices.len()
-                    };
-                }
-            }
-            KeyCode::Enter => s.finish_unicode_scope_picker()?,
-            _ => {}
-        }
-        return Ok(false);
-    }
-    if s.scene_open_picker.is_some() {
-        match k.code {
-            KeyCode::Esc => {
-                s.scene_open_picker = None;
-                s.message = "Scene selection cancelled · open document unchanged".into();
-            }
-            KeyCode::Up | KeyCode::Down => {
-                if let Some(picker) = s.scene_open_picker.as_mut()
-                    && !picker.scenes.is_empty()
-                {
-                    picker.selected = if k.code == KeyCode::Up {
-                        picker.selected.saturating_sub(1)
-                    } else {
-                        (picker.selected + 1).min(picker.scenes.len().saturating_sub(1))
-                    };
-                }
-            }
-            KeyCode::Enter => s.finish_scene_open_picker()?,
-            _ => {}
-        }
+    if selection_dialogs::handle_picker_key(s, k)? {
         return Ok(false);
     }
     if s.challenge_draft_picker.is_some() {
