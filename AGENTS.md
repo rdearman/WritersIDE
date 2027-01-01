@@ -106,3 +106,21 @@ for terminal changes. Preserve exact commands, diagnostics and classifications
 for historical failures. Do not spend disproportionate effort investigating
 intermittent PTY failures unless they reproduce as an application defect or
 indicate a credible data-integrity risk. Do not weaken tests.
+
+## Architectural decomposition policy
+
+- New author-facing functionality belongs in the appropriate domain or
+  application subsystem; the terminal frontend should own input routing,
+  presentation and application composition, not accumulate business rules.
+- Keep persistence, domain policy and external-process behavior behind existing
+  service/module boundaries. Prefer explicit, narrow interfaces and avoid
+  shared mutable state where a request/result boundary is practical.
+- Components should be independently testable wherever practical. Keep tests
+  with the subsystem they verify, preserve all assertions and fixtures, and
+  retain production-path tests for author-visible behavior.
+- Do not replace `main.rs` with another oversized application module, split
+  files cosmetically, or use `include!` to disguise a monolith. Extract
+  cohesive responsibilities with their ownership and dependencies made clear.
+- Review unusually large modules during implementation. Keep them manageable;
+  record a concrete cohesion or data-ownership reason when a module must remain
+  large. Refactoring and maintainability are part of definition of done.

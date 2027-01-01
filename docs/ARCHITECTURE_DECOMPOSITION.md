@@ -421,3 +421,12 @@ The production PTY workflow
 (14.46 s), covering author-visible metadata editing through this inspector.
 `main.rs` is now 73,784 lines / 3,082,680 bytes. No full T4 suite or UAT
 package was run.
+
+### Architecture rules made persistent
+
+The repository AGENTS.md now requires new functionality to live in an
+appropriate subsystem, keeps business logic out of the terminal frontend,
+requires independent tests where practical, rejects cosmetic file-splitting
+and include! disguises, and makes module-size justification and
+maintainability part of definition of done. This records the user's permanent
+architectural rule for subsequent work. It does not change runtime behavior.
