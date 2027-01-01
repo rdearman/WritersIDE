@@ -6,9 +6,9 @@
 
 use crate::diagnostics;
 use crate::{
-    AppState, FileBrowserPurpose, FileBrowserState, STAGED_PROJECT_MARKER, STAGED_PROMOTION_INTENT,
-    StagedPromotionIntent, grapheme_count, is_staged_project, staged_projects_root,
-    write_json_atomically,
+    AppState, FileBrowserPurpose, FileBrowserState, PaneOwnership, STAGED_PROJECT_MARKER,
+    STAGED_PROMOTION_INTENT, StagedPromotionIntent, Workspace, grapheme_count, is_staged_project,
+    staged_projects_root, write_json_atomically,
 };
 use std::{
     fs, io,
@@ -589,5 +589,49 @@ impl AppState {
             }
         }
         self.file_browser = Some(browser);
+    }
+
+    pub(super) fn open_external_text_file(
+        &mut self,
+        path: &Path,
+        target_pane_id: u64,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let canonical_path = path.canonicalize()?;
+        let text = fs::read_to_string(&canonical_path)
+            .map_err(|error| format!("{} is not readable UTF-8 text: {error}", path.display()))?;
+        if self.pane_states.get(target_pane_id).is_none()
+            || !self
+                .pane_layout
+                .as_ref()
+                .is_some_and(|layout| layout.contains(target_pane_id))
+            || !self
+                .pane_states
+                .layouts_reference_registered_panes(&self.pane_layout, &self.restore_pane_layout)
+        {
+            return Err("the pane that opened the file browser is no longer available".into());
+        }
+        if self.focused_pane_id() != target_pane_id && !self.focus_manual_pane(target_pane_id) {
+            return Err("the pane that opened the file browser could not be restored".into());
+        }
+        let title = canonical_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("External text")
+            .to_owned();
+        self.workspace = Workspace::Editor;
+        self.open_pane_buffer(
+            format!("external-text:{}", canonical_path.display()),
+            None,
+            format!("External · {title} · read-only"),
+            text,
+            PaneOwnership::Author,
+            true,
+        );
+        self.last_file_browser_directory = canonical_path
+            .parent()
+            .filter(|directory| directory.is_dir())
+            .map(Path::to_path_buf);
+        self.message = r"Read-only reference · arrows move · Shift+arrows select · Ctrl+A selects all · Ctrl+C copies · Ctrl+\ then Tab changes pane".into();
+        Ok(())
     }
 }

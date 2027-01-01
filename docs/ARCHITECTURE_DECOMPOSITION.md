@@ -3099,3 +3099,14 @@ one unused import after the move; it was removed, the helper visibility was
 narrowed to the module, and the clean serial terminal `cargo check` passed in
 24.08 s with formatter check passing. No full T4 run or UAT package was
 started. `main.rs` is 21,687 lines and `series_workflow.rs` is 1,082 lines.
+
+### External text reference opening
+
+Opening a read-only external UTF-8 text file into the captured file-browser
+pane now resides in `file_browser_workflow.rs`. It validates that pane identity
+and layout registration still match before changing focus or registering the
+read-only buffer. The focused buffer/reference unit test passed (1/1; 2.82 s),
+and the real PTY first-pane read-only workflow passed (1/1; 19.18 s). The
+serial test-target rebuild took 1m15s; serial `cargo check` passed in 18.24 s
+and formatting passed. No full T4 run or UAT package was started. `main.rs` is
+21,644 lines and `file_browser_workflow.rs` is 637 lines.
