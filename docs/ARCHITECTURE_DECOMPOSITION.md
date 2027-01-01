@@ -1428,6 +1428,33 @@ does not create an alternate timeline data source.
 passed 1/1 in 110.98 seconds, excluding its 54.77-second test binary build.
 No full T4 run or UAT package was started.
 
+### Assembly buffer and test-module extraction
+
+The assembly scene marker formatter/parser now lives in
+`assembly_buffer.rs`; the original marker round-trip and damaged-marker test
+was moved unchanged from an inline `main.rs` module to
+`tests/assembly_buffer.rs` with the same test identifier. This removes both
+the format contract and its test body from the composition/event-loop file.
+
+`main.rs` is 42,668 lines and `assembly_buffer.rs` is 68 lines. Serial
+terminal `cargo check` passed in 21.07 seconds. The moved assembly test passed
+(0.00 seconds; test compilation 33.55 seconds). No full T4 run or UAT package
+was started.
+
+### Workspace preference persistence extraction
+
+Validation and safe loading for named Outliner views and named pane layouts
+now live in `workspace_preferences.rs`. This module owns the persisted JSON
+validation boundary, including symlink/type, size, version, uniqueness,
+column-width and pane-identity checks. Existing save/apply workflows and file
+formats are unchanged.
+
+`main.rs` is 42,544 lines and `workspace_preferences.rs` is 134 lines. Serial
+terminal `cargo check` passed in 7.98 seconds. Named Outliner view
+round-tripping and named layout identity reconnection passed (0.00 and 0.73
+seconds); test compilation took 36.32 seconds. Formatting check passed. No
+full T4 run or UAT package was started.
+
 ### Series storage adapter ownership
 
 The series book-listing adapters and path-component validation have moved
