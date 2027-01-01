@@ -1455,6 +1455,20 @@ round-tripping and named layout identity reconnection passed (0.00 and 0.73
 seconds); test compilation took 36.32 seconds. Formatting check passed. No
 full T4 run or UAT package was started.
 
+### Workspace selection and search projection extraction
+
+Pane-aware scene selection, search result projection, selected-outline keys,
+scene multi-selection toggling and list-selection bounds now live in
+`workspace_selection.rs`. This groups stable identity and selection policy
+used by outline, search, pane, buffer and command workflows instead of
+leaving it as free functions beside the event loop.
+
+`main.rs` is 42,304 lines and `workspace_selection.rs` is 175 lines. Serial
+terminal `cargo check` passed in 11.13 seconds. Independent-search-pane
+context and cross-parent scene-move selection regressions passed (0.67 and
+0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
+package was started.
+
 ### Reference annotation renderer extraction
 
 The pure conversion from reference text and stored annotation byte ranges to
