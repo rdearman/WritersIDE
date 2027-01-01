@@ -1756,3 +1756,17 @@ terminal cargo check passed in 17.49 seconds. Existing workflow regressions
 and `tests::interaction_and_commands::story_link_form_selects_existing_entities_from_a_searchable_list`
 passed 1/1 each; test compilation took 2m43s and executions took 1.01s and
 0.72s. No full T4 run or UAT package was started.
+
+### Workspace row projection extraction
+
+The workspace-to-row projection match has moved to `workspace_projection.rs`.
+This isolates the author-visible row model for outline, series, research,
+characters, chronology, analytics and other workspaces from the event loop and
+workspace compositor. Existing workspace functions and command routing remain
+the call surface; the extraction changes module ownership, not row semantics.
+
+`main.rs` is now 42,908 lines; `workspace_projection.rs` is 347 lines. The
+serial terminal `cargo check` passed in 7.99 seconds. The representative
+analytics workspace projection test and outline collapse/expand persistence
+test passed (2/2; 0.00 and 0.79 seconds). The test binary compiled in 1m12s.
+No full T4 run or UAT package was started.

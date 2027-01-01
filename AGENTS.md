@@ -1,5 +1,20 @@
 # Repository development instructions
 
+## Architectural decomposition requirements
+
+- New functionality belongs in the appropriate subsystem; business logic must
+  not accumulate in the terminal frontend.
+- Keep presentation, domain behavior, persistence and external-process work
+  behind cohesive boundaries with explicit interfaces.
+- Components must be independently testable wherever practical.
+- Do not replace a large module with another catch-all module, or disguise
+  coupling with `include!` or arbitrary file splits.
+- Large modules require architectural justification. Refactoring and
+  maintainability are part of the definition of done for functional changes.
+- During decomposition, preserve commands, shortcuts, persisted formats,
+  plugin contracts and author-visible behavior; use focused verification and
+  record exact tested revisions.
+
 Preserve the approved v1.0 scope, private manuscript fixtures, user-owned UAT
 projects and existing acceptance gates. Keep implementation, automated
 verification and human acceptance as separate status claims.
