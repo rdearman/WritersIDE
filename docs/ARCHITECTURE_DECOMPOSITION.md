@@ -3433,7 +3433,7 @@ passed in the earlier run. No full T4 run or UAT package was started.
 ### AppState ownership boundary — active architectural work
 
 `AppState` remains the largest coupling boundary. A source inventory at this
-checkpoint found 145 fields and direct field access from 103 other terminal
+initial inventory found 145 fields and direct field access from 103 other terminal
 modules. The highest access concentrations are pane management (281 accesses
 across 14 fields), outline operations (242 across 17), command input (212
 across 21), custom metadata (193 across 12), and project lifecycle (177 across
@@ -3441,6 +3441,9 @@ across 21), custom metadata (193 across 12), and project lifecycle (177 across
 read/write analysis. They identify the first candidates for field-level
 ownership work; the counts also show why moving more functions alone would be
 insufficient.
+The pane-navigation extraction now groups its two fields behind one typed
+owner, so `AppState` has 144 fields; the original 145-field counts above remain
+the baseline inventory and will be regenerated as ownership slices move.
 
 The first two fields now have an explicit owner record:
 
@@ -3478,16 +3481,36 @@ diagnostic dispatch probe and snapshot still inspect broad `AppState`; they are
 not claimed to be independent. No wholesale struct rewrite or duplicate state
 is planned.
 
+### Story-app chronology boundary
+
+Chronology preferences, their versioned project-local serialization model,
+scene interval use cases, deadline updates and the public
+`ChronologyPreferences` / `StoryDeadline` types now live in
+`crates/story-app/src/chronology.rs`. The existing `story_app::` public type
+paths remain available through re-exports. `WriterApp` remains the application
+façade and chronology persists through its existing project store; no second
+storage or chronology model was introduced. This removed 165 lines from the
+19,878-line app root into a 174-line cohesive module. The module still uses the
+existing `WriterApp`/`ProjectStore` application boundary; this is not a claim
+that the entire façade has been independently isolated. `cargo check -p
+story-app` passed (7.42 s after the corrected explicit imports), and
+`chronology_is_disabled_by_default_and_preferences_survive_reopen_and_relocation`
+passed (1/1, 1.02 s), covering optional chronology, deadlines, date/time edits,
+backup, relocation and reopen. No full T4 or UAT package was started.
+
 ### Architecture guardrails
 
 `AGENTS.md` now requires explicit subsystem state ownership, narrow typed
 interfaces, standalone tests where practical, and architecture justification
 for large modules. `tools/check_terminal_architecture.py` runs in fast CI and
-checks the recorded root-size ratchet, a per-module size ceiling, `include!`
-use, and new crate-wide wildcard imports. It applies a separate 8,000-line
-ceiling to existing integration-test modules and 6,000 lines to other modules.
-Six pre-existing editor operation wildcard imports are temporarily allowlisted
-as migration debt; new broad imports fail CI. The guard is a first boundary,
-not proof of state ownership.
+checks root-size ratchets for the terminal, story-app and story-storage, a
+per-module size ceiling, `include!` use, and new crate-wide wildcard imports.
+The storage root limit is temporarily 34,700 lines because the working tree
+contains 24 lines of uncommitted author P0 storage work; the committed baseline
+is 34,599 and should become the ratchet after that work lands separately. The
+guard applies an 8,000-line ceiling to existing integration-test modules and
+6,000 lines to other modules. Six pre-existing editor operation wildcard
+imports are temporarily allowlisted as migration debt; new broad imports fail
+CI. The guard is a first boundary, not proof of state ownership.
 It should become stricter as AppState fields move behind owner APIs, rather
 than freezing today's broad access pattern as acceptable.
