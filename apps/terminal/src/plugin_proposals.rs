@@ -9,6 +9,7 @@ use crate::{
     outline_row_selection_key, outline_rows_for_pane,
 };
 use crossterm::event::{KeyCode, KeyEvent};
+use story_app::WriterApp;
 
 impl AppState {
     pub(super) fn handle_plugin_proposal_preview_key(
@@ -740,4 +741,34 @@ pub(super) fn validate_plugin_outline_child(
     } else {
         Err("the proposed item would violate the approved Book/Section/Chapter hierarchy".into())
     }
+}
+
+pub(super) fn load_proposal_review_rows(
+    app: &WriterApp,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let mut rows = Vec::new();
+    for file in app.list_extraction_proposal_files()? {
+        let (bytes, _) = app.load_extraction_proposal_file(&file)?;
+        let proposal: story_ollama::ProvisionalExtraction = serde_json::from_slice(&bytes)?;
+        rows.push(format!(
+            "{} · {} {}",
+            file.display(),
+            proposal.source_kind,
+            proposal.source_id
+        ));
+        for (index, claim) in proposal.claims.iter().enumerate() {
+            let status = if claim.approved {
+                "approved"
+            } else if claim.dismissed {
+                "dismissed"
+            } else {
+                "provisional"
+            };
+            rows.push(format!(
+                "  [{index}] {status}: {} · {} — {}; evidence: {}",
+                claim.claim.kind, claim.claim.name, claim.claim.claim, claim.claim.evidence_quote
+            ));
+        }
+    }
+    Ok(rows)
 }

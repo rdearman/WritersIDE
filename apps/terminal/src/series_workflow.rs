@@ -931,3 +931,15 @@ pub(super) fn parse_terminal_link_kind(
         _ => return Err(format!("unknown link kind: {value}").into()),
     })
 }
+
+pub(super) fn parse_pipe_fields<'a>(
+    input: &'a str,
+    expected: usize,
+    usage: &str,
+) -> Result<Vec<&'a str>, Box<dyn std::error::Error>> {
+    let values = input.split('|').map(str::trim).collect::<Vec<_>>();
+    if values.len() != expected || values.iter().any(|value| value.is_empty()) {
+        return Err(usage.into());
+    }
+    Ok(values)
+}

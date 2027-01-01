@@ -2491,3 +2491,17 @@ Focused hierarchy regression
 `outline_reordering_allows_sections_under_chapters_per_the_approved_matrix`
 passed (1/1, 0.71 seconds; test-target compilation 1m29s). Formatting and
 scoped diff checks passed. No full T4 run or UAT package was started.
+
+### Shared workflow helper ownership
+
+The reusable series-command field parser now belongs to `series_workflow.rs`,
+plugin extraction proposal row formatting belongs to `plugin_proposals.rs`,
+and the shared one-decimal analytics percentage formatter belongs to
+`analytics_report_model.rs`. Their existing callers use the owner modules;
+the analytics model now also has a focused rounding/zero-denominator test.
+
+Focused tests passed: percentage formatting (1/1, 0.00 seconds), series menu
+create/select/open (1/1, 1.42 seconds), and proposal status/evidence rows
+(1/1, 0.61 seconds). The shared test target compiled serially in 1m13s.
+Formatting and scoped diff checks passed. No full T4 run or UAT package was
+started.

@@ -236,3 +236,26 @@ pub(super) fn cycle_report_measure(measure: ReportMeasure, forward: bool) -> Rep
         .unwrap_or(0);
     values[(index + if forward { 1 } else { values.len() - 1 }) % values.len()]
 }
+
+pub(super) fn analytics_percentage(value: u128, denominator: u128) -> String {
+    value
+        .saturating_mul(1000)
+        .saturating_add(denominator / 2)
+        .checked_div(denominator)
+        .map_or_else(
+            || "n/a".to_owned(),
+            |tenths| format!("{}.{:01}%", tenths / 10, tenths % 10),
+        )
+}
+
+#[cfg(test)]
+mod percentage_tests {
+    use super::analytics_percentage;
+
+    #[test]
+    fn percentage_formatting_rounds_to_one_decimal_and_handles_empty_denominators() {
+        assert_eq!(analytics_percentage(1, 3), "33.3%");
+        assert_eq!(analytics_percentage(2, 3), "66.7%");
+        assert_eq!(analytics_percentage(0, 0), "n/a");
+    }
+}

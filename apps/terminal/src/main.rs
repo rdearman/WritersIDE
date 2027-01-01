@@ -62,9 +62,9 @@ use analytics_project_reports::{
 };
 use analytics_report_dialog::draw_analytics_export_picker_overlay;
 use analytics_report_model::{
-    ReportFilterChoice, ReportScopeChoice, cycle_report_cross_tab, cycle_report_dimension,
-    cycle_report_measure, report_dimension_label, report_filter_choices, report_measure_label,
-    report_scope_choices, report_scope_labels,
+    ReportFilterChoice, ReportScopeChoice, analytics_percentage, cycle_report_cross_tab,
+    cycle_report_dimension, cycle_report_measure, report_dimension_label, report_filter_choices,
+    report_measure_label, report_scope_choices, report_scope_labels,
 };
 use analytics_structure_reports::{
     analytics_chapter_progress_rows, analytics_hierarchical_word_budget_rows,
@@ -234,6 +234,7 @@ use plugin_proposal_rendering::{
 };
 use plugin_proposal_rendering::{plugin_ai_result_panel, plugin_execution_status};
 mod plugin_proposals;
+use plugin_proposals::load_proposal_review_rows;
 #[cfg(test)]
 use plugin_proposals::{plugin_character_from_proposal, resolve_local_ai_model};
 mod plugin_runtime;
@@ -316,7 +317,8 @@ use assembly_buffer::{assembly_scene_marker, format_assembly_draft, parse_assemb
 use atomic_json::write_json_atomically;
 use scene_cards_rendering::draw_scene_cards_workspace;
 use series_workflow::{
-    filtered_story_event_choices, filtered_story_link_choices, parse_terminal_link_kind,
+    filtered_story_event_choices, filtered_story_link_choices, parse_pipe_fields,
+    parse_terminal_link_kind,
 };
 use timeline_workspace::{
     calendar_story_time, format_story_interval, parse_book_story_time,
@@ -27815,17 +27817,6 @@ fn default_focused_pane_id() -> u64 {
     1
 }
 
-fn analytics_percentage(value: u128, denominator: u128) -> String {
-    value
-        .saturating_mul(1000)
-        .saturating_add(denominator / 2)
-        .checked_div(denominator)
-        .map_or_else(
-            || "n/a".to_owned(),
-            |tenths| format!("{}.{:01}%", tenths / 10, tenths % 10),
-        )
-}
-
 /// Deterministic manuscript scene-length measurements. These are objective
 /// counts, not a language-dependent readability grade or pacing judgment.
 
@@ -27841,46 +27832,6 @@ struct AnalyticsReadabilityDocument {
 /// identities used by the manuscript. Actual counts include prose owned by
 /// each container and all descendants; targets retain their manual or
 /// calculated allocation mode.
-
-fn load_proposal_review_rows(app: &WriterApp) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    let mut rows = Vec::new();
-    for file in app.list_extraction_proposal_files()? {
-        let (bytes, _) = app.load_extraction_proposal_file(&file)?;
-        let proposal: story_ollama::ProvisionalExtraction = serde_json::from_slice(&bytes)?;
-        rows.push(format!(
-            "{} · {} {}",
-            file.display(),
-            proposal.source_kind,
-            proposal.source_id
-        ));
-        for (index, claim) in proposal.claims.iter().enumerate() {
-            let status = if claim.approved {
-                "approved"
-            } else if claim.dismissed {
-                "dismissed"
-            } else {
-                "provisional"
-            };
-            rows.push(format!(
-                "  [{index}] {status}: {} · {} — {}; evidence: {}",
-                claim.claim.kind, claim.claim.name, claim.claim.claim, claim.claim.evidence_quote
-            ));
-        }
-    }
-    Ok(rows)
-}
-
-fn parse_pipe_fields<'a>(
-    input: &'a str,
-    expected: usize,
-    usage: &str,
-) -> Result<Vec<&'a str>, Box<dyn std::error::Error>> {
-    let values = input.split('|').map(str::trim).collect::<Vec<_>>();
-    if values.len() != expected || values.iter().any(|value| value.is_empty()) {
-        return Err(usage.into());
-    }
-    Ok(values)
-}
 
 fn open_find_panel(s: &mut AppState, replacing: bool) {
     if let Some(panel) = &mut s.find_panel {
