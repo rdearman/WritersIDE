@@ -2871,6 +2871,20 @@ No full T4 run or UAT package was started. At this checkpoint `main.rs` is
 25,323 lines / 1,059,276 bytes and `outline_structure_workflow.rs` is 657
 lines / 28,189 bytes.
 
+### Plugin-proposal command routing
+
+Provisional extraction, claim approval/dismissal, proposal review and approved
+knowledge navigation commands now route through `plugin_proposals.rs`, beside
+the preview and validated-application workflow. Project mutations continue to
+use the existing application services.
+
+Focused test `proposal_review_rows_show_provisional_status_and_source_evidence`
+passed (1/1; 0.60 s execution; serial test-target compilation 1m54s).
+Formatting and diff checks passed; a serial terminal compilation passed in
+17.46 s after removing the now-unused root import. No full T4 run or UAT
+package was started. At this checkpoint `main.rs` is 25,100 lines / 1,048,239
+bytes and `plugin_proposals.rs` is 883 lines / 39,843 bytes.
+
 ### External editorial review commands
 
 Review merge, conflict resolution, DOCX tracked-change inspection and review

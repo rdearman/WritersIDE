@@ -257,7 +257,6 @@ use plugin_proposal_rendering::{
 };
 use plugin_proposal_rendering::{plugin_ai_result_panel, plugin_execution_status};
 mod plugin_proposals;
-use plugin_proposals::load_proposal_review_rows;
 #[cfg(test)]
 use plugin_proposals::{plugin_character_from_proposal, resolve_local_ai_model};
 mod plugin_runtime;
@@ -13817,100 +13816,8 @@ impl AppState {
             return Ok(());
         } else if self.handle_outline_legacy_command(cmd)? {
             return Ok(());
-        } else if let Some(rest) = cmd.strip_prefix("extract ") {
-            let mut args = rest.split_whitespace();
-            let source_kind = args
-                .next()
-                .ok_or("use extract <scene|reading> <UUID> <model> [endpoint]")?;
-            let source_id = args.next().ok_or("missing source UUID")?;
-            let model = args.next().ok_or("missing Ollama model")?;
-            let endpoint = args.next().unwrap_or("http://localhost:11434");
-            let proposal = self
-                .app
-                .extract_with_ollama(source_kind, source_id, model, endpoint)?;
-            let filename = format!(
-                "{source_kind}-{source_id}-{}-{}.json",
-                &proposal.source_fingerprint[..16],
-                story_core::QueryId::new()
-            );
-            let target = self
-                .app
-                .save_extraction_proposal(&filename, &serde_json::to_vec_pretty(&proposal)?)?;
-            self.message = format!("Saved unapproved extraction: {}", target.display());
-        } else if let Some(rest) = cmd.strip_prefix("approve ") {
-            let (file, index) = rest
-                .rsplit_once(' ')
-                .ok_or("use approve <proposal-json-path> <claim-index>")?;
-            let index: usize = index.parse()?;
-            let file = std::path::PathBuf::from(file);
-            let (original, fingerprint) = self.app.load_extraction_proposal_file(&file)?;
-            let mut proposal: story_ollama::ProvisionalExtraction =
-                serde_json::from_slice(&original)?;
-            proposal
-                .claims
-                .get(index)
-                .ok_or("claim index is out of range")?;
-            let id = self.app.approve_extraction_claim(&proposal, index)?;
-            proposal.claims[index].approved = true;
-            self.app.update_extraction_proposal_file(
-                &file,
-                &fingerprint,
-                &serde_json::to_vec_pretty(&proposal)?,
-            )?;
-            if self.proposal_review_active {
-                self.proposal_review_rows = load_proposal_review_rows(&self.app)?;
-            }
-            self.workspace = Workspace::StoryBible;
-            self.selected = self.app.list_characters()?.len()
-                + self.app.list_locations()?.len()
-                + self.app.list_plotlines()?.len()
-                + self.app.list_events()?.len()
-                + self
-                    .app
-                    .list_approved_knowledge_claims()?
-                    .iter()
-                    .position(|claim| claim.id == id)
-                    .unwrap_or(0);
-            self.message = format!("Approved claim {index} as evidence-linked knowledge {id}");
-        } else if let Some(rest) = cmd.strip_prefix("dismiss ") {
-            let (file, index) = rest
-                .rsplit_once(' ')
-                .ok_or("use dismiss <proposal-json-path> <claim-index>")?;
-            let index: usize = index.parse()?;
-            let file = std::path::PathBuf::from(file);
-            let (original, fingerprint) = self.app.load_extraction_proposal_file(&file)?;
-            let mut proposal: story_ollama::ProvisionalExtraction =
-                serde_json::from_slice(&original)?;
-            self.app.dismiss_extraction_claim(&mut proposal, index)?;
-            self.app.update_extraction_proposal_file(
-                &file,
-                &fingerprint,
-                &serde_json::to_vec_pretty(&proposal)?,
-            )?;
-            if self.proposal_review_active {
-                self.proposal_review_rows = load_proposal_review_rows(&self.app)?;
-            }
-            self.message = format!("Dismissed provisional claim {index}; evidence retained");
-        } else if cmd == "proposals" {
-            self.switch(Workspace::Research);
-            self.proposal_review_rows = load_proposal_review_rows(&self.app)?;
-            self.proposal_review_active = true;
-            self.proposal_review_index = 0;
-            self.message = if self.proposal_review_rows.is_empty() {
-                "No extraction proposals".into()
-            } else {
-                "Provisional extraction review; evidence and status are shown per claim".into()
-            };
-        } else if cmd == "knowledge" {
-            self.workspace = Workspace::StoryBible;
-            self.selected = self.app.list_characters()?.len()
-                + self.app.list_locations()?.len()
-                + self.app.list_plotlines()?.len()
-                + self.app.list_events()?.len();
-            self.message = format!(
-                "{} approved evidence-linked knowledge claims",
-                self.app.list_approved_knowledge_claims()?.len()
-            );
+        } else if self.handle_legacy_proposal_command(cmd)? {
+            return Ok(());
         } else if project_git_workflow::handle(self, cmd)? {
             return Ok(());
         } else if let Some(label) = cmd.strip_prefix("snapshot ") {

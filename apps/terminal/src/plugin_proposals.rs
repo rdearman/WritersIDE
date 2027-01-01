@@ -772,3 +772,112 @@ pub(super) fn load_proposal_review_rows(
     }
     Ok(rows)
 }
+
+impl AppState {
+    /// Dispatches proposal creation, review and approved-knowledge commands.
+    pub(super) fn handle_legacy_proposal_command(
+        &mut self,
+        cmd: &str,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let state = self;
+        if let Some(rest) = cmd.strip_prefix("extract ") {
+            let mut args = rest.split_whitespace();
+            let source_kind = args
+                .next()
+                .ok_or("use extract <scene|reading> <UUID> <model> [endpoint]")?;
+            let source_id = args.next().ok_or("missing source UUID")?;
+            let model = args.next().ok_or("missing Ollama model")?;
+            let endpoint = args.next().unwrap_or("http://localhost:11434");
+            let proposal =
+                state
+                    .app
+                    .extract_with_ollama(source_kind, source_id, model, endpoint)?;
+            let filename = format!(
+                "{source_kind}-{source_id}-{}-{}.json",
+                &proposal.source_fingerprint[..16],
+                story_core::QueryId::new()
+            );
+            let target = state
+                .app
+                .save_extraction_proposal(&filename, &serde_json::to_vec_pretty(&proposal)?)?;
+            state.message = format!("Saved unapproved extraction: {}", target.display());
+        } else if let Some(rest) = cmd.strip_prefix("approve ") {
+            let (file, index) = rest
+                .rsplit_once(' ')
+                .ok_or("use approve <proposal-json-path> <claim-index>")?;
+            let index: usize = index.parse()?;
+            let file = std::path::PathBuf::from(file);
+            let (original, fingerprint) = state.app.load_extraction_proposal_file(&file)?;
+            let mut proposal: story_ollama::ProvisionalExtraction =
+                serde_json::from_slice(&original)?;
+            proposal
+                .claims
+                .get(index)
+                .ok_or("claim index is out of range")?;
+            let id = state.app.approve_extraction_claim(&proposal, index)?;
+            proposal.claims[index].approved = true;
+            state.app.update_extraction_proposal_file(
+                &file,
+                &fingerprint,
+                &serde_json::to_vec_pretty(&proposal)?,
+            )?;
+            if state.proposal_review_active {
+                state.proposal_review_rows = load_proposal_review_rows(&state.app)?;
+            }
+            state.workspace = Workspace::StoryBible;
+            state.selected = state.app.list_characters()?.len()
+                + state.app.list_locations()?.len()
+                + state.app.list_plotlines()?.len()
+                + state.app.list_events()?.len()
+                + state
+                    .app
+                    .list_approved_knowledge_claims()?
+                    .iter()
+                    .position(|claim| claim.id == id)
+                    .unwrap_or(0);
+            state.message = format!("Approved claim {index} as evidence-linked knowledge {id}");
+        } else if let Some(rest) = cmd.strip_prefix("dismiss ") {
+            let (file, index) = rest
+                .rsplit_once(' ')
+                .ok_or("use dismiss <proposal-json-path> <claim-index>")?;
+            let index: usize = index.parse()?;
+            let file = std::path::PathBuf::from(file);
+            let (original, fingerprint) = state.app.load_extraction_proposal_file(&file)?;
+            let mut proposal: story_ollama::ProvisionalExtraction =
+                serde_json::from_slice(&original)?;
+            state.app.dismiss_extraction_claim(&mut proposal, index)?;
+            state.app.update_extraction_proposal_file(
+                &file,
+                &fingerprint,
+                &serde_json::to_vec_pretty(&proposal)?,
+            )?;
+            if state.proposal_review_active {
+                state.proposal_review_rows = load_proposal_review_rows(&state.app)?;
+            }
+            state.message = format!("Dismissed provisional claim {index}; evidence retained");
+        } else if cmd == "proposals" {
+            state.switch(Workspace::Research);
+            state.proposal_review_rows = load_proposal_review_rows(&state.app)?;
+            state.proposal_review_active = true;
+            state.proposal_review_index = 0;
+            state.message = if state.proposal_review_rows.is_empty() {
+                "No extraction proposals".into()
+            } else {
+                "Provisional extraction review; evidence and status are shown per claim".into()
+            };
+        } else if cmd == "knowledge" {
+            state.workspace = Workspace::StoryBible;
+            state.selected = state.app.list_characters()?.len()
+                + state.app.list_locations()?.len()
+                + state.app.list_plotlines()?.len()
+                + state.app.list_events()?.len();
+            state.message = format!(
+                "{} approved evidence-linked knowledge claims",
+                state.app.list_approved_knowledge_claims()?.len()
+            );
+        } else {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+}
