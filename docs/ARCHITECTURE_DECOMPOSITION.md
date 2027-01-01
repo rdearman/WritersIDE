@@ -3006,3 +3006,15 @@ and source-range model supplied by the compile services. Focused test
 passed (1/1; 11.22 s). The serial terminal test-target rebuild took 1m04s;
 serial `cargo check` passed in 23.33 s and the formatter check passed. No full
 T4 run or UAT package was started.
+
+### Find-result navigation
+
+`navigate_search_match` now resides in the existing
+`find_replace_workflow.rs`, alongside search collection and replacement
+review. The move keeps continuous-document fingerprint checks, UTF-8 range
+validation and source-buffer switching within the search workflow. Focused
+test `find_navigates_to_unopened_crlf_scene_at_the_correct_position` passed
+(1/1; 1.40 s), and production PTY test
+`find_enter_advances_through_matches_in_the_production_pty` passed (1/1; 4.71
+s). The serial test-target rebuild took 2m16s, `cargo check` passed in 16.72 s,
+and the formatter check passed. No full T4 run or UAT package was started.
