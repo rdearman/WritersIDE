@@ -570,4 +570,669 @@ impl AppState {
             pane.content = spelling_review_detail_text(review, None);
         }
     }
+    pub(super) fn ignore_selected_spelling_occurrence(&mut self) -> bool {
+        let Some(pane) = self.focused_registered_pane_mut() else {
+            return false;
+        };
+        let Some(review) = &mut pane.spelling else {
+            return false;
+        };
+        if review.occurrences.is_empty() {
+            return false;
+        }
+        review.occurrences.remove(review.selected);
+        review.selected = review
+            .selected
+            .min(review.occurrences.len().saturating_sub(1));
+        review.suggestions.clear();
+        review.selected_suggestion = 0;
+        review.choosing_suggestion = false;
+        review.jumped_to_source = false;
+        pane.content = spelling_review_detail_text(review, None);
+        pane.scroll = 0;
+        self.refresh_selected_spelling_suggestions();
+        true
+    }
+    pub(super) fn ignore_all_selected_spelling_occurrences(&mut self) -> bool {
+        let Some(pane) = self.focused_registered_pane_mut() else {
+            return false;
+        };
+        let Some(review) = &mut pane.spelling else {
+            return false;
+        };
+        let Some(word) = review
+            .occurrences
+            .get(review.selected)
+            .map(|item| item.word.to_lowercase())
+        else {
+            return false;
+        };
+        review
+            .occurrences
+            .retain(|item| item.word.to_lowercase() != word);
+        for document in &mut review.documents {
+            document
+                .occurrences
+                .retain(|item| item.word.to_lowercase() != word);
+        }
+        review.selected = review
+            .selected
+            .min(review.occurrences.len().saturating_sub(1));
+        review.suggestions.clear();
+        review.selected_suggestion = 0;
+        review.choosing_suggestion = false;
+        review.jumped_to_source = false;
+        pane.content = spelling_review_detail_text(review, None);
+        pane.scroll = 0;
+        self.refresh_selected_spelling_suggestions();
+        true
+    }
+    pub(super) fn add_selected_spelling_word_to_project_dictionary(
+        &mut self,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let Some(review) = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.spelling.as_ref())
+        else {
+            return Ok(false);
+        };
+        let Some(word) = review
+            .occurrences
+            .get(review.selected)
+            .map(|occurrence| occurrence.word.clone())
+        else {
+            return Ok(false);
+        };
+        let language = review.language.clone();
+        let added =
+            add_word_to_project_spelling_dictionary(self.app.project_root(), &language, &word)?;
+        {
+            let Some(pane) = self.focused_registered_pane_mut() else {
+                return Ok(false);
+            };
+            let Some(review) = &mut pane.spelling else {
+                return Ok(false);
+            };
+            review
+                .occurrences
+                .retain(|occurrence| occurrence.word.to_lowercase() != word.to_lowercase());
+            for document in &mut review.documents {
+                if document.document.language == language {
+                    document
+                        .occurrences
+                        .retain(|occurrence| occurrence.word.to_lowercase() != word.to_lowercase());
+                }
+            }
+            review.selected = review
+                .selected
+                .min(review.occurrences.len().saturating_sub(1));
+            review.suggestions.clear();
+            review.selected_suggestion = 0;
+            review.choosing_suggestion = false;
+            review.jumped_to_source = false;
+        }
+        self.refresh_selected_spelling_suggestions();
+        if added {
+            self.set_spelling_review_notice(&format!(
+                "Added ‘{word}’ to this project's dictionary · manuscript unchanged"
+            ));
+        }
+        Ok(added)
+    }
+    pub(super) fn set_spelling_review_notice(&mut self, notice: &str) {
+        let Some(pane) = self.focused_registered_pane_mut() else {
+            return;
+        };
+        let Some(review) = &pane.spelling else {
+            return;
+        };
+        pane.content = spelling_review_detail_text(review, Some(notice));
+        pane.scroll = 0;
+    }
+    pub(super) fn focus_spelling_source_pane(
+        &mut self,
+        origin_pane_id: u64,
+        buffer_id: &str,
+    ) -> bool {
+        let target = self
+            .pane_states
+            .get(origin_pane_id)
+            .filter(|pane| pane.source_key == buffer_id && pane.workspace == Workspace::Editor)
+            .map(|pane| pane.pane_id);
+        if let Some(target) = target {
+            self.focus_manual_pane(target)
+        } else if self.focus_document_buffer_pane(buffer_id) {
+            true
+        } else if let Some(pane) = self.pane_states.get(origin_pane_id) {
+            let target = pane.pane_id;
+            if !self.focus_manual_pane(target) {
+                return false;
+            }
+            let result = if let Some(scene) = buffer_id.strip_prefix("scene:") {
+                scene
+                    .parse::<uuid::Uuid>()
+                    .map_err(Into::into)
+                    .and_then(|id| self.open_scene(SceneId(id)))
+            } else if let Some(unit) = buffer_id.strip_prefix("content-unit:") {
+                unit.parse::<uuid::Uuid>()
+                    .map_err(Into::into)
+                    .and_then(|id| self.open_content_unit(story_core::ContentUnitId(id)))
+            } else {
+                return false;
+            };
+            if let Err(error) = result {
+                self.message = format!("Could not open spelling source: {error}");
+                false
+            } else {
+                true
+            }
+        } else {
+            false
+        }
+    }
+    pub(super) fn spelling_source_text(
+        &self,
+        scene: Option<SceneId>,
+        unit: Option<story_core::ContentUnitId>,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        let buffer_id = scene
+            .map(|id| format!("scene:{id}"))
+            .or_else(|| unit.map(|id| format!("content-unit:{id}")))
+            .ok_or("Spelling source has no manuscript identity")?;
+        if let Some(buffer) = self.editor.get_buffer(&buffer_id) {
+            return Ok(buffer.join("\n"));
+        }
+        if let Some(scene) = scene {
+            Ok(self.app.load_scene_text(scene)?.0.replace("\r\n", "\n"))
+        } else {
+            Ok(self
+                .app
+                .load_content_unit_text(unit.ok_or("Spelling document is unavailable")?)?
+                .0
+                .replace("\r\n", "\n"))
+        }
+    }
+    pub(super) fn jump_to_selected_spelling_occurrence(
+        &mut self,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let review_pane_id = self.focused_pane_id();
+        let Some(pane) = self.focused_registered_pane() else {
+            return Ok(());
+        };
+        let Some(review) = &pane.spelling else {
+            return Ok(());
+        };
+        let Some(occurrence) = review.occurrences.get(review.selected).cloned() else {
+            self.message = "No spelling occurrence is selected".into();
+            return Ok(());
+        };
+        let source_text = review.source_text.clone();
+        let origin_pane_id = review.origin_pane_id;
+        let scene_id = review.scene_id;
+        let content_unit_id = review.content_unit_id;
+        let buffer_id = scene_id
+            .map(|scene| format!("scene:{scene}"))
+            .or_else(|| content_unit_id.map(|unit| format!("content-unit:{unit}")))
+            .ok_or("Spelling result has no manuscript document identity")?;
+        let text = self.spelling_source_text(scene_id, content_unit_id)?;
+        if text != source_text {
+            let notice = "Spelling result is stale · run Spell Check again for the current text";
+            self.set_spelling_review_notice(notice);
+            self.message = notice.into();
+            return Ok(());
+        }
+        let Some(start) = editor_position_from_byte(&text, occurrence.byte_range.start) else {
+            self.message = "Spelling result no longer points to a valid text position".into();
+            return Ok(());
+        };
+        let Some(_end) = editor_position_from_byte(&text, occurrence.byte_range.end) else {
+            self.message = "Spelling result no longer points to a valid text boundary".into();
+            return Ok(());
+        };
+        if !self.focus_spelling_source_pane(origin_pane_id, &buffer_id) {
+            self.message =
+                "Spelling source pane is no longer available · open the document and check again"
+                    .into();
+            return Ok(());
+        }
+        self.switch(Workspace::Editor);
+        let source_pane_id = self.focused_pane_id();
+        if let (Some(buffer_revision), Some(source_pane)) = (
+            self.editor
+                .get_buffer(&buffer_id)
+                .map(|buffer| buffer.revision),
+            self.pane_states.get_mut(source_pane_id),
+        ) {
+            source_pane.proofreading_highlight = Some(ProofreadingHighlight {
+                start_byte: occurrence.byte_range.start,
+                end_byte: occurrence.byte_range.end,
+                buffer_revision,
+            });
+            // Following a diagnostic changes this pane's viewport and
+            // transient highlight, not the author's edit cursor or selection.
+            source_pane.scroll = start
+                .0
+                .saturating_sub(source_pane.editor_viewport_height.saturating_div(2));
+        }
+        if let Some(review) = self
+            .pane_states
+            .get_mut(review_pane_id)
+            .and_then(|pane| pane.spelling.as_mut())
+        {
+            review.jumped_to_source = true;
+            review.highlighted_pane_id = Some(source_pane_id);
+        }
+        self.message = format!(
+            "Highlighted spelling occurrence '{}' at line {}, column {} · manuscript unchanged",
+            occurrence.word, occurrence.line, occurrence.column
+        );
+        if self.pane_states.get(review_pane_id).is_some() {
+            self.focus_manual_pane(review_pane_id);
+        }
+        Ok(())
+    }
+    pub(super) fn correct_selected_spelling_occurrence(
+        &mut self,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some((review_suggestions, language, executable)) = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.spelling.as_ref())
+            .map(|review| {
+                (
+                    review.suggestions.clone(),
+                    review.language.clone(),
+                    review.spellchecker_executable.clone(),
+                )
+            })
+        else {
+            return Ok(());
+        };
+        let Some(occurrence) = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.spelling.as_ref())
+            .and_then(|review| review.occurrences.get(review.selected).cloned())
+        else {
+            self.message = "No spelling occurrence is selected".into();
+            return Ok(());
+        };
+        let suggestions = if review_suggestions.is_empty() {
+            spelling_suggestions(
+                &occurrence.word,
+                &language,
+                executable.to_string_lossy().as_ref(),
+            )?
+        } else {
+            review_suggestions
+        };
+        let Some(replacement) = suggestions.first() else {
+            let notice = format!("No spelling suggestions for '{}'", occurrence.word);
+            self.set_spelling_review_notice(&notice);
+            self.message = notice;
+            return Ok(());
+        };
+        self.apply_selected_spelling_replacement(replacement)
+    }
+
+    pub(super) fn open_spelling_suggestions(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some((word, language, cached_suggestions, executable)) = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.spelling.as_ref())
+            .and_then(|review| {
+                review.occurrences.get(review.selected).map(|occurrence| {
+                    (
+                        occurrence.word.clone(),
+                        review.language.clone(),
+                        review.suggestions.clone(),
+                        review.spellchecker_executable.clone(),
+                    )
+                })
+            })
+        else {
+            self.message = "No spelling occurrence is selected".into();
+            return Ok(());
+        };
+        let suggestions = if cached_suggestions.is_empty() {
+            spelling_suggestions(&word, &language, executable.to_string_lossy().as_ref())?
+        } else {
+            cached_suggestions
+        };
+        if suggestions.is_empty() {
+            let notice = format!("No spelling suggestions for ‘{word}’");
+            self.set_spelling_review_notice(&notice);
+            self.message = notice;
+            return Ok(());
+        }
+        if let Some(review) = self
+            .focused_registered_pane_mut()
+            .and_then(|pane| pane.spelling.as_mut())
+        {
+            review.suggestions = suggestions;
+            review.selected_suggestion = 0;
+            review.choosing_suggestion = true;
+        }
+        if let Some(pane) = self.focused_registered_pane_mut()
+            && let Some(review) = pane.spelling.as_ref()
+        {
+            pane.content = spelling_review_detail_text(review, None);
+        }
+        Ok(())
+    }
+
+    pub(super) fn apply_selected_spelling_replacement(
+        &mut self,
+        replacement: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let review_pane_id = self.focused_pane_id();
+        let Some(review) = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.spelling.as_ref())
+        else {
+            return Ok(());
+        };
+        let Some(occurrence) = review.occurrences.get(review.selected).cloned() else {
+            self.message = "No spelling occurrence is selected".into();
+            return Ok(());
+        };
+        if replacement.trim().is_empty() {
+            self.message = "Correction cancelled · replacement cannot be empty".into();
+            return Ok(());
+        }
+        let source_text = review.source_text.clone();
+        let origin_pane_id = review.origin_pane_id;
+        let scene_id = review.scene_id;
+        let content_unit_id = review.content_unit_id;
+        let buffer_id = scene_id
+            .map(|scene| format!("scene:{scene}"))
+            .or_else(|| content_unit_id.map(|unit| format!("content-unit:{unit}")))
+            .ok_or("Spelling result has no manuscript document identity")?;
+        let current = self.spelling_source_text(scene_id, content_unit_id)?;
+        if current != source_text
+            || current.get(occurrence.byte_range.clone()) != Some(occurrence.word.as_str())
+        {
+            let notice = "Spelling result is stale · run Spell Check again";
+            self.set_spelling_review_notice(notice);
+            self.message = notice.into();
+            return Ok(());
+        }
+        if !self.focus_spelling_source_pane(origin_pane_id, &buffer_id) {
+            self.message =
+                "Spelling source pane is no longer available · open the document and check again"
+                    .into();
+            return Ok(());
+        }
+        let mut corrected = current.clone();
+        corrected.replace_range(occurrence.byte_range.clone(), replacement);
+        self.push_undo();
+        let lines = corrected.split('\n').map(str::to_owned).collect::<Vec<_>>();
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("Spelling source buffer is not loaded")?;
+        buffer.replace_lines(lines);
+        buffer.dirty = true;
+        self.cursor =
+            editor_position_from_byte(&corrected, occurrence.byte_range.start + replacement.len())
+                .unwrap_or(self.cursor);
+        self.editor_selection = None;
+        self.update_narrowed_passage_with_text(&current, &corrected);
+        if let Some(pane) = self.pane_states.get_mut(review_pane_id)
+            && let Some(review) = pane.spelling.as_mut()
+        {
+            review.occurrences.remove(review.selected);
+            for item in &mut review.occurrences {
+                if item.byte_range.start >= occurrence.byte_range.end {
+                    item.byte_range.start =
+                        item.byte_range.start - occurrence.word.len() + replacement.len();
+                    item.byte_range.end =
+                        item.byte_range.end - occurrence.word.len() + replacement.len();
+                }
+                let (line, column) = editor_position_from_byte(&corrected, item.byte_range.start)
+                    .expect("remaining spelling occurrence must retain a valid boundary");
+                item.line = line + 1;
+                item.column = column + 1;
+            }
+            review.source_text = corrected;
+            review.selected = review
+                .selected
+                .min(review.occurrences.len().saturating_sub(1));
+            review.jumped_to_source = false;
+            review.suggestions.clear();
+            review.selected_suggestion = 0;
+            review.choosing_suggestion = false;
+            pane.content = spelling_review_detail_text(review, None);
+            pane.scroll = 0;
+        }
+        if let Some(pane) = self.pane_states.get(review_pane_id) {
+            self.focus_manual_pane(pane.pane_id);
+        }
+        self.refresh_selected_spelling_suggestions();
+        let notice = format!(
+            "Changed '{}' to '{}' · Undo available · save to keep the correction",
+            occurrence.word, replacement
+        );
+        self.set_spelling_review_notice(&notice);
+        self.message = notice;
+        Ok(())
+    }
+    pub(super) fn replace_thesaurus_selection(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(review) = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.thesaurus.as_ref())
+        else {
+            return Ok(());
+        };
+        let (buffer_id, source, range, word, replacement) = (
+            review.buffer_id.clone(),
+            review.source_text.clone(),
+            review.selected_range.clone(),
+            review.selected_word.clone(),
+            review.replacement.clone(),
+        );
+        let Some(range) = range else {
+            self.message = "Select a manuscript word before replacement".into();
+            return Ok(());
+        };
+        let Some(replacement) = replacement else {
+            self.message = "No thesaurus suggestion is available for replacement".into();
+            return Ok(());
+        };
+        if !self.focus_document_buffer_pane(&buffer_id) {
+            self.message = "The source document pane is no longer available".into();
+            return Ok(());
+        }
+        let current = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("thesaurus source buffer is not loaded")?
+            .lines()
+            .join("\n");
+        if current != source || current.get(range.clone()) != Some(word.as_str()) {
+            self.message = "Manuscript selection changed · run Thesaurus again".into();
+            return Ok(());
+        }
+        let mut updated = current.clone();
+        updated.replace_range(range.clone(), &replacement);
+        self.push_undo();
+        let lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("thesaurus source buffer is not loaded")?;
+        buffer.replace_lines(lines);
+        buffer.dirty = true;
+        self.cursor = editor_position_from_byte(&updated, range.start + replacement.len())
+            .unwrap_or(self.cursor);
+        self.editor_selection = None;
+        self.update_narrowed_passage_with_text(&current, &updated);
+        self.message = format!("Replaced selected text with ‘{replacement}’ · Undo available");
+        Ok(())
+    }
+
+    pub(super) fn cycle_thesaurus_synonym(&mut self, forward: bool) {
+        let Some(review) = self
+            .focused_registered_pane_mut()
+            .and_then(|pane| pane.thesaurus.as_mut())
+        else {
+            return;
+        };
+        if review.synonyms.is_empty() {
+            self.message = "No thesaurus alternatives are available".into();
+            return;
+        }
+        review.selected_synonym = if forward {
+            (review.selected_synonym + 1) % review.synonyms.len()
+        } else {
+            (review.selected_synonym + review.synonyms.len() - 1) % review.synonyms.len()
+        };
+        review.replacement = review.synonyms.get(review.selected_synonym).cloned();
+        self.message = format!(
+            "Thesaurus replacement {}/{}: {} · R replaces selected text",
+            review.selected_synonym + 1,
+            review.synonyms.len(),
+            review.replacement.as_deref().unwrap_or_default()
+        );
+    }
+    pub(super) fn refresh_proofreading_pane(&mut self) {
+        let Some(pane) = self.focused_registered_pane_mut() else {
+            return;
+        };
+        let Some(review) = &pane.proofreading else {
+            return;
+        };
+        pane.content = proofreading_review_text(review);
+        pane.scroll = review
+            .selected
+            .min(pane.content.lines().count().saturating_sub(1));
+    }
+    pub(super) fn accept_selected_proofreading_finding(
+        &mut self,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(pane) = self.focused_registered_pane() else {
+            return Ok(());
+        };
+        let review_pane_id = pane.pane_id;
+        let Some(review) = &pane.proofreading else {
+            return Ok(());
+        };
+        let Some(action) = review.findings.get(review.selected).cloned() else {
+            self.message = "No proofreading suggestion is selected".into();
+            return Ok(());
+        };
+        let Some(replacement) = action.suggestion.clone() else {
+            self.message = "This finding has no automatic replacement suggestion".into();
+            return Ok(());
+        };
+        let Some(buffer_id) = action.source_key() else {
+            self.message = "Grammar finding has no unique manuscript source identity".into();
+            return Ok(());
+        };
+        if !self.follow_proofreading_source(
+            review_pane_id,
+            &action,
+            action.byte_range.clone(),
+            &action.expected_text,
+        )? {
+            return Ok(());
+        }
+        // Following may safely re-anchor this pending finding after a saved
+        // edit elsewhere in the same document. Use the refreshed action.
+        let action = self
+            .pane_states
+            .get(review_pane_id)
+            .and_then(|pane| pane.proofreading.as_ref())
+            .and_then(|review| review.findings.get(review.selected))
+            .cloned()
+            .unwrap_or(action);
+        if self
+            .editor
+            .get_buffer(&buffer_id)
+            .is_some_and(|buffer| buffer.dirty)
+        {
+            self.message =
+                "Save or discard the current edit before applying a proofreading suggestion".into();
+            return Ok(());
+        }
+        if !self
+            .editor
+            .get_buffer(&buffer_id)
+            .is_some_and(|buffer| buffer.saved_hash == action.source_hash)
+        {
+            self.message =
+                "Suggestion is stale · run Grammar Check again for the current text".into();
+            return Ok(());
+        }
+        self.push_undo_for_buffer(&buffer_id);
+        let result = match (action.scene_id, action.content_unit_id) {
+            (Some(scene), None) => self.app.apply_scene_text_suggestion(
+                scene,
+                &action.source_hash,
+                action.byte_range.clone(),
+                &action.expected_text,
+                &replacement,
+            ),
+            (None, Some(unit)) => self.app.apply_content_unit_text_suggestion(
+                unit,
+                &action.source_hash,
+                action.byte_range.clone(),
+                &action.expected_text,
+                &replacement,
+            ),
+            _ => Err(story_app::AppError::Domain(
+                "Grammar finding has no unique manuscript source identity".into(),
+            )),
+        };
+        let hash = match result {
+            Ok(hash) => hash,
+            Err(error) => {
+                if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
+                    buffer.undo_stack.pop();
+                }
+                self.message = format!("Suggestion was not applied: {error}");
+                return Ok(());
+            }
+        };
+        let text = match (action.scene_id, action.content_unit_id) {
+            (Some(scene), None) => self.app.load_scene_text(scene)?.0,
+            (None, Some(unit)) => self.app.load_content_unit_text(unit)?.0,
+            _ => return Err("Grammar finding has no unique manuscript source identity".into()),
+        };
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("proofreading scene buffer is not loaded")?;
+        buffer.replace_lines(manuscript_editor_lines(&text));
+        if buffer.is_empty() {
+            buffer.push(String::new());
+        }
+        buffer.saved_hash = hash;
+        buffer.dirty = false;
+        if let Some(pane) = self.pane_states.get_mut(review_pane_id)
+            && let Some(review) = &mut pane.proofreading
+            && let Some(finding) = review.findings.get_mut(review.selected)
+        {
+            finding.status = ProofreadingActionStatus::Accepted;
+            finding.accepted_text = Some(replacement.clone());
+        }
+        self.refresh_proofreading_pane();
+        let replacement_range =
+            action.byte_range.start..action.byte_range.start + replacement.len();
+        self.follow_proofreading_source(review_pane_id, &action, replacement_range, &replacement)?;
+        self.message = "Suggestion applied · review stays focused · Ctrl+Z undoes it".into();
+        Ok(())
+    }
+    pub(super) fn ignore_selected_proofreading_finding(&mut self) -> bool {
+        let Some(pane) = self.focused_registered_pane_mut() else {
+            return false;
+        };
+        let Some(review) = &mut pane.proofreading else {
+            return false;
+        };
+        if let Some(finding) = review.findings.get_mut(review.selected) {
+            finding.status = ProofreadingActionStatus::Ignored;
+        }
+        let selected = review.selected;
+        pane.content = proofreading_review_text(review);
+        pane.scroll = selected.min(pane.content.lines().count().saturating_sub(1));
+        true
+    }
 }

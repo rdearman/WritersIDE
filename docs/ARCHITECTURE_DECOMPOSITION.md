@@ -786,3 +786,17 @@ Verification: terminal `cargo check` passed in 8.60 s. The focused
 `find_panel_` group passed 7 unit tests; the production PTY test
 `find_replace_fields_show_focus_caret_and_remain_editable_before_search_in_a_real_pty`
 passed in 10.67 s. No full-suite verification was run.
+
+### Spelling, grammar review, and thesaurus workflow extraction
+
+The `AppState` operations for spell-check occurrence management, source-pane
+identity, spelling corrections and suggestions, thesaurus replacement, and
+interactive grammar finding acceptance/ignore now live in the existing
+`proofreading_workflow.rs` subsystem. Provider analysis remains in its domain
+crates; this module owns terminal review lifecycle and buffer-safe interaction.
+No review commands or keyboard bindings changed.
+
+Verification: terminal `cargo check` passed. The spelling-focused unit group
+passed 13/13; proofreading identity/rebase/render tests passed 5/5. Production
+PTY grammar correction and spelling correction/reopen workflows passed 2/2
+(35.44 s combined). No full T4 run was started.
