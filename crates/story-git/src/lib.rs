@@ -3,7 +3,9 @@ use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
     process::{Command, Output},
+    time::Duration,
 };
+use story_process::{ProcessError, ProcessLimits};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -16,8 +18,16 @@ pub enum GitError {
     WrongRepository,
     #[error("invalid commit identifier")]
     InvalidCommit,
+    #[error("Git operation exceeded its {0:?} timeout and was terminated")]
+    Timeout(Duration),
+    #[error("Git output exceeded the configured {stream} limit ({limit} bytes)")]
+    OutputLimit { stream: &'static str, limit: usize },
 }
 pub type Result<T> = std::result::Result<T, GitError>;
+
+const GIT_TIMEOUT: Duration = Duration::from_secs(30);
+const GIT_STDOUT_LIMIT: usize = 64 * 1024 * 1024;
+const GIT_STDERR_LIMIT: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GitCommit {
@@ -211,7 +221,7 @@ impl GitHistory {
         .into_iter()
         .filter(|path| self.root.join(path).exists())
         .collect::<Vec<_>>();
-        let staged = self.output(&["diff", "--cached", "--name-only"])?;
+        let staged = self.snapshot_output(&["diff", "--cached", "--name-only"])?;
         for path in String::from_utf8_lossy(&staged.stdout).lines() {
             if !is_owned_path(path) {
                 return Err(GitError::Command(format!(
@@ -221,8 +231,8 @@ impl GitHistory {
         }
         let mut add = vec!["add", "-A", "--"];
         add.extend(paths.iter().copied());
-        self.run(&add)?;
-        match self.run(&["diff", "--cached", "--quiet"]) {
+        self.snapshot_run(&add)?;
+        match self.snapshot_run(&["diff", "--cached", "--quiet"]) {
             Ok(_) => return Ok(None),
             Err(GitError::Command(message)) if message.contains("exit status: 1") => {}
             Err(error) => return Err(error),
@@ -233,7 +243,7 @@ impl GitHistory {
             author.trim()
         };
         let user_config = format!("user.name={who}");
-        self.run(&[
+        self.snapshot_run(&[
             "-c",
             &user_config,
             "-c",
@@ -243,7 +253,7 @@ impl GitHistory {
             "-m",
             label,
         ])?;
-        let output = self.output(&["rev-parse", "HEAD"])?;
+        let output = self.snapshot_output(&["rev-parse", "HEAD"])?;
         let id = String::from_utf8_lossy(&output.stdout).trim().to_owned();
         Ok(Some(id))
     }
@@ -751,17 +761,204 @@ impl GitHistory {
         check(self.raw(args)?)
     }
     fn raw(&self, args: &[&str]) -> Result<Output> {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(&self.root)
-            .args(args)
-            .output()?;
-        Ok(output)
+        let mut command = git_command(&self.root, args);
+        run_bounded(
+            &mut command,
+            GIT_TIMEOUT,
+            GIT_STDOUT_LIMIT,
+            GIT_STDERR_LIMIT,
+        )
+    }
+    fn snapshot_run(&self, args: &[&str]) -> Result<Output> {
+        check(self.snapshot_raw(args)?)
+    }
+    fn snapshot_output(&self, args: &[&str]) -> Result<Output> {
+        self.snapshot_run(args)
+    }
+    fn snapshot_raw(&self, args: &[&str]) -> Result<Output> {
+        let filter_keys = self.snapshot_filter_config_keys()?;
+        let mut command = git_command(&self.root, &[]);
+        command
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", empty_git_config_path())
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_PAGER", "cat")
+            .env("PAGER", "cat")
+            .env("GIT_EDITOR", "false")
+            .arg("-c")
+            .arg(format!("core.hooksPath={}", disabled_hooks_path()))
+            .arg("-c")
+            .arg("core.fsmonitor=false");
+        // Disable every project-configured filter command for internal
+        // snapshots. Git stages the original bytes when filters are optional
+        // and fails closed when the project marked a filter required.
+        for key in filter_keys {
+            command.arg("-c").arg(format!("{key}="));
+        }
+        command.args(args);
+        run_bounded(
+            &mut command,
+            GIT_TIMEOUT,
+            GIT_STDOUT_LIMIT,
+            GIT_STDERR_LIMIT,
+        )
+    }
+    fn snapshot_filter_config_keys(&self) -> Result<Vec<String>> {
+        let mut command = git_command(
+            &self.root,
+            &[
+                "config",
+                "--local",
+                "--name-only",
+                "--get-regexp",
+                r"^filter\..*\.(clean|smudge|process|required)$",
+            ],
+        );
+        command
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", empty_git_config_path())
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
+            .env("GIT_TERMINAL_PROMPT", "0");
+        let output = run_bounded(
+            &mut command,
+            Duration::from_secs(5),
+            1024 * 1024,
+            1024 * 1024,
+        )?;
+        if output.status.code() == Some(1) && output.stdout.is_empty() {
+            return Ok(Vec::new());
+        }
+        check(output.clone())?;
+        let mut keys = output
+            .stdout
+            .split(|byte| *byte == b'\n')
+            .filter(|line| !line.is_empty())
+            .map(|line| {
+                std::str::from_utf8(line)
+                    .map(str::trim)
+                    .map(str::to_owned)
+                    .map_err(|_| GitError::Command("Git filter configuration is not UTF-8".into()))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        for key in &keys {
+            let Some(rest) = key.strip_prefix("filter.") else {
+                return Err(GitError::Command(
+                    "invalid Git filter configuration key".into(),
+                ));
+            };
+            let Some((name, setting)) = rest.rsplit_once('.') else {
+                return Err(GitError::Command(
+                    "invalid Git filter configuration key".into(),
+                ));
+            };
+            if name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+                || !matches!(setting, "clean" | "smudge" | "process" | "required")
+            {
+                return Err(GitError::Command(
+                    "invalid Git filter configuration key".into(),
+                ));
+            }
+        }
+        keys.sort();
+        keys.dedup();
+        Ok(keys)
     }
     fn output(&self, args: &[&str]) -> Result<Output> {
         self.run(args)
     }
 }
+
+fn git_command(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    command.arg("-C").arg(root).args(args);
+    command
+}
+
+#[cfg(unix)]
+fn disabled_hooks_path() -> &'static str {
+    "/dev/null"
+}
+
+#[cfg(windows)]
+fn disabled_hooks_path() -> &'static str {
+    "NUL"
+}
+
+#[cfg(unix)]
+fn empty_git_config_path() -> &'static str {
+    "/dev/null"
+}
+
+#[cfg(windows)]
+fn empty_git_config_path() -> &'static str {
+    "NUL"
+}
+
+fn run_bounded(
+    command: &mut Command,
+    timeout: Duration,
+    stdout_limit: usize,
+    stderr_limit: usize,
+) -> Result<Output> {
+    story_process::run_bounded(
+        command,
+        None,
+        ProcessLimits {
+            timeout,
+            stdout_bytes: stdout_limit,
+            stderr_bytes: stderr_limit,
+        },
+    )
+    .map_err(|error| match error {
+        ProcessError::Launch(error) => GitError::Launch(error),
+        ProcessError::Timeout(duration) => GitError::Timeout(duration),
+        ProcessError::OutputLimit { stream, limit } => GitError::OutputLimit { stream, limit },
+        ProcessError::Worker(message) => GitError::Command(message),
+    })
+}
+
+#[cfg(test)]
+mod bounded_process_tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[cfg(unix)]
+    #[test]
+    fn bounded_process_runner_times_out_and_cleans_up_the_process_group() {
+        let started = Instant::now();
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 10"]);
+        assert!(matches!(
+            run_bounded(&mut command, Duration::from_millis(150), 1024, 1024),
+            Err(GitError::Timeout(duration)) if duration == Duration::from_millis(150)
+        ));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bounded_process_runner_caps_captured_output() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "printf 123456789"]);
+        assert!(matches!(
+            run_bounded(&mut command, Duration::from_secs(2), 4, 1024),
+            Err(GitError::OutputLimit {
+                stream: "stdout",
+                limit: 4
+            })
+        ));
+    }
+}
+
 fn check(output: Output) -> Result<Output> {
     if output.status.success() {
         Ok(output)
@@ -882,6 +1079,86 @@ const OWNED_PATHS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    fn executable_file(path: &Path, contents: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, contents).unwrap();
+        let mut permissions = std::fs::metadata(path).unwrap().permissions();
+        permissions.set_mode(0o700);
+        std::fs::set_permissions(path, permissions).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn internal_snapshot_does_not_execute_project_pre_commit_hook() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        std::fs::create_dir_all(project.join("manuscript")).unwrap();
+        std::fs::write(project.join("project.toml"), "title = 'Hook safety'\n").unwrap();
+        std::fs::write(project.join("manuscript/one.md"), "first\n").unwrap();
+        let history = GitHistory::open(project).unwrap();
+        history.snapshot("initial", "Tester").unwrap();
+
+        let hook_marker = project.join("hook-ran");
+        let hook_directory = project.join(".git/hooks");
+        std::fs::create_dir_all(&hook_directory).unwrap();
+        executable_file(
+            &hook_directory.join("pre-commit"),
+            &format!("#!/bin/sh\nprintf ran > '{}'\n", hook_marker.display()),
+        );
+        std::fs::write(project.join("manuscript/one.md"), "second\n").unwrap();
+
+        assert!(history.snapshot("second", "Tester").unwrap().is_some());
+        assert!(!hook_marker.exists(), "project pre-commit hook executed");
+        assert!(
+            history
+                .read_file_at(&history.head_commit().unwrap(), "manuscript/one.md")
+                .unwrap()
+                .starts_with(b"second")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn internal_snapshot_does_not_execute_project_clean_filter() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        std::fs::create_dir_all(project.join("manuscript")).unwrap();
+        std::fs::write(project.join("project.toml"), "title = 'Filter safety'\n").unwrap();
+        std::fs::write(project.join("manuscript/one.txt"), "first\n").unwrap();
+        let history = GitHistory::open(project).unwrap();
+        history.snapshot("initial", "Tester").unwrap();
+
+        let filter_marker = project.join("filter-ran");
+        std::fs::write(
+            project.join("manuscript/.gitattributes"),
+            "*.txt filter=wideaudit\n",
+        )
+        .unwrap();
+        std::fs::write(project.join("manuscript/one.txt"), "second\n").unwrap();
+        let config = Command::new("git")
+            .arg("-C")
+            .arg(project)
+            .args(["config", "--local", "filter.wideaudit.clean"])
+            .arg(format!("printf ran > '{}'; cat", filter_marker.display()))
+            .output()
+            .unwrap();
+        assert!(config.status.success());
+
+        let commit = history
+            .snapshot("filter test", "Tester")
+            .expect("optional filters must not block WIDE snapshots")
+            .expect("changed manuscript content must be committed");
+        assert!(!filter_marker.exists(), "project clean filter executed");
+        assert!(
+            history
+                .read_file_at(&commit, "manuscript/one.txt")
+                .unwrap()
+                .starts_with(b"second")
+        );
+    }
+
     #[test]
     fn auto_snapshot_policy_validates_interval_and_tracks_due_time() {
         assert!(AutoSnapshotPolicy::new(Some(0)).is_err());

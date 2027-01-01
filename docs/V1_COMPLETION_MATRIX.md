@@ -102,3 +102,27 @@ critical production gate failed earlier in a character-reference menu journey,
 so there is no new package or full-gate pass. Update this matrix alongside each
 functional increment and replace provisional scope summaries when the
 canonical B01–B66 source is restored to the repository.
+
+## Independent security and reliability audit follow-up
+
+The 31 December review in `docs/WIDE_Audit.md` identified cross-cutting risks
+that do not replace the B01–B67 feature rows above. Priorities below are for
+triage; automated verification is distinct from human acceptance.
+
+| Audit ID | Priority | Related requirement areas | Current disposition and next action |
+|---|---|---|---|
+| WIDE-01 | P1 security | B61, B67 | Loopback browser mutations have Host/Origin checks but no caller capability. Add per-session authorization before treating browser editing as safe against other local processes; preserve local-only operation. |
+| WIDE-02 | P0 privacy | B27, B29, B60 | Corrected in the current source: Ollama and LanguageTool clients disable redirects and proxies and reject 3xx responses. Focused loopback sentinel tests passed, verifying a redirect destination receives no manuscript request. Automated verification is complete for this correction; release qualification and human acceptance remain separate. |
+| WIDE-03 | P0 integrity | B40, B65 | Corrected for internal Git snapshots: snapshot commands isolate system/global Git config, remove inherited Git config overrides, disable hooks/fsmonitor and configured filters, and use bounded execution. Eleven story-git tests pass, including hook/filter sentinels and persisted manuscript bytes. Explicit author Git operations retain their existing behavior. |
+| WIDE-04 | P2 reliability | B61, B65 | Browser server remains serial and may be held by slow local connections. Bound connection/request lifetimes and resource counts if browser planning is within the release operational boundary. |
+| WIDE-05 | P1 reliability | B41, B54, B55, B67 | Corrected for retained non-interactive Git, generated-PDF/Kindle inspection and print subprocess paths using the shared `story-process` runner. It enforces deadlines, bounded output and Unix process-group cleanup; borrowed stdin avoids copying complete PDFs. Runner (3), Git (11), generated-output (10 serial), and printer regression tests pass. Residual: Windows descendant-tree termination is not guaranteed; one parallel ETXTBSY observation passed when isolated, serial, and in a subsequent parallel rerun. |
+| WIDE-06 | P2 security | B67 | Plugin state parent symlinks and PATH-selected sandbox tools need component-wise path validation and trusted executable resolution; preserve current explicit trusted-unsandboxed choice. |
+| WIDE-07 | P2 supply chain | B65, B66 | CI uses mutable action/toolchain references and inconsistent locked Cargo commands. Pin reviewed dependencies and use locked commands in a separate CI hardening increment. |
+| WIDE-08 | P3 observability | B40, B65 | Privacy-preserving diagnostic events exist, but there are no bounded operational counters/status for backup, process and plugin degradation. Add only where it improves author recovery and do not log manuscript text. |
+| WIDE-09 | P1 reliability | B65 | Decomposition remains active: the terminal root is now 2,921,375 bytes / 69,856 lines, versus the 141,620-line captured baseline. Kernel logs confirm five rustfmt OOM kills at 42.2–43.7 GiB RSS; logs do not establish invocation overlap or exact command. Current full-workspace format check passes in 3.91 s at 168,272 KiB RSS. Prior evidence points at rustfmt check-mode diff construction on the large unformatted file; source splitting alone is not claimed as the fix. Continue modular extraction under the approved architecture objective. |
+| WIDE-10 | P2 performance | B10, B21–B25, B30, B65 | Representative large-project latency and query-plan budgets are not established. Collect synthetic benchmarks for latency/memory and optimize only demonstrated hot paths. |
+
+The historical 39-workflow production gate reached nine passes and failed in
+the three-pane authoring PTY at menu navigation; the failure remains
+unresolved and was not rerun in this audit correction. No complete critical
+gate or T4 qualification was performed here, and no UAT package was produced.

@@ -1062,7 +1062,7 @@ fn generated_kindle_text(
     extension: &str,
     converter: &std::ffi::OsStr,
 ) -> std::result::Result<Option<String>, String> {
-    use std::process::{Command, Stdio};
+    use std::{io::Read, process::Command};
 
     let staging = tempfile::Builder::new()
         .prefix("wide-output-check-")
@@ -1076,23 +1076,41 @@ fn generated_kindle_text(
     std::fs::write(&input_path, bytes)
         .map_err(|error| format!("stage generated {extension} for local inspection: {error}"))?;
 
-    let output = match Command::new(converter)
+    let mut command = Command::new(converter);
+    command
         .arg(&input_path)
         .arg(&output_path)
-        .env("CALIBRE_CONFIG_DIRECTORY", &config_path)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-    {
+        .env("CALIBRE_CONFIG_DIRECTORY", &config_path);
+    let output = match story_process::run_bounded(
+        &mut command,
+        None,
+        story_process::ProcessLimits {
+            timeout: std::time::Duration::from_secs(120),
+            stdout_bytes: 1024 * 1024,
+            stderr_bytes: 1024 * 1024,
+        },
+    ) {
         Ok(output) => output,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("start local ebook-convert: {error}")),
+        Err(story_process::ProcessError::Launch(error))
+            if error.kind() == std::io::ErrorKind::NotFound =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(format!("run local ebook-convert: {error}")),
     };
     if !output.status.success() {
         return Ok(None);
     }
-    let bytes = std::fs::read(&output_path)
+    const MAX_EXTRACTED_TEXT_BYTES: u64 = 16 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    std::fs::File::open(&output_path)
+        .map_err(|error| format!("open local ebook-convert text output: {error}"))?
+        .take(MAX_EXTRACTED_TEXT_BYTES + 1)
+        .read_to_end(&mut bytes)
         .map_err(|error| format!("read local ebook-convert text output: {error}"))?;
+    if bytes.len() as u64 > MAX_EXTRACTED_TEXT_BYTES {
+        return Err("local ebook-convert text output exceeded the 16 MiB inspection limit".into());
+    }
     let text = String::from_utf8(bytes)
         .map_err(|error| format!("local ebook-convert text is not UTF-8: {error}"))?;
     Ok(Some(text))
@@ -1102,35 +1120,27 @@ fn generated_pdf_text(
     bytes: &[u8],
     extractor: &std::ffi::OsStr,
 ) -> std::result::Result<Option<String>, String> {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
+    use std::process::Command;
 
-    let mut child = match Command::new(extractor)
-        .args(["-enc", "UTF-8", "-", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        Ok(child) => child,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("start local PDF text extractor: {error}")),
+    let mut command = Command::new(extractor);
+    command.args(["-enc", "UTF-8", "-", "-"]);
+    let output = match story_process::run_bounded(
+        &mut command,
+        Some(bytes),
+        story_process::ProcessLimits {
+            timeout: std::time::Duration::from_secs(30),
+            stdout_bytes: 16 * 1024 * 1024,
+            stderr_bytes: 1024 * 1024,
+        },
+    ) {
+        Ok(output) => output,
+        Err(story_process::ProcessError::Launch(error))
+            if error.kind() == std::io::ErrorKind::NotFound =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(format!("run local PDF text extractor: {error}")),
     };
-    let write_result = child
-        .stdin
-        .take()
-        .ok_or_else(|| "local PDF text extractor did not accept input".to_owned())?
-        .write_all(bytes);
-    if let Err(error) = write_result {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(format!(
-            "send generated PDF to local text extractor: {error}"
-        ));
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|error| format!("read local PDF text extractor result: {error}"))?;
     if !output.status.success() {
         return Err("local PDF text extraction failed".into());
     }

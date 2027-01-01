@@ -4,7 +4,6 @@
 //! callers decide when to run them and how to present success or failure.
 
 use std::{
-    io::Write,
     path::Path,
     process::{Command, Stdio},
 };
@@ -18,35 +17,26 @@ pub(super) fn submit_pdf_to_printer_command(
     pdf: &[u8],
     title: &str,
 ) -> Result<String, String> {
-    let mut child = Command::new(command)
-        .arg("-t")
-        .arg(title)
-        .arg("-")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                "No CUPS-compatible `lp` command is installed; save the PDF using Enter instead"
-                    .to_owned()
-            } else {
-                format!("Could not start `lp`: {error}")
-            }
-        })?;
-    let Some(mut stdin) = child.stdin.take() else {
-        return Err("The `lp` process did not accept PDF input".into());
-    };
-    if let Err(error) = stdin.write_all(pdf) {
-        drop(stdin);
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(format!("Could not send the compiled PDF to `lp`: {error}"));
-    }
-    drop(stdin);
-    let output = child
-        .wait_with_output()
-        .map_err(|error| format!("Could not read the `lp` result: {error}"))?;
+    let mut child = Command::new(command);
+    child.arg("-t").arg(title).arg("-");
+    let output = story_process::run_bounded(
+        &mut child,
+        Some(pdf),
+        story_process::ProcessLimits {
+            timeout: std::time::Duration::from_secs(30),
+            stdout_bytes: 1024 * 1024,
+            stderr_bytes: 1024 * 1024,
+        },
+    )
+    .map_err(|error| match error {
+        story_process::ProcessError::Launch(error)
+            if error.kind() == std::io::ErrorKind::NotFound =>
+        {
+            "No CUPS-compatible `lp` command is installed; save the PDF using Enter instead"
+                .to_owned()
+        }
+        error => format!("Could not run `lp`: {error}"),
+    })?;
     if !output.status.success() {
         let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         return Err(if detail.is_empty() {

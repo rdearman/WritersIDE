@@ -5022,6 +5022,7 @@ dependencies = [
  "story-import",
  "story-ollama",
  "story-pipeline",
+ "story-process",
  "story-reading",
  "story-storage",
  "tempfile",
@@ -5065,7 +5066,9 @@ dependencies = [
 name = "story-git"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "serde",
+ "story-process",
  "tempfile",
  "thiserror 2.0.21",
  "toml",
@@ -5126,6 +5129,15 @@ dependencies = [
  "thiserror 2.0.21",
  "toml",
  "uuid",
+]
+
+[[package]]
+name = "story-process"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -6784,6 +6796,7 @@ dependencies = [
  "story-ollama",
  "story-pipeline",
  "story-plugin-host",
+ "story-process",
  "story-reading",
  "story-series",
  "story-storage",

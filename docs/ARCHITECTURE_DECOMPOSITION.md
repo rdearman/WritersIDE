@@ -617,3 +617,88 @@ passed, as did the production PTY workflow
 (6.59 s). No full T4 or UAT package was run. The module remains coupled to
 `AppState` while related operation groups are progressively moved behind
 smaller service interfaces.
+
+### Audit response: local HTTP, Git snapshots, and bounded processes
+
+The 2026-12-31 kernel log confirms repeated `rustfmt` OOM kills, including
+processes with RSS of 42,273,664 KiB (20:55), 43,735,764 KiB (20:58),
+42,214,508 KiB (21:01), 42,341,244 KiB (21:05), and 42,179,484 KiB (21:16).
+The log identifies the killed process and RSS, but does not identify the
+invoking command line or establish whether multiple formatter invocations
+overlapped. No build, test, or formatter process was active during the
+2027-01-01 inspection. At that point the host reported 46 GiB RAM, about 37
+GiB available, 4.3 GiB swap occupied, and 3.7 GiB swap free; the project
+filesystem had 35 GiB free. No system limits or configuration were changed.
+
+`main.rs` is 69,856 lines / 2,921,375 bytes at this checkpoint, down from the
+captured 141,620-line baseline. The latest timed full-workspace formatter
+check, `/usr/bin/time -v cargo fmt --all -- --check`, passed in 3.91 seconds
+with 168,272 KiB maximum RSS and no swaps. This demonstrates the current
+formatter invocation is bounded in this state. It does not establish that
+source-file splitting alone caused the improvement or identify the exact
+historical rustfmt allocation path. The preceding documented formatter
+measurement was about 170 MiB. Compilation and test builds below were run
+serially with one Cargo job. Their durations are recorded, but their peak RSS
+was not captured in this checkpoint, so no compilation/test memory figure is
+claimed.
+
+The WIDE-02 local clients refuse redirects and bypass proxy configuration.
+Ollama and LanguageTool loopback tests each submitted a sentinel manuscript
+string to a redirecting local endpoint and verified the second local endpoint
+received no connection. Both passed. A sandbox attempt initially failed at
+socket bind with `PermissionDenied`; the same existing loopback tests passed
+with the narrowly approved local-test execution.
+
+Internal Git snapshot operations isolate system/global Git configuration,
+remove inherited Git configuration overrides, disable hooks and project
+filters, and run under bounded execution. Synthetic pre-commit-hook and
+clean-filter tests passed; the latter now requires the changed manuscript
+bytes to appear in the created commit instead of accepting an errored
+snapshot. Non-snapshot Git functionality retains its existing behavior.
+
+The new `story-process` crate centralizes bounded non-interactive process
+execution. It drains stdout/stderr concurrently while retaining only configured
+limits, writes optional stdin concurrently, applies a deadline, and terminates
+the isolated process group on Unix at timeout or when descendants retain pipes.
+Git history, PDF/Kindle publication inspection, and the terminal print handoff
+use it. The publication checks allow 30 seconds for `pdftotext`, 120 seconds
+for `ebook-convert`, cap captured output at 1 MiB per stream, and cap extracted
+text at 16 MiB. Printing has a 30-second limit and 1 MiB per output stream.
+Input is borrowed by the runner rather than copied. Interactive plugin
+terminal handoffs retain their specialised cancellable process lifecycle.
+
+Verification for this audit increment:
+
+- `cargo check --locked --offline -p story-process -p story-git -p story-app
+  -p writers-ide-terminal` passed; the final warm check completed in 4.25 s.
+- `cargo test --locked --offline -p story-process`: 3 passed, including
+  timeout, descendant cleanup, bounded output, and blocked-stdin timeout.
+- `cargo test --locked --offline -p story-git`: 11 passed, including hook and
+  filter non-execution and snapshot persistence.
+- `cargo test --locked --offline -p story-app generated_ --
+  --test-threads=1`: 10 passed in 21.53 s. A preceding default-parallel run
+  had one `ETXTBSY` spawn failure in the synthetic PDF extractor test; that
+  test passed alone, in the serial group, and in a subsequent default-parallel
+  group. The source was not changed to hide or weaken the failure. Its cause
+  remains unconfirmed, so preserve it as a rare concurrency observation.
+- `cargo test --locked --offline -p writers-ide-terminal
+  system_print_surfaces_spooler_failure_without_consuming_the_document`: 1
+  passed; test execution took 0.01 s after a 2m28s test-binary rebuild.
+- Ollama and LanguageTool redirect-denial tests passed individually. No full
+  workspace/T4 qualification or UAT package was run.
+
+Remaining WIDE-05 limits: on non-Unix platforms the runner can terminate the
+direct child but does not yet use a platform job object to guarantee
+descendant-tree termination. External commands used only inside test code are
+not routed through this runtime helper. The observed single `ETXTBSY` in a
+parallel generated-output test group is recorded as an unresolved
+test-concurrency observation, not an application pass or a confirmed product
+regression.
+
+This security/process increment does not finish the decomposition. The
+terminal composition root is still 69,856 lines; `pane_management.rs`,
+`outline_operations.rs`, and several other extracted modules still depend
+broadly on `AppState`. Continue extracting cohesive responsibilities and
+narrowing service interfaces. The current full-workspace formatter check is
+well below the historic OOM peak, while the historical root cause remains
+unconfirmed.
