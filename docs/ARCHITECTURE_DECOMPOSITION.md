@@ -3458,6 +3458,14 @@ they are migrated; source reference counts alone do not provide that evidence.
 The layout overlay no longer accepts `AppState`; it receives the computed
 workspace rectangle and immutable picker projection directly.
 
+`docs/APP_STATE_ACCESS_INVENTORY.csv` now records every current field, an
+owner hint, candidate read/assignment/mutator counts and the source modules
+that mention it. Regenerate it with
+`python3 tools/app_state_access_inventory.py --output docs/APP_STATE_ACCESS_INVENTORY.csv`.
+The scan is deliberately labelled heuristic: receiver names and method names
+do not prove Rust types, control flow or ownership. Human review of the listed
+call sites remains part of each field's migration.
+
 The migration will be incremental and behavior-preserving:
 
 1. Establish a per-field owner inventory, including current readers, writers,
@@ -3497,6 +3505,24 @@ story-app` passed (7.42 s after the corrected explicit imports), and
 `chronology_is_disabled_by_default_and_preferences_survive_reopen_and_relocation`
 passed (1/1, 1.02 s), covering optional chronology, deadlines, date/time edits,
 backup, relocation and reopen. No full T4 or UAT package was started.
+
+### Story-app project policy boundary
+
+Project-local Unicode input policy, language and word-count policy use cases
+now reside in `crates/story-app/src/project_preferences.rs`. The policy file
+format and validation flow moved with its operations; public `WriterApp`
+method signatures are unchanged. This module uses the existing application
+façade and storage service and does not duplicate durable project settings.
+`cargo check -p story-app` passed (2.24 s), and the relocation/reopen/validation
+test `unicode_hygiene_policy_is_project_local_validated_and_survives_relocation`
+passed (1/1, 2.50 s). The app root is now 19,790 lines; the two extracted
+modules are 174 and 98 lines. No full T4 or UAT package was started.
+
+The generated field inventory is checked in at
+`docs/APP_STATE_ACCESS_INVENTORY.csv` (144 rows plus header). It is a static
+reader/writer candidate map, not a reason to change every listed field
+independently. The ongoing migration groups fields by lifecycle owner and
+reduces cross-subsystem access at those seams.
 
 ### Architecture guardrails
 

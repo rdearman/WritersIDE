@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Generate a static AppState field/access inventory for architecture work.
+
+The reader/writer columns are syntax-based candidates, not a Rust AST proof.
+Review their call sites before assigning ownership or claiming exclusivity.
+"""
+
+import argparse
+import csv
+from pathlib import Path
+import re
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "apps/terminal/src"
+OWNER_HINTS = {
+    "app": "WriterApp / project application façade",
+    "editor": "DocumentBuffers",
+    "pane_navigation": "PaneNavigationState",
+    "pane_states": "PaneStates",
+}
+MUTATING_METHODS = re.compile(
+    r"^\s*\.\s*(?:append|clear|drain|extend|insert|pop|push|remove|retain|"
+    r"sort|take|truncate|try_reserve|resize|replace)\s*\("
+)
+
+
+def app_state_fields(source: str) -> list[str]:
+    start = source.index("struct AppState {") + len("struct AppState {")
+    depth = 1
+    index = start
+    while depth:
+        if source[index] == "{":
+            depth += 1
+        elif source[index] == "}":
+            depth -= 1
+        index += 1
+    return [
+        match.group(1)
+        for line in source[start : index - 1].splitlines()
+        if (match := re.match(r"\s{4}([A-Za-z_]\w*)\s*:", line))
+    ]
+
+
+def candidate_accesses(field: str, text: str) -> tuple[int, int, int]:
+    access = re.compile(r"\b(?:state|s|self|app_state)\s*\.\s*" + re.escape(field) + r"\b")
+    reads = direct_writes = mutator_calls = 0
+    for match in access.finditer(text):
+        tail = text[match.end() :]
+        if re.match(r"\s*(?:=|\+=|-=|\*=|/=|\|=|&=|\^=)", tail):
+            direct_writes += 1
+        elif MUTATING_METHODS.match(tail):
+            mutator_calls += 1
+        else:
+            reads += 1
+    return reads, direct_writes, mutator_calls
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, help="write CSV here instead of stdout")
+    args = parser.parse_args()
+
+    fields = app_state_fields((SOURCE / "main.rs").read_text(encoding="utf-8"))
+    modules = [
+        (path, path.read_text(encoding="utf-8", errors="replace"))
+        for path in sorted(SOURCE.rglob("*.rs"))
+    ]
+    output = args.output.open("w", encoding="utf-8", newline="") if args.output else sys.stdout
+    try:
+        writer = csv.writer(output, lineterminator="\n")
+        writer.writerow(
+            [
+                "field",
+                "current_owner_hint",
+                "read_or_uncertain_accesses",
+                "direct_assignment_candidates",
+                "mutating_method_candidates",
+                "access_modules",
+                "direct_write_candidate_modules",
+                "scope_note",
+            ]
+        )
+        for field in fields:
+            access_modules = []
+            write_modules = []
+            totals = [0, 0, 0]
+            for path, text in modules:
+                counts = candidate_accesses(field, text)
+                if sum(counts):
+                    relative = path.relative_to(ROOT).as_posix()
+                    access_modules.append(relative)
+                    totals = [a + b for a, b in zip(totals, counts)]
+                    if counts[1] or counts[2]:
+                        write_modules.append(relative)
+            writer.writerow(
+                [
+                    field,
+                    OWNER_HINTS.get(field, "unassigned; review call sites"),
+                    totals[0],
+                    totals[1],
+                    totals[2],
+                    ";".join(access_modules),
+                    ";".join(write_modules),
+                    "static syntax candidates; validate against Rust control flow and receiver types",
+                ]
+            )
+    finally:
+        if args.output:
+            output.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
