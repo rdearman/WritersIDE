@@ -3210,3 +3210,13 @@ the prior root implementation, so this extraction has no identified code-path
 delta explaining the assertion; baseline status remains unverified and the
 behavior needs a separate focused investigation. Formatting passed. No full T4
 run or UAT package was started.
+
+### Workspace refresh projection
+
+Workspace data refresh and scene-catalog reconciliation now reside in
+`workspace_refresh.rs`. The extraction keeps stable selection anchors across
+changing workspace lists and still obtains domain records from the existing
+application services. Serial `cargo check` passed in 8.83 s; eight focused
+refresh-related unit regressions passed (8/8; 6.24 s) after a 2m24s serial
+test-target rebuild. Formatting passed. No full T4 run or UAT package was
+started.
