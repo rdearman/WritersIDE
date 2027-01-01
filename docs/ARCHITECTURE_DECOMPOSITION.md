@@ -1550,3 +1550,19 @@ terminal cargo check passed in 8.22 seconds. Existing integration regressions
 and `tests::outline::empty_outline_reference_explains_first_structural_actions`
 passed 1/1 each; test compilation took 1m43s and execution took 1.03s and
 0.77s respectively. No full T4 run or UAT package was started.
+
+### Project status, publication inclusion, and metadata analytics extraction
+
+Scene status, manuscript/structural publication inclusion, structural custom
+metadata completeness, stable metadata-owner resolution and owner drill-down
+now live in `analytics_project_reports.rs`. The common percentage helper and
+analytics navigation dispatcher remain shared at the application boundary;
+this module has no duplicate data model or persistence path.
+
+`main.rs` is 45,877 lines and `analytics_project_reports.rs` is 480 lines.
+Serial terminal cargo check passed in 21.50 seconds during the first compile
+of this increment. Existing metadata report tests
+`tests::analytics::analytics_custom_metadata_reports_applicable_owner_denominators`
+and `tests::analytics::analytics_required_metadata_reports_only_missing_applicable_owner_values`
+passed 1/1 each; test compilation took 2m17s, and executions took 0.76s and
+0.71s. No full T4 run or UAT package was started.
