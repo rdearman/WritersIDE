@@ -8728,7 +8728,12 @@ def main():
             os.write(master, b"\r")
             if not wait_for_pane_title(2, "Scratch buffer", timeout=3.0):
                 raise AssertionError("closing Pane 2's clean scene buffer did not expose its scratch buffer")
-            os.write(master, b"UNSAVED-OUTLINE-PEER")
+            # Separate the final key from the text burst so the PTY has time
+            # to dispatch preceding key events before the assertion polls the
+            # terminal. A single 20-byte write repeatedly lost its last byte.
+            os.write(master, b"UNSAVED-OUTLINE-PEE")
+            read_for(0.1)
+            os.write(master, b"R")
             if not wait_for_pane_fragments(2, ("UNSAVED-OUTLINE-PEER",), timeout=2.0):
                 raise AssertionError("Pane 2 scratch buffer did not accept unsaved test text")
             os.write(master, b"\x1c1\r")

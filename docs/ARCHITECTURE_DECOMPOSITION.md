@@ -542,6 +542,30 @@ full T4 or UAT package was run. The existing session module remains a sizeable
 cohesive subsystem; its `super::*` import is recorded as coupling to narrow in
 follow-up boundary work.
 
+### Pane identity and lifecycle extraction
+
+The `AppState` methods that resolve focused pane and buffer identities, route
+focus to existing document views, synchronize layout state, create/split and
+resize panes, close buffers, and maximize/restore panes now live in
+`apps/terminal/src/pane_management.rs`. `pane_layout.rs` continues to own
+layout-tree geometry and validation; `pane_registry.rs` continues to own
+pane/buffer state structures; the new module owns application transitions
+across those existing boundaries.
+
+Terminal compilation and the unit test
+`splitting_a_registered_pane_preserves_its_identity_and_view_state` passed.
+The production three-pane author journey
+`production_pty_three_pane_author_journey_preserves_outline_editors_and_clipboard`
+passed in 205.99 s with its full original persistence and independence
+assertions. Three earlier runs failed because the PTY harness sent a 20-byte
+typing burst and consistently omitted its final byte before the 2 s visual
+assertion. Pacing that final byte as a separate write made the unchanged
+assertion pass. This was classified as a test-harness input timing defect;
+the harness update and successful full journey are recorded here. No full T4
+or UAT package was run. The new pane-management module uses a broad parent
+import and remains coupled to `AppState`; this is an incremental transition
+boundary, not a claim that pane management is already independently buildable.
+
 ### Spelling and proofreading workflow extraction
 
 The spelling/proofreading `AppState` workflow methods (finding selection,
