@@ -150,8 +150,8 @@ impl AppState {
         onboarding::store(&self.tutorial_preferences_path, &preferences)?;
         self.help_panel = None;
         let recent = self
-            .recent_projects_path
-            .as_deref()
+            .recent_projects
+            .path()
             .map(load_recent_projects)
             .transpose()?
             .unwrap_or_default();
@@ -183,11 +183,7 @@ impl AppState {
             }
             let original = PathBuf::from(progress.return_project);
             if self.app.project_root().canonicalize()? != original.canonicalize()? {
-                let recent_projects_path = self.recent_projects_path.take();
-                let switched =
-                    self.switch_to_project(original, "Restarting tutorial from step one".into());
-                self.recent_projects_path = recent_projects_path;
-                switched?;
+                self.switch_to_project(original, "Restarting tutorial from step one".into())?;
             }
         }
         self.begin_tutorial(track)
@@ -275,11 +271,7 @@ impl AppState {
             verified_actions: BTreeSet::new(),
         });
         onboarding::store(&preferences_path, &preferences)?;
-        let recent_projects_path = self.recent_projects_path.take();
-        let switched =
-            self.switch_to_open_project(demo_path, demo, "Tutorial sample opened".into());
-        self.recent_projects_path = recent_projects_path;
-        switched?;
+        self.switch_to_open_project(demo_path, demo, "Tutorial sample opened".into())?;
         // The first tutorial lesson explicitly teaches navigation from the
         // dashboard; project-type defaults apply to normal project opening,
         // while the lesson must begin in its documented practice context.
@@ -299,13 +291,10 @@ impl AppState {
         if self.editor.has_dirty_buffers() {
             self.save_all_before_transition("Leaving the tutorial")?;
         }
-        let recent_projects_path = self.recent_projects_path.take();
-        let switched = self.switch_to_project(
+        self.switch_to_project(
             PathBuf::from(progress.return_project),
             "Tutorial paused · Help > Resume Tutorial returns to this step".into(),
-        );
-        self.recent_projects_path = recent_projects_path;
-        switched?;
+        )?;
         self.refresh_tutorial_progress_label();
         self.help_panel = None;
         Ok(())
@@ -460,11 +449,7 @@ impl AppState {
         let current_path = self.app.project_root().canonicalize().ok();
         let target_path = demo_path.canonicalize()?;
         if current_path.as_ref() != Some(&target_path) {
-            let recent_projects_path = self.recent_projects_path.take();
-            let switched =
-                self.switch_to_project(demo_path, "Resumed the disposable tutorial project".into());
-            self.recent_projects_path = recent_projects_path;
-            switched?;
+            self.switch_to_project(demo_path, "Resumed the disposable tutorial project".into())?;
         }
         if !self.restore_tutorial_context(next_action, demo_scene.as_deref())? {
             return Ok(());
@@ -535,10 +520,7 @@ impl AppState {
             self.tutorial_progress_label = None;
             self.help_panel = None;
             self.message = "Tutorial complete · your original project is unchanged".into();
-            let recent_projects_path = self.recent_projects_path.take();
-            let switched = self.switch_to_project(original, "Returned from tutorial".into());
-            self.recent_projects_path = recent_projects_path;
-            switched?;
+            self.switch_to_project(original, "Returned from tutorial".into())?;
             return Ok(());
         } else {
             progress.step += 1;

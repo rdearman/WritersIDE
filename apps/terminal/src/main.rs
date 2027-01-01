@@ -312,6 +312,8 @@ mod project_transition_state;
 use project_transition_state::ProjectTransitionState;
 mod project_session_state;
 use project_session_state::ProjectSessionState;
+mod recent_projects_state;
+use recent_projects_state::RecentProjectsState;
 mod project_persistence;
 #[cfg(test)]
 mod project_persistence_tests;
@@ -1236,7 +1238,7 @@ struct AppState {
     series_form: Option<SeriesActionForm>,
     book_type_dialog: Option<story_core::BookType>,
     recent_project_picker: Option<RecentProjectPicker>,
-    recent_projects_path: Option<PathBuf>,
+    recent_projects: RecentProjectsState,
     /// Shared last-used directory for every file-browser workflow. The
     /// selected directory is retained across cancellation and command changes.
     file_browser_location: FileBrowserLocationState,
@@ -5482,7 +5484,7 @@ impl AppState {
             series_form: None,
             book_type_dialog: None,
             recent_project_picker: None,
-            recent_projects_path: None,
+            recent_projects: RecentProjectsState::default(),
             file_browser_location: FileBrowserLocationState::default(),
             file_browser: None,
             grammar_worker: None,
@@ -12061,8 +12063,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             s.mark_welcome_seen(false)?;
                             s.help_panel = None;
                             let last = s
-                                .recent_projects_path
-                                .as_deref()
+                                .recent_projects
+                                .path()
                                 .map(load_recent_projects)
                                 .transpose()?
                                 .unwrap_or_default()

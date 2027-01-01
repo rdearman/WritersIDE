@@ -135,7 +135,7 @@ impl AppState {
         binding_warning: String,
         notice: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let recent_projects_path = self.recent_projects_path.clone();
+        let recent_projects_path = self.recent_projects.copied_path();
         let last_file_browser_directory = self
             .file_browser_location
             .last_directory()
@@ -150,7 +150,7 @@ impl AppState {
             next.app.get_project()?.book_type,
         ));
         next.project_session.set_temporary(is_staged_project(&path));
-        next.recent_projects_path = recent_projects_path.clone();
+        next.recent_projects.set_path(recent_projects_path.clone());
         next.file_browser_location
             .remember(last_file_browser_directory);
         next.command_bindings = command_bindings;
@@ -529,7 +529,7 @@ impl AppState {
         Ok(())
     }
     pub(super) fn open_recent_project_picker(&mut self) {
-        let Some(path) = self.recent_projects_path.as_deref() else {
+        let Some(path) = self.recent_projects.path() else {
             self.message = "Recent projects are unavailable in this session".into();
             return;
         };

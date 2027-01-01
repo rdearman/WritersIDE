@@ -504,7 +504,8 @@ impl AppState {
                 let mut next = Self::new(app, self.function_bindings.clone());
                 next.project_session.set_temporary(true);
                 next.project_session.set_scratch_guard(Some(scratch));
-                next.recent_projects_path = self.recent_projects_path.clone();
+                next.recent_projects
+                    .set_path(self.recent_projects.copied_path());
                 next.file_browser_location
                     .remember(last_file_browser_directory);
                 next.tutorial_preferences_path = tutorial_preferences_path;
@@ -580,7 +581,7 @@ impl AppState {
                 " · Temporary data could not be removed and remains recoverable at {}: {error}",
                 path.display()
             ));
-        } else if let Some(recent_path) = self.recent_projects_path.as_deref()
+        } else if let Some(recent_path) = self.recent_projects.path()
             && let Err(error) = forget_recent_project(recent_path, path)
         {
             self.message.push_str(&format!(

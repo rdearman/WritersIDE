@@ -90,7 +90,9 @@ pub(super) fn run_application() -> Result<(), Box<dyn std::error::Error>> {
     state
         .project_session
         .set_temporary(startup_scratch.is_some() || is_staged_project(&project_path));
-    state.recent_projects_path = Some(recent_projects_path.clone());
+    state
+        .recent_projects
+        .set_path(Some(recent_projects_path.clone()));
     state.command_bindings = command_bindings;
     state.context_command_bindings = context_command_bindings;
     state.message = [function_warning, command_warning, context_command_warning]

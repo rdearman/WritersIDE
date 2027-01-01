@@ -79,7 +79,7 @@ fn recent_project_picker_opens_selected_project_and_updates_history() {
     remember_recent_project(&store_path, &newer_path).unwrap();
     let mut state = AppState::new(current, default_bindings());
     disable_close_backup_for_unit_test(&mut state);
-    state.recent_projects_path = Some(store_path.clone());
+    state.recent_projects.set_path(Some(store_path.clone()));
 
     let file_menu = MENU_CATEGORIES
         .iter()
@@ -267,7 +267,7 @@ fn recent_project_confirmation_accepts_its_first_response_without_an_extra_escap
             remember_recent_project(&history, &target_path).unwrap();
             let mut state = AppState::new(current, default_bindings());
             disable_close_backup_for_unit_test(&mut state);
-            state.recent_projects_path = Some(history);
+            state.recent_projects.set_path(Some(history));
             state.project_session.set_temporary(temporary);
             state.open_scene(scene).unwrap();
             state.save_project().unwrap();
@@ -384,7 +384,7 @@ fn recent_project_picker_keeps_missing_entries_visible_without_switching() {
     )
     .unwrap();
     let mut state = AppState::new(current, default_bindings());
-    state.recent_projects_path = Some(store_path);
+    state.recent_projects.set_path(Some(store_path));
     state.open_recent_project_picker();
     handle(
         &mut state,
@@ -4396,7 +4396,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         series_form: None,
         book_type_dialog: None,
         recent_project_picker: None,
-        recent_projects_path: None,
+        recent_projects: RecentProjectsState::default(),
         file_browser_location: FileBrowserLocationState::default(),
         file_browser: None,
         grammar_worker: None,
@@ -5393,7 +5393,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         series_form: None,
         book_type_dialog: None,
         recent_project_picker: None,
-        recent_projects_path: None,
+        recent_projects: RecentProjectsState::default(),
         file_browser_location: FileBrowserLocationState::default(),
         file_browser: None,
         grammar_worker: None,

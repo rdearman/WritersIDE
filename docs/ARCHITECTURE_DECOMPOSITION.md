@@ -3805,3 +3805,23 @@ unchanged. `cargo check -p story-app` passed, as did terminal lifecycle checks
 for an active writing session over unsaved non-fiction prose and a completed
 challenge with early-quit handling. The root is now 17,594 lines and the
 service module is 173 lines. No full regression cycle or UAT package was run.
+
+### Recent-project catalogue ownership
+
+The user-level recent-project catalogue path is now owned by
+`RecentProjectsState`, rather than a path field on terminal `AppState`.
+Project transitions copy the path through the owner while constructing the
+next session state. Tutorial transitions no longer temporarily take the path
+and restore it after a switch; focused inspection showed that the common
+project-switch operation already preserves it. The owner has a standalone
+state test. `cargo test -p writers-ide-terminal recent_project --
+--test-threads=1` passed five unit cases and three production PTY cases;
+`cargo test -p writers-ide-terminal
+first_run_tutorial_navigation_and_resume_work_through_a_real_pty --
+--test-threads=1` passed. Seventeen of eighteen tests in the
+tutorial-filtered unit run passed. The remaining guided-tour/search progress
+assertion also failed by itself (expected step 5, remained at step 4 with
+`Match 2/7`); it fails before Recent Projects state is involved and is
+recorded as an unrelated outstanding defect, not waived. The architecture
+guard rejects a raw `recent_projects_path` field, and the AppState access
+inventory records the new owner.

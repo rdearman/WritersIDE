@@ -1939,7 +1939,7 @@ impl AppState {
                         );
                         return Ok(());
                     }
-                    if let Some(recent_path) = self.recent_projects_path.as_deref()
+                    if let Some(recent_path) = self.recent_projects.path()
                         && let Err(error) = forget_recent_project(recent_path, project)
                     {
                         self.message = format!(

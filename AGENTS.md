@@ -189,6 +189,10 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep the shared remembered file-dialog directory in
   `FileBrowserLocationState`. The active browser modal and remembered location
   have different lifetimes; do not put the remembered path back on `AppState`.
+- Keep the user-level Recent Projects catalogue path in `RecentProjectsState`.
+  Project switches and tutorial transitions must carry it through the state
+  owner; do not temporarily remove the raw path from `AppState` or reintroduce
+  a field there.
 - Keep external-plugin transaction Undo/Redo records inside the story-app
   `PluginTransactionState` owner. `WriterApp` coordinates plugin use cases but
   must not regain separate raw transaction-history fields.
