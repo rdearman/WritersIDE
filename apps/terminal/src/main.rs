@@ -60,6 +60,7 @@ use analytics_project_reports::{
     analytics_scene_status_rows, analytics_structural_custom_metadata_rows,
     open_analytics_custom_metadata_owner,
 };
+use analytics_report_dialog::draw_analytics_export_picker_overlay;
 use analytics_report_model::{
     ReportFilterChoice, ReportScopeChoice, cycle_report_cross_tab, cycle_report_dimension,
     cycle_report_measure, report_dimension_label, report_filter_choices, report_measure_label,
@@ -28497,72 +28498,6 @@ fn draw_scene_open_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         picker.selected.min(picker.scenes.len().saturating_sub(1)),
     ));
     f.render_stateful_widget(list, area, &mut selection);
-}
-
-fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(picker) = &s.analytics_export_picker else {
-        return;
-    };
-    let area = diagnostics::workspace_area(f.area());
-    let width = area.width.saturating_sub(4).min(54);
-    let height = 14.min(area.height.saturating_sub(2));
-    if width < 28 || height < 9 {
-        return;
-    }
-    let popup = Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    );
-    f.render_widget(Clear, popup);
-    let block = Block::default()
-        .title(" Export Analysis Report ")
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Cyan));
-    let inner = block.inner(popup);
-    f.render_widget(block, popup);
-    let options = [
-        "CSV · comma-separated values",
-        "TSV · tab-separated values",
-        "Markdown · structured headings and lists",
-        "Plain text · readable category sections",
-        "HTML · semantic report document",
-        "SVG · scene status chart",
-        "SVG · plotline coverage chart",
-        "SVG · character coverage chart",
-        "SVG · location coverage chart",
-        "SVG · POV distribution chart",
-        "SVG · actual vs planned words chart",
-        "SVG · scene purpose distribution chart",
-    ];
-    let visible_options = inner.height.saturating_sub(1).max(1) as usize;
-    let first_option = picker
-        .selected
-        .saturating_sub(visible_options.saturating_sub(1));
-    let last_option = first_option
-        .saturating_add(visible_options)
-        .min(options.len());
-    let mut lines = options
-        .iter()
-        .enumerate()
-        .skip(first_option)
-        .take(last_option.saturating_sub(first_option))
-        .map(|(index, label)| {
-            let selected = index == picker.selected;
-            let style = if selected {
-                Style::default().fg(Color::White).bg(Color::Blue)
-            } else {
-                Style::default()
-            };
-            Line::from(Span::styled(
-                format!("{} {label}", if selected { "▸" } else { " " }),
-                style,
-            ))
-        })
-        .collect::<Vec<_>>();
-    lines.push(Line::from("↑/↓ choose · Enter export · Esc cancel"));
-    f.render_widget(Paragraph::new(lines), inner);
 }
 
 fn draw_scene_status_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {

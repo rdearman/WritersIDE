@@ -1483,6 +1483,22 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Analytics export-picker rendering extraction
+
+The Analytics export-format picker renderer now lives beside the report
+dialog workflow in `analytics_report_dialog.rs`. `workspace_rendering.rs`
+continues to compose it into the frame. The menu options and sizing behavior
+were moved unchanged; export serialization remains in `analytics_output.rs`.
+
+Serial terminal cargo check passed in 7.28 seconds; formatting and scoped diff
+checks passed. The saved-report model regression was already passing at the
+preceding checkpoint. An adjacent production PTY test,
+`production_pty_analysis_shows_plot_coverage_from_the_author_menu`, produced
+no completion output and remained active beyond its expected workflow window.
+Only that test session was interrupted; a follow-up process check found no
+remaining Cargo, Rust, Python or WIDE test processes. Its result is therefore
+incomplete, not passed. No full T4 run or UAT package was started.
+
 ### Report-builder model extraction
 
 Report-builder labels, filter and scope option construction, scope labels, and
