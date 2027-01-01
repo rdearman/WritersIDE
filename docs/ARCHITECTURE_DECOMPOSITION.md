@@ -1612,3 +1612,17 @@ Serial terminal cargo check passed in 20.25 seconds. Existing regressions
 and `tests::analytics::analytics_chapter_readability_aggregates_descendants_by_effective_language`
 passed 1/1 each; test compilation took 1m59s and execution took 0.73s and
 0.00s. No full T4 run or UAT package was started.
+
+### Continuity report extraction
+
+The terminal-facing continuity report projection now lives in
+`analytics_continuity_report.rs`. It continues to call the existing continuity
+and chronology analysis services and emits the same stable scene/event IDs used
+by current report drill-down. Analysis logic, persistence and navigation state
+were not changed.
+
+`main.rs` is 44,861 lines and `analytics_continuity_report.rs` is 136 lines.
+Serial terminal cargo check passed (0.36 seconds incremental). The existing
+integration test `tests::analytics::analytics_continuity_exposes_explicit_results_and_stable_navigation_targets`
+passed 1/1; test compilation took 2m23s and execution took 1.17s. No full T4
+run or UAT package was started.
