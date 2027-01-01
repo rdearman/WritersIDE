@@ -1,5 +1,6 @@
 //! Source-preserving semantic Markdown and renderer-neutral compilation IR.
 pub mod continuous_edit;
+pub mod spelling;
 use pulldown_cmark::{Event, Options, Parser, Tag};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -826,13 +827,11 @@ impl SemanticDocument {
     pub fn ranges_with_format(&self, format: InlineFormatting) -> Vec<std::ops::Range<usize>> {
         let projection = self.editable_projection();
         let mut ranges = Vec::<std::ops::Range<usize>>::new();
-        for grapheme in projection.graphemes.iter().filter(|grapheme| {
-            match format {
-                InlineFormatting::Bold => grapheme.style.bold,
-                InlineFormatting::Italic => grapheme.style.italic,
-                InlineFormatting::Underline => grapheme.style.underline,
-                InlineFormatting::Strikethrough => grapheme.style.strikethrough,
-            }
+        for grapheme in projection.graphemes.iter().filter(|grapheme| match format {
+            InlineFormatting::Bold => grapheme.style.bold,
+            InlineFormatting::Italic => grapheme.style.italic,
+            InlineFormatting::Underline => grapheme.style.underline,
+            InlineFormatting::Strikethrough => grapheme.style.strikethrough,
         }) {
             if let Some(previous) = ranges.last_mut()
                 && previous.end == grapheme.source.start
@@ -3968,15 +3967,11 @@ pub fn deterministic_diagnostics(
                 suppressed: false,
             });
         }
-        let target_included = reference
-            .target_group_id
-            .as_deref()
-            .map_or_else(
-                || included_scene_ids.contains(reference.target_scene_id.as_str()),
-                |id| included_group_ids.contains(id),
-            );
-        if included_scene_ids.contains(reference.source_scene_id.as_str()) && !target_included
-        {
+        let target_included = reference.target_group_id.as_deref().map_or_else(
+            || included_scene_ids.contains(reference.target_scene_id.as_str()),
+            |id| included_group_ids.contains(id),
+        );
+        if included_scene_ids.contains(reference.source_scene_id.as_str()) && !target_included {
             let destination = if reference.label.trim().is_empty() {
                 reference
                     .target_group_id
@@ -6862,7 +6857,10 @@ output = "exports/old.md"
             kind: ContentUnitKind::Scene,
             title: "A clue".into(),
             language_code: None,
-            segments: vec![CompileSegment::new("source-scene", "The clue points forward.")],
+            segments: vec![CompileSegment::new(
+                "source-scene",
+                "The clue points forward.",
+            )],
         });
         ir.push(CompileUnit {
             id: "chapter-body".into(),
@@ -6870,7 +6868,10 @@ output = "exports/old.md"
             kind: ContentUnitKind::ChapterBody,
             title: "Chapter prose".into(),
             language_code: None,
-            segments: vec![CompileSegment::new("chapter-body", "The chapter's prose remains.")],
+            segments: vec![CompileSegment::new(
+                "chapter-body",
+                "The chapter's prose remains.",
+            )],
         });
         ir.cross_references.push(CompileCrossReference {
             id: "chapter-link".into(),
@@ -6896,7 +6897,10 @@ output = "exports/old.md"
             rendered.contains(&format!("[The Quiet Chapter](#{anchor})")),
             "{rendered}"
         );
-        assert!(rendered.contains("The chapter's prose remains."), "{rendered}");
+        assert!(
+            rendered.contains("The chapter's prose remains."),
+            "{rendered}"
+        );
         assert!(
             !deterministic_diagnostics(&ir, &DiagnosticPolicy::default())
                 .iter()
@@ -6916,7 +6920,10 @@ output = "exports/old.md"
             kind: ContentUnitKind::Scene,
             title: "A clue".into(),
             language_code: None,
-            segments: vec![CompileSegment::new("source-scene", "The clue points forward.")],
+            segments: vec![CompileSegment::new(
+                "source-scene",
+                "The clue points forward.",
+            )],
         });
         excluded.cross_references.push(CompileCrossReference {
             id: "excluded-link".into(),
@@ -6933,9 +6940,11 @@ output = "exports/old.md"
             target_anchor_quote: None,
             target_anchor_stale: false,
         });
-        assert!(deterministic_diagnostics(&excluded, &DiagnosticPolicy::default())
-            .iter()
-            .any(|diagnostic| diagnostic.code == "xref-target-excluded"));
+        assert!(
+            deterministic_diagnostics(&excluded, &DiagnosticPolicy::default())
+                .iter()
+                .any(|diagnostic| diagnostic.code == "xref-target-excluded")
+        );
     }
 
     #[test]

@@ -44,6 +44,23 @@ Keep verification commands, measured limitations and exact tested revisions in
 the development docs and handover. Avoid unnecessary generated artifacts and
 do not stage private or user-owned files.
 
+## Architectural decomposition rules
+
+- New functionality belongs in the subsystem responsible for that behavior;
+  do not accumulate business logic in the terminal frontend.
+- Keep presentation, domain rules, persistence and external-process concerns
+  behind explicit interfaces. Components should be independently testable
+  wherever practical.
+- Large modules require an architectural justification and a documented
+  decomposition path. Splitting tightly coupled code into arbitrarily named
+  files, adding a second monolith, or using `include!` to disguise a large
+  source file does not satisfy this rule.
+- Refactoring and maintainability are part of the definition of done. A
+  behavior-preserving extraction must retain existing command IDs, shortcuts,
+  menu routes, plugin contracts, persisted formats and regression assertions.
+- Record the boundary and focused verification for each extraction. Do not
+  claim a subsystem is independent merely because its code is in another file.
+
 ## UAT packaging cadence and safety
 
 During autonomous development, check the durable last-package timestamp and

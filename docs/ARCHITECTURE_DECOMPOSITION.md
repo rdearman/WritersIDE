@@ -1,0 +1,194 @@
+# WIDE architecture decomposition
+
+## Purpose and current status
+
+This document records the pre-decomposition architecture and the measured
+starting point for the terminal application. It is an engineering record, not
+a scope change. Existing commands, persisted data, plugin contracts and
+acceptance gates remain authoritative.
+
+At the start of this work, `apps/terminal/src/main.rs` was 141,620 lines and
+5,795,807 bytes. It contained one 50,813-line root test module (805 tests),
+additional inline test-only helpers, a 521-function application implementation,
+and the terminal entry point. The first decomposition checkpoint has moved the
+root tests into subsystem-oriented files and extracted several cohesive
+production seams. Most stateful workflows still live in the root module; this
+is an incremental architecture change, not completion.
+
+## Crate responsibilities
+
+The workspace dependency graph is acyclic at the crate level. The principal
+direction is from domain/storage/provider crates towards `story-app`, then to
+the CLI, terminal and optional web frontends. The terminal currently depends
+directly on several lower-level crates as well as `story-app`, so the facade
+does not yet form a strict boundary.
+
+| Crate | Current responsibility | Important coupling or boundary |
+| --- | --- | --- |
+| `story-core` | Shared IDs, domain records, value types and domain operations. | Foundation for most other crates. Some broad domain operations remain in this single crate. |
+| `story-storage` | SQLite schema/migrations, queries, snapshots, recovery and project persistence. | Depends on `story-core` and `story-reading`; its `lib.rs` is also unusually large (34,623 lines). |
+| `story-reading` | Read and extract supported research/reference documents. | Depends on core identity/types only where needed; consumed by storage and app workflows. |
+| `story-document` | Source-preserving semantic manuscript representation, edits, continuous editing, compilation IR and the extracted spelling provider/dictionary service. | Owns manuscript semantics; compilation integration still includes external-process concerns. Spelling review interaction remains in the terminal. |
+| `story-analysis` | Narrative projections, proofreading providers and reports. | Read-only analysis over core; report builder is already a submodule. |
+| `story-pipeline` | Dependency-aware processing of saved manuscript snapshots. | Composes analysis, document and core models. |
+| `story-import` | Scrivener, Ranperen and supported-document inspection/staging. | Import parsing is separated from application acceptance and persistence. |
+| `story-ollama` | Optional local Ollama HTTP client. | Provider boundary; should remain isolated from terminal UI. |
+| `story-git` | Local project Git snapshots/history. | Receives a project path and snapshot barrier from callers; no app dependency. |
+| `story-series` | Cross-project series store and membership. | Depends on core and storage. |
+| `story-plugin-host` | Versioned external-plugin IPC, permissions, bounded execution and proposal validation. | It does not mutate the WIDE database; app services apply accepted proposals. |
+| `story-web` | Optional loopback planning/review frontend. | Uses app/core/document/storage/provider crates; no reverse dependency from those crates. |
+| `story-app` | Application use cases, project/session operations and orchestration. | Depends on most domain services. It is the intended shared application boundary, but it is itself about 20,030 lines. |
+| `apps/cli` | CLI commands, import/export and application workflows. | Uses app plus several lower-level crates directly. |
+| `apps/terminal` | Ratatui/crossterm frontend, menu/command dispatch, pane orchestration, editor/workspace interactions and rendering. | Main monolith is the primary decomposition target; it reaches through the app facade into many lower layers. |
+
+There are no declared crate-level dependency cycles. This does not rule out
+logical cycles in callbacks or shared state inside a crate. Verify the crate
+graph after structural changes with `cargo tree` and manifest inspection.
+
+## Terminal application: current subsystem map
+
+The following is a responsibility map of the existing implementation, not a
+claim that each responsibility is already an independent component.
+
+| Subsystem | Current location | Current concern |
+| --- | --- | --- |
+| Composition and startup | `main.rs` near `main`, `run_application`, startup/session helpers | Startup, terminal setup/restore, project selection and session lifecycle are mixed with workflow dispatch. |
+| Application/session state | `AppState` near line 842 and its large `impl` beginning near line 13,328 | One state object holds project facade, editor buffers, pane state, menu/input state, dialogs, workflow state, plugin state and analytics selections. Many unrelated handlers mutate it directly. |
+| Commands and dispatch | `command_registry.rs` command metadata and lookup; `main.rs` menu tables, palette, contextual availability and dispatch paths | Registry metadata is now in a dedicated module, but it still depends on root command/domain types and root-owned menu/dispatch state. Menu lists and command behavior can still drift. |
+| Menus and key bindings | command registry, keymap parsing and menu event handlers in `main.rs`; `keymap_proposal.rs` | Keymap model is partly extracted, while menu presentation and dispatch remain in root code. |
+| Buffers and panes | `pane_registry.rs`, `pane_layout.rs`, plus buffer-aware handlers and renderers in `main.rs` | Identity/layout data is extracted, but buffer lifecycle, selection, focus and activity transitions still cross the root `AppState`. |
+| Outline and hierarchy | outline command/selection/movement helpers, `outline_cache.rs`, and broad `AppState` methods | Persistence rules are in domain services, while several structural workflows and UI state transformations remain in the terminal. |
+| Characters and narrative entities | workspace handlers, inspectors, association and relationship workflows in `main.rs`; domain records/services below | Presentation and interaction logic are mixed with service invocation and proposal application. |
+| Research, Story Bible and references | workspace and file/reference workflows in `main.rs`; reading/storage services | Temporary activity lifecycle and originating-pane restoration are frontend-owned. |
+| Timeline and chronology | timeline workspace/rows and navigation in `main.rs`; chronology types/analysis below | Query/projection logic should be separated from drawing and key handling. |
+| Analytics and reports | analysis services in `story-analysis`/`story-pipeline`; terminal report selection, drilldown and rendering in `main.rs` | The UI still owns report orchestration and much result navigation state. |
+| Proofreading | providers/projections in `story-analysis`; review activities and highlights in `main.rs`/`pane_registry.rs` | Diagnostic identity/revision handling crosses activity, buffer and renderer state. |
+| Publication and compilation | semantic IR in `story-document`, services in app/CLI; menus, compile setup, dialogs and preview in `main.rs` | Configuration and UI dispatch still reach into several lower layers. |
+| External processes and plugins | `external_process.rs` system viewer and print submission; reusable plugin IPC in `story-plugin-host`; terminal prepare/preview/apply workflows in `main.rs`; process calls in document and Git crates | The extracted process seam is narrow and has no `AppState`; process lifecycle in other crates and user-facing proposal review are still separated inconsistently. |
+| Dialogues | numerous typed state records plus central input dispatch in `main.rs` | Data structures exist, but rendering, validation and state transitions share the main event dispatcher. |
+| Rendering | menu, outline, editor, activity, report and status render functions in `main.rs`; a few supporting modules | Rendering frequently reads the entire `AppState`, making independent testing and ownership boundaries difficult. |
+| Diagnostics | `diagnostics.rs`, `diagnostic_log.rs`, with event-loop hooks in `main.rs` | Useful extractions exist; diagnostics still depend on terminal lifecycle call sites. |
+
+### Coupling and state findings
+
+- `AppState` is a large mutable aggregate. Handler and renderer functions
+  receive it directly, so pane identity, active editor facade, workspace,
+  dialogue and application services can be coupled by mutation order.
+- The source imports `Arc`, `Mutex`, channels, thread and process types at the
+  root. Some worker operations are isolated, but task ownership and result
+  routing are still wired in the terminal module.
+- The code uses module-level immutable registries and lookup tables. The audit
+  has not found a single mutable global application state object; the dominant
+  risk is shared mutation through `&mut AppState` and multiple aliases/facades
+  for the same document.
+- The terminal directly depends on `story-core`, `story-storage`,
+  `story-analysis`, `story-pipeline`, `story-series`, `story-import`,
+  `story-document`, `story-plugin-host`, `story-reading` and `story-ollama`,
+  alongside `story-app`. That permits UI code to bypass application use cases.
+- The root test module can exercise private state directly. This is valuable
+  regression coverage but makes test ownership and independent subsystem tests
+  difficult. Extraction must preserve the same production paths and assertions.
+
+## Baseline measurements and evidence
+
+Measurements are environment-sensitive. The test gate observed below was
+interrupted and is not a qualification result.
+
+| Measurement | Baseline | Evidence / qualification |
+| --- | ---: | --- |
+| Terminal `main.rs` | 141,620 lines / 5,795,807 bytes before; 85,728 lines / 3,563,062 bytes at first extraction checkpoint | `wc -lc apps/terminal/src/main.rs`. The reduction includes moved test code and production extractions; it does not mean those responsibilities disappeared. |
+| Embedded root tests | 50,813 lines / 805 tests before; 10 subsystem modules under `apps/terminal/src/tests/` at the checkpoint | Test IDs and assertion-macro counts were compared with `HEAD`; separate inline and PTY tests remain. |
+| Terminal PTY source | 20,259 lines / 778,340 bytes | Includes roughly 302 `#[test]` cases in `pty_smoke.rs`; test source is also a large module. |
+| Other largest crate files | storage 34,623 lines; app 20,030; document 8,364; import 6,578; plugin host 4,941 | Source inventory via `wc` and file-size listing. These need their own justified plans, not automatic splitting. |
+| rustfmt failure peak | about 42,179,484 KiB process RSS (~40.2 GiB) | Kernel OOM evidence from 2026-12-31. A separate observation was about 41.7 GiB. The failing `rustfmt --check` path was diff construction (`rustfmt_diff::make_diff`) on the large, unformatted source. |
+| rustfmt write-mode follow-up | about 170 MiB RSS | Controlled invocation completed; after formatting, `cargo fmt --all -- --check` completed in about 4.09 s with peak RSS about 184 MiB. This indicates the pathological check-diff path was a major contributor; source size alone is not proven to cause all OOM cases. |
+| Full regression | no complete result for the current tree | The prior 39-workflow production gate was interrupted at workflow 14. The preserved partial log is `/tmp/wide-critical-39-audit.log`; it is not a pass. |
+| Targeted unit verification | Full terminal binary unit command executed serially at the first test-extraction checkpoint: 908 total, 887 passed, 17 failed, 4 ignored; 928.49 s | `/tmp/wide-terminal-unit-extraction.log`. The failing tests are not yet proven pre-existing because a clean pre-extraction run was not captured. Three isolated key-sequence tests were added and passed afterwards. |
+| Focused verification | 33 proofreading tests passed; story-document spelling tests 3/3 passed; key-sequence module tests 3/3 passed; seven existing keybinding workflows passed; command registry lookup 1/1 passed; print failure workflow 1/1 passed; selected real-PTY startup/menu/resize/exit test 1/1 passed | Exact commands and full outputs are retained in task logs. These are focused results, not complete qualification. |
+| Formatter after extraction | `cargo fmt --all -- --check`: 3.95 s / 175,528 KiB peak RSS; rustfmt write-mode on touched terminal files: 1.20 s / 170,120 KiB | Measured with `/usr/bin/time -v`; check completed successfully on this worktree. Both are far below the prior OOM observation. |
+| Compilation | terminal crate `cargo check --locked --offline -p writers-ide-terminal` passed after the process and registry extractions; observed incremental check was about 10.55 s | Environment-local incremental result, not a clean build baseline. Test binary builds took about 51–103 s in observed focused runs. |
+| Full regression | no complete result for the current tree | The prior 39-workflow production gate was interrupted at workflow 14. `/tmp/wide-critical-39-audit.log` is preserved and is not a pass. |
+
+At inspection, the host reported 46 GiB RAM, 8 GiB swap (4.5 GiB occupied),
+about 36 GiB available RAM and 92% usage on the development filesystem. These
+are a point-in-time resource readings, not build peak measurements. The
+interrupted PTY gate log was still open at a long workflow; its detached tool
+session could not be reattached, and the sandbox process listing did not expose
+the outer test process. Treat that run as incomplete and preserve its log.
+
+## Decomposition sequence
+
+1. Move the large root test module out of `main.rs` without changing test
+   bodies or IDs, then split it into domain-oriented child modules while
+   retaining shared fixtures/helpers in a narrow test-support module.
+2. Extract stable, independently testable terminal seams that currently need
+   no `AppState` access (process supervision, command metadata, pure
+   projections) before moving stateful workflows.
+3. Extract cohesive stateful subsystems behind explicit request/result APIs;
+   reduce direct lower-level crate access in the terminal in favor of
+   `story-app` use cases where those use cases already exist.
+4. Break up `AppState` by ownership and activity lifecycle, keeping pane and
+   buffer identity explicit. Do not create a second global bag of state.
+5. Extract dispatch, menus, workspace interactions, rendering and diagnostics
+   in dependency order. Make the terminal entry point a composition root only
+   after the extracted boundaries are proven.
+6. Compare per-crate compilation, focused tests, formatter peak RSS and
+   production PTY behavior at coherent checkpoints; run full integration
+   qualification only after decomposition reaches a stable candidate.
+
+Each step must preserve command IDs, bindings, menu routes, project data and
+all existing assertions. `include!` is not an extraction strategy.
+
+## First decomposition checkpoint
+
+The first checkpoint made the following behavior-preserving moves:
+
+- The former root `tests` module is now declared through `tests/mod.rs` and
+  divided into analytics, commands/interactions, manuscript editing, narrative
+  entities, outline, panes/buffers, plugins, project lifecycle, proofreading,
+  and publication/import modules. Shared fixtures remain in `tests/mod.rs`.
+  The original test identifiers were matched against the previous committed
+  source. The `assert!`, `assert_eq!`, `assert_ne!`, and `panic!` macro counts
+  were unchanged by the test move. One moved `include_str!` path now resolves
+  from `CARGO_MANIFEST_DIR` so it is independent of the child module depth.
+- Local spelling provider calls, suggestions, and project dictionary file
+  operations moved to `crates/story-document/src/spelling.rs`. The terminal
+  retains review activity lifecycle, navigation and source highlighting. The
+  moved code has provider failure, allowed-vocabulary and suggestion-limit
+  tests.
+- System printer submission and opening a document through the OS viewer moved
+  to `apps/terminal/src/external_process.rs`. It is a narrow function boundary;
+  external-process policy in other crates was not changed in this extraction.
+- Command action/spec metadata and registry lookup moved to
+  `apps/terminal/src/command_registry.rs`. Menus, dispatch, command availability
+  and contextual behavior remain in `main.rs`. The registry is not yet an
+  independent crate and still uses root-owned command types, so further
+  boundary work is required.
+- Stateless key-sequence parsing, normalization, comparison, formatting and
+  reserved-shortcut rules moved to `apps/terminal/src/key_sequence.rs`. Three
+  local tests exercise sequential chords, the terminal Ctrl+Backslash alias,
+  comma-as-a-key syntax, normalization and reserved shortcuts. The application
+  keybinding manager and dispatch paths remain in the root and were checked by
+  seven existing focused tests.
+
+The terminal root fell from 141,620 lines to 85,728 lines. The tests remain
+part of the same crate, as intended; extraction improves ownership and review
+boundaries but does not by itself reduce total code or prove independent test
+execution. The module-sized source still has shared fixtures/private-state
+access, and the command registry's dependency on root types is an explicit
+remaining coupling.
+
+The serial terminal unit run completed all 908 cases, with 887 passing, 17
+failing and 4 ignored in 928.49 seconds. No test was removed or weakened. The
+failures are preserved in `/tmp/wide-terminal-unit-extraction.log`; because a
+complete pre-move baseline was not captured, they are not asserted to be
+pre-existing. The 39-workflow production gate stopped before completion and
+remains unqualified. Focused pass results are recorded in the measurement
+table. No UAT package was built during this architecture checkpoint.
+
+The next extraction should continue with a cohesive boundary where state can be
+owned without borrowing the whole `AppState`; keyboard configuration loading
+and atomic persistence are a candidate only after their dependencies on command
+metadata, project/user scope and validation are disentangled. Stateful work
+should follow only after a request/result boundary can replace direct mutation;
+creating another `Application`-sized module is not an acceptable outcome.
