@@ -2,6 +2,138 @@
 
 use crate::*;
 
+/// Maps grapheme boundaries through a document revision without storing pane
+/// view state in the document's undo history. The pane that invokes undo/redo
+/// can rebase its current selection against changed text; peer panes retain
+/// their own view state and are never restored from the document history.
+pub(crate) fn map_text_offset_between_revisions(
+    old: &str,
+    new: &str,
+    offset: usize,
+    follow_insertions_before_retained_text: bool,
+) -> usize {
+    let old_boundaries = old
+        .grapheme_indices(true)
+        .map(|(byte, _)| byte)
+        .chain(std::iter::once(old.len()))
+        .collect::<Vec<_>>();
+    let new_boundaries = new
+        .grapheme_indices(true)
+        .map(|(byte, _)| byte)
+        .chain(std::iter::once(new.len()))
+        .collect::<Vec<_>>();
+    let old_graphemes = old.graphemes(true).collect::<Vec<_>>();
+    let new_graphemes = new.graphemes(true).collect::<Vec<_>>();
+    let old_count = old_graphemes.len();
+    let new_count = new_graphemes.len();
+
+    let mut prefix = 0;
+    while prefix < old_count && prefix < new_count && old_graphemes[prefix] == new_graphemes[prefix]
+    {
+        prefix += 1;
+    }
+    let mut suffix = 0;
+    while suffix < old_count.saturating_sub(prefix)
+        && suffix < new_count.saturating_sub(prefix)
+        && old_graphemes[old_count - suffix - 1] == new_graphemes[new_count - suffix - 1]
+    {
+        suffix += 1;
+    }
+
+    let old_middle_end = old_count - suffix;
+    let new_middle_end = new_count - suffix;
+    let mut left_boundaries = vec![None; old_count + 1];
+    let mut right_boundaries = vec![None; old_count + 1];
+    for index in 0..=prefix {
+        left_boundaries[index] = Some(index);
+        right_boundaries[index] = Some(index);
+    }
+
+    // Match retained graphemes in order inside the changed region. This
+    // handles formatting edits that add/remove delimiters around selected
+    // prose, as well as ordinary insertions and deletions, without a
+    // document-sized quadratic diff table.
+    let mut new_positions = HashMap::<&str, Vec<usize>>::new();
+    for (index, grapheme) in new_graphemes
+        .iter()
+        .enumerate()
+        .take(new_middle_end)
+        .skip(prefix)
+    {
+        new_positions.entry(*grapheme).or_default().push(index);
+    }
+    let mut new_index = prefix;
+    let mut matched_any = false;
+    for old_index in prefix..old_middle_end {
+        let matched = new_positions
+            .get(old_graphemes[old_index])
+            .and_then(|positions| positions.get(positions.partition_point(|i| *i < new_index)))
+            .copied();
+        if let Some(matched) = matched {
+            matched_any = true;
+            right_boundaries[old_index] = Some(matched);
+            left_boundaries[old_index + 1] = Some(matched + 1);
+            new_index = matched + 1;
+        } else {
+            right_boundaries[old_index] = Some(new_index);
+            left_boundaries[old_index + 1] = Some(new_index);
+        }
+    }
+    if old_middle_end > prefix {
+        // If the changed region has no corresponding grapheme, its far edge
+        // remains anchored immediately before the retained suffix.
+        if !matched_any {
+            left_boundaries[old_middle_end] = Some(new_middle_end);
+        }
+        right_boundaries[old_middle_end] = Some(new_middle_end);
+    }
+    for suffix_offset in 0..suffix {
+        let old_index = old_middle_end + suffix_offset;
+        let new_index = new_middle_end + suffix_offset;
+        right_boundaries[old_index] = Some(new_index);
+        left_boundaries[old_index + 1] = Some(new_index + 1);
+    }
+
+    let old_offset = offset.min(old.len());
+    let old_boundary = old_boundaries
+        .partition_point(|boundary| *boundary < old_offset)
+        .min(old_boundaries.len() - 1);
+    let boundary_index = if old_boundaries.get(old_boundary) == Some(&old_offset) {
+        old_boundary
+    } else {
+        old_boundary.saturating_sub(1)
+    };
+    let boundary = if follow_insertions_before_retained_text {
+        right_boundaries[boundary_index]
+    } else {
+        left_boundaries[boundary_index]
+    }
+    .unwrap_or(prefix)
+    .min(new_count);
+    new_boundaries[boundary]
+}
+
+fn remap_editor_position_between_texts(
+    old_text: &str,
+    new_text: &str,
+    old_lines: &[String],
+    new_lines: &[String],
+    position: (usize, usize),
+    follow_insertions_before_retained_text: bool,
+) -> (usize, usize) {
+    let byte = editor_position_byte(old_lines, position.0, position.1);
+    let mapped = map_text_offset_between_revisions(
+        old_text,
+        new_text,
+        byte,
+        follow_insertions_before_retained_text,
+    );
+    editor_position_from_byte(new_text, mapped).unwrap_or_else(|| {
+        let row = position.0.min(new_lines.len().saturating_sub(1));
+        (row, position.1.min(grapheme_count(&new_lines[row])))
+    })
+}
+
 impl AppState {
     pub(crate) fn push_undo(&mut self) {
         if let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) {

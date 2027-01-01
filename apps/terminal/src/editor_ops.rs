@@ -24,6 +24,8 @@ pub(crate) use formatting::{
     inline_format_label, inline_format_ranges_needing_state, inline_format_state_at_range_start,
     uniform_inline_format_state_for_range,
 };
+#[cfg(test)]
+pub(super) use history::map_text_offset_between_revisions;
 pub(crate) use objects::{
     escape_markdown_image_alt_text, markdown_image_alt_range, parse_table_dimensions,
 };

@@ -3342,7 +3342,9 @@ full T4 run or UAT package was started.
 
 ### Current decomposition checkpoint
 
-The terminal root is now 16,502 lines; `terminal_runtime.rs` (1,124 lines),
+The terminal root was 16,502 lines before the subsequent menu-context and
+editor-history extractions; it is now 16,370 lines. `terminal_runtime.rs`
+(1,124 lines),
 `command_input_workflow.rs` (1,113 lines), `menu_workflow.rs` (1,438 lines),
 `editor_preferences.rs` (485 lines), `outline_dialog_rendering.rs` (211
 lines), and `session_snapshot.rs` (350 lines) hold the extracted
@@ -3371,3 +3373,16 @@ test failed on an exact curated File-command list assertion; that list is
 unrelated to the moved context projection, and its pre-extraction baseline is
 unknown. No menu behavior assertion was changed. `cargo fmt -p
 writers-ide-terminal` completed; no full T4 run or UAT package was started.
+
+### Editor history position mapping
+
+The grapheme-boundary mapping algorithm and its editor-position adapter now
+live in `editor_ops/history.rs`, alongside undo/redo and pane-local selection
+rebasing. This separates a pure editor-history policy from the composition
+root without changing document or view-state history semantics. Serial
+`cargo check -p writers-ide-terminal` passed in 29.06 s; the existing
+`text_revision_mapping_handles_replacement_boundaries_and_long_unmatched_regions`
+test passed (1/1, 0.02 s), and the end-to-end state test
+`passage_narrowing_edits_only_the_selection_and_survives_reopen` passed (1/1,
+0.82 s). The test-only helper remains available under its original name.
+Formatting passed. No full T4 run or UAT package was started.
