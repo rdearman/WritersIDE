@@ -3241,3 +3241,19 @@ container identity behavior. Serial `cargo check` passed in 10.54 s; focused
 per-pane workspace history and inactive registered-workspace rendering tests
 passed (2/2; 0.68 and 0.72 s) after a 1m52s serial test-target rebuild.
 Formatting passed. No full T4 run or UAT package was started.
+
+### Workspace context projection
+
+Author-visible manuscript breadcrumbs and publication-assembly titles now
+reside in `workspace_projection.rs` alongside other workspace projections.
+They continue to resolve temporary proofreading and originating-pane context
+through stable pane ownership. Serial `cargo check` passed in 14.66 s; seven
+focused unit tests passed (7/7; 5.06 s). A broad `selected_scene` filter ran
+15 PTY tests: 14 passed and
+`selected_scenes_share_purpose_goal_and_outcome_through_the_production_pty`
+failed. That case failed again in isolation (27.53 s), reporting that
+selected-scene Goal metadata was not saved. The moved
+projection methods do not mutate scene metadata; this is recorded as an
+outstanding reproduced author-workflow defect with baseline status unverified,
+not attributed to the extraction. Formatting passed. No full T4 run or UAT
+package was started.

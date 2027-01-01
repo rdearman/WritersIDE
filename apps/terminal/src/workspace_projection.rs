@@ -344,3 +344,122 @@ pub(crate) fn workspace_items(s: &AppState) -> Vec<String> {
         }
     }
 }
+
+impl AppState {
+    pub(super) fn selected_scene(&self) -> String {
+        if let Some(review) = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.spelling.as_ref())
+        {
+            return format!("Spell Check > {}", review.document_title);
+        }
+        let proofreading_content_unit = self.focused_registered_pane().and_then(|pane| {
+            pane.proofreading
+                .as_ref()?
+                .findings
+                .get(pane.proofreading.as_ref()?.selected)?
+                .content_unit_id
+        });
+        let origin_content_unit = self.focused_registered_pane().and_then(|pane| {
+            let PaneOwnership::ApplicationTemporary {
+                origin_pane_id: Some(origin),
+                ..
+            } = &pane.ownership
+            else {
+                return None;
+            };
+            self.pane_states.get(*origin).and_then(|origin| {
+                origin
+                    .source_key
+                    .strip_prefix("content-unit:")
+                    .and_then(|id| uuid::Uuid::parse_str(id).ok())
+                    .map(story_core::ContentUnitId)
+            })
+        });
+        if let Some(id) = self
+            .focused_content_unit_id()
+            .or(proofreading_content_unit)
+            .or(origin_content_unit)
+        {
+            let Ok(unit) = self.app.get_content_unit(id) else {
+                return "Manuscript document unavailable".into();
+            };
+            let book = self
+                .app
+                .get_project()
+                .map(|project| project.title)
+                .unwrap_or_else(|_| "Manuscript".into());
+            let parent = unit.parent_id.and_then(|id| {
+                self.app
+                    .list_structural_nodes()
+                    .ok()?
+                    .into_iter()
+                    .find(|node| node.id == id)
+                    .map(|node| node.title)
+            });
+            return parent.map_or_else(
+                || format!("{book} > {}", unit.title),
+                |parent| format!("{book} > {parent} > {}", unit.title),
+            );
+        }
+        let proofreading_scene = self.focused_registered_pane().and_then(|pane| {
+            pane.proofreading
+                .as_ref()?
+                .findings
+                .get(pane.proofreading.as_ref()?.selected)
+                .and_then(|finding| finding.scene_id)
+        });
+        let origin_scene = self.focused_registered_pane().and_then(|pane| {
+            let PaneOwnership::ApplicationTemporary {
+                origin_pane_id: Some(origin),
+                ..
+            } = &pane.ownership
+            else {
+                return None;
+            };
+            self.pane_states
+                .get(*origin)
+                .and_then(|origin| origin.scene_id)
+        });
+        let Some(id) = self
+            .focused_scene_id()
+            .or(proofreading_scene)
+            .or(origin_scene)
+            .or_else(|| self.active_scene())
+        else {
+            return "No manuscript open".into();
+        };
+        let Ok(record) = self.app.get_scene(id) else {
+            return "Manuscript scene unavailable".into();
+        };
+        let chapter = record.chapter_id.and_then(|chapter| {
+            self.app
+                .list_structural_nodes()
+                .ok()?
+                .into_iter()
+                .find(|node| node.id == chapter)
+                .map(|node| node.title)
+        });
+        let book = self
+            .app
+            .get_project()
+            .map(|project| project.title)
+            .unwrap_or_else(|_| "Manuscript".into());
+        chapter.map_or_else(
+            || format!("{book} > {}", record.scene.title),
+            |chapter| format!("{book} > {chapter} > {}", record.scene.title),
+        )
+    }
+    pub(super) fn assembly_title(&self, id: story_core::AssemblyId) -> String {
+        self.app
+            .list_assemblies()
+            .ok()
+            .and_then(|assemblies| {
+                assemblies
+                    .into_iter()
+                    .find(|assembly| assembly.id == id)
+                    .map(|assembly| assembly.title)
+            })
+            .unwrap_or_else(|| "Manuscript assembly".into())
+    }
+}
