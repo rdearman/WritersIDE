@@ -3343,7 +3343,8 @@ full T4 run or UAT package was started.
 ### Current decomposition checkpoint
 
 The terminal root was 16,502 lines before the subsequent menu-context and
-editor-history extractions; it was 16,370 lines before the application-startup extraction; it is now 16,194 lines. `terminal_runtime.rs`
+editor-history extractions; it was 16,370 lines before the application-startup
+extraction; it is now 16,020 lines. `terminal_runtime.rs`
 (1,124 lines),
 `command_input_workflow.rs` (1,113 lines), `menu_workflow.rs` (1,438 lines),
 `editor_preferences.rs` (485 lines), `outline_dialog_rendering.rs` (211
@@ -3398,3 +3399,89 @@ project-resumption workflow while leaving terminal lifecycle primitives in
 5.50 s; `full_screen_terminal_opens_menu_resizes_and_exits_in_a_real_pty`
 passed (1/1, 20.23 s) after a 26.78 s PTY test-target build. Formatting passed.
 No full T4 run or UAT package was started.
+
+Startup project selection and disposable-project creation are also owned by
+`application_startup.rs`; the extracted module now names its dependencies
+explicitly rather than importing the whole crate. The existing startup recovery
+test passed after that helper moved. Pane-navigation diagnostic key decoding,
+prefix classification, focus identity projection, modal-state projection and
+dispatch-route classification now reside in `diagnostics.rs`. Three small
+tests exercise the terminal prefix encodings and labels without constructing
+`AppState`. The focused startup test passed (1/1, 0.67 s), and all six
+diagnostics tests passed.
+
+### Pane-navigation state ownership
+
+The chord-prefix flag and saved-layout picker were moved from unrelated flat
+`AppState` fields into `PaneNavigationState`. The new owner exposes narrow
+prefix, picker visibility, selection movement and selection-taking methods;
+consumers cannot mutate the picker collection or owned fields directly.
+Routing, rendering, diagnostic reporting and test fixtures now use that typed
+boundary. This is intentionally a small ownership slice: pane
+registry, layout geometry and buffer identity remain owned by their existing
+types and were not mirrored into the new state. Serial `cargo check` passed in
+9.00 s. Focused window-prefix tests passed (4 unit/state tests plus 2 PTY
+checks, 15.19 s for the PTY cases); pane-prefix tests passed (2 state tests and
+the production diagnostic PTY test, 5.71 s). The initial test compile exposed
+one fixture that attempted direct mutation; it was changed to use the owner
+method, not to weaken the assertion. No full T4 run or UAT package was started.
+
+### AppState ownership boundary — active architectural work
+
+`AppState` remains the largest coupling boundary. A source inventory at this
+checkpoint found 145 fields and direct field access from 103 other terminal
+modules. The highest access concentrations are pane management (281 accesses
+across 14 fields), outline operations (242 across 17), command input (212
+across 21), custom metadata (193 across 12), and project lifecycle (177 across
+32). These are source-reference counts, not runtime ownership or a complete
+read/write analysis. They identify the first candidates for field-level
+ownership work; the counts also show why moving more functions alone would be
+insufficient.
+
+The first two fields now have an explicit owner record:
+
+| AppState field | Owner and lifecycle | Readers | Writers | Cross-subsystem consumers |
+| --- | --- | --- | --- | --- |
+| `window_prefix_active` | `PaneNavigationState`; active only while a pane command chord is pending | event routing, status/footer rendering, diagnostics | pane prefix command dispatch and prefix handler completion/cancel | workspace routing and diagnostics query a boolean, never the stored field |
+| `window_layout_picker` | `PaneNavigationState`; present only while saved-layout selection is open | layout overlay, key handler, diagnostic modal projection | pane layout workflow opens it; picker handler clears it on cancel/selection | renderer reads an immutable picker reference; handler uses a scoped mutable reference |
+
+This is a narrow first slice, not the completed 145-field audit. The remaining
+fields still need their actual owner/read/write/lifecycle classification as
+they are migrated; source reference counts alone do not provide that evidence.
+
+The migration will be incremental and behavior-preserving:
+
+1. Establish a per-field owner inventory, including current readers, writers,
+   lifecycle and persistence obligations, and cross-subsystem consumers.
+2. Move related fields into cohesive subsystem state only where one subsystem
+   actually owns their lifecycle. Keep shared durable facts canonical in their
+   existing domain/application services; do not copy them into UI state.
+3. Replace cross-subsystem field access with narrow typed operations or
+   read-only projections. Keep terminal routing in the composition layer and
+   business decisions in the owning subsystem.
+4. Move pure policy and transformations behind APIs that can be tested without
+   creating a complete terminal `AppState`; retain production-path tests for
+   keyboard and rendered behavior.
+5. Apply the same ownership review to `story-storage`, `story-app`, and other
+   oversized crates after the terminal ownership inventory establishes their
+   actual boundary problems.
+
+The first practical extraction is pane navigation state, paired with diagnostic
+input rules: pure prefix parsing and label rules now have standalone tests. The remaining
+diagnostic dispatch probe and snapshot still inspect broad `AppState`; they are
+not claimed to be independent. No wholesale struct rewrite or duplicate state
+is planned.
+
+### Architecture guardrails
+
+`AGENTS.md` now requires explicit subsystem state ownership, narrow typed
+interfaces, standalone tests where practical, and architecture justification
+for large modules. `tools/check_terminal_architecture.py` runs in fast CI and
+checks the recorded root-size ratchet, a per-module size ceiling, `include!`
+use, and new crate-wide wildcard imports. It applies a separate 8,000-line
+ceiling to existing integration-test modules and 6,000 lines to other modules.
+Six pre-existing editor operation wildcard imports are temporarily allowlisted
+as migration debt; new broad imports fail CI. The guard is a first boundary,
+not proof of state ownership.
+It should become stricter as AppState fields move behind owner APIs, rather
+than freezing today's broad access pattern as acceptable.

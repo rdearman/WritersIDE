@@ -22,6 +22,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Terminal architecture guard
+        run: python3 tools/check_terminal_architecture.py
       - name: Formatting
         run: cargo fmt --all -- --check
       - name: Clippy

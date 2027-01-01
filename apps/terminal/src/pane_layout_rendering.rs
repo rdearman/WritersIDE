@@ -8,7 +8,7 @@ use ratatui::{
 };
 
 pub(super) fn draw_window_layout_picker_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
-    let Some(picker) = state.window_layout_picker.as_ref() else {
+    let Some(picker) = state.pane_navigation.layout_picker() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());

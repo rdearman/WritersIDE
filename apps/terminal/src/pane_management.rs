@@ -2541,7 +2541,7 @@ pub(super) fn handle_window_prefix_key(
         "handle_window_prefix_key",
     );
     diagnostics::handler("global-window-prefix-handler", "handle_window_prefix_key");
-    state.window_prefix_active = false;
+    state.pane_navigation.set_prefix_active(false);
     if key.code == KeyCode::Esc && key.modifiers.is_empty() {
         state.message = "Window command cancelled · no pane or manuscript changes".into();
         return Ok(());

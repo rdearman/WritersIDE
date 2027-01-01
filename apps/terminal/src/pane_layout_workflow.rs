@@ -103,7 +103,8 @@ impl AppState {
                 self.message = "No saved workspace layouts · View → Save Layout creates one".into();
             }
             Ok(names) => {
-                self.window_layout_picker = Some(WindowLayoutPickerState { names, selected: 0 });
+                self.pane_navigation
+                    .set_layout_picker(Some(WindowLayoutPickerState { names, selected: 0 }));
                 self.message = "Choose a saved workspace layout · Enter loads · Esc cancels".into();
             }
             Err(error) => {

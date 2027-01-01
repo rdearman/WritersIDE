@@ -1,6 +1,19 @@
 //! Project selection, recovery, session restoration and terminal startup.
 
-use crate::*;
+use crate::{
+    AppState, WriterApp, cleanup_incomplete_staged_projects, cleanup_staged_project_discards,
+    default_authoring_workspace, is_staged_project, load_bindings_or_default,
+    load_command_bindings_or_default, load_context_command_bindings_or_default,
+    load_recent_projects, onboarding, open_default_manuscript_if_unrestored,
+    reconcile_staged_promotions, recoverable_staged_projects, remember_recent_project,
+    show_recovered_manuscript_notice, tutorial_panel_at, user_recent_projects_path,
+    user_tutorial_preferences_path, welcome_panel,
+};
+use crate::{
+    diagnostics,
+    terminal_runtime::{RawModeGuard, restore, run, setup},
+};
+use std::{env, path::PathBuf};
 
 pub(super) fn run_application() -> Result<(), Box<dyn std::error::Error>> {
     // Enter raw mode before project recovery/opening. ASCII 0x1C is the
@@ -181,4 +194,21 @@ pub(super) fn run_application() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("Could not remove discarded temporary project: {failure}");
     }
     result
+}
+
+pub(super) fn prepare_startup_project(
+    explicit_path: Option<PathBuf>,
+) -> Result<(PathBuf, Option<tempfile::TempDir>), Box<dyn std::error::Error>> {
+    if let Some(path) = explicit_path {
+        return Ok((path, None));
+    }
+    if let Some(path) = recoverable_staged_projects().into_iter().next() {
+        return Ok((path, None));
+    }
+    let scratch = tempfile::Builder::new()
+        .prefix("writers-ide-startup-")
+        .tempdir()?;
+    let path = scratch.path().join("Temporary Start Project");
+    WriterApp::create_project(&path, "Temporary Start Project")?;
+    Ok((path, Some(scratch)))
 }

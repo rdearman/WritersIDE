@@ -149,6 +149,8 @@ mod analytics_structure_reports;
 mod analytics_workflow;
 mod analytics_workspace;
 mod application_startup;
+#[cfg(test)]
+use application_startup::prepare_startup_project;
 mod assembly_buffer;
 mod atomic_json;
 mod background_grammar_workflow;
@@ -177,6 +179,8 @@ use destructive_action_rendering::{
 };
 mod diagnostic_log;
 mod diagnostics;
+#[cfg(test)]
+use diagnostics::pane_navigation_debug_key_label;
 mod editor_clipboard_workflow;
 mod editor_insertion_dialogs;
 mod editor_macro_workflow;
@@ -254,6 +258,8 @@ pub mod pane_layout;
 mod pane_layout_rendering;
 mod pane_layout_workflow;
 use pane_layout_rendering::draw_window_layout_picker_overlay;
+mod pane_navigation_state;
+use pane_navigation_state::PaneNavigationState;
 mod pane_management;
 mod planning_board_interaction;
 #[cfg(test)]
@@ -369,7 +375,7 @@ use scene_cards_rendering::draw_scene_cards_workspace;
 use series_workflow::{
     filtered_story_event_choices, filtered_story_link_choices, parse_terminal_link_kind,
 };
-use terminal_runtime::{RawModeGuard, restore, run, setup};
+use terminal_runtime::{RawModeGuard, restore, setup};
 use timeline_workspace::{
     calendar_story_time, format_story_interval, parse_book_story_time,
     parse_event_character_specification, parse_event_location_specification,
@@ -1226,8 +1232,7 @@ struct AppState {
     active_challenge: Option<ActiveWritingChallenge>,
     menu: Option<MenuState>,
     pane_states: PaneStates,
-    window_prefix_active: bool,
-    window_layout_picker: Option<WindowLayoutPickerState>,
+    pane_navigation: PaneNavigationState,
     pane_layout: Option<pane_layout::PaneLayout>,
     restore_pane_layout: Option<pane_layout::PaneLayout>,
     pane_bounds: pane_layout::PaneRect,
@@ -5597,8 +5602,7 @@ impl AppState {
             find_panel: None,
             active_challenge: None,
             menu: None,
-            window_prefix_active: false,
-            window_layout_picker: None,
+            pane_navigation: PaneNavigationState::default(),
             pane_states,
             // A newly opened or created project begins with one ordinary
             // registered pane. Splitting extends this tree; it is not created
@@ -8913,7 +8917,7 @@ fn open_default_manuscript_if_unrestored(
 
 fn handle_interactive_key(state: &mut AppState, key: KeyEvent) -> bool {
     let diagnostic_started = diagnostics::enabled().then(Instant::now);
-    let prefix_was_active = state.window_prefix_active;
+    let prefix_was_active = state.pane_navigation.prefix_active();
     let result = handle(state, key);
     if let Some(started) = diagnostic_started {
         diagnostics::completed(result.is_err(), started.elapsed());
@@ -8923,7 +8927,7 @@ fn handle_interactive_key(state: &mut AppState, key: KeyEvent) -> bool {
     // focused document back to the caret merely because the global wrapper
     // normally keeps the caret visible after input.
     if !prefix_was_active
-        && !state.window_prefix_active
+        && !state.pane_navigation.prefix_active()
         && !matches!(key.code, KeyCode::PageUp | KeyCode::PageDown)
     {
         state.ensure_editor_cursor_visible();
@@ -9096,169 +9100,6 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
     application_startup::run_application()
 }
 
-fn is_window_prefix_key(key: KeyEvent) -> bool {
-    (matches!(key.code, KeyCode::Char('4' | '\\')) && key.modifiers == KeyModifiers::CONTROL)
-        || (key.code == KeyCode::Char('\u{1c}') && key.modifiers.is_empty())
-}
-
-fn is_window_prefix_followup(key: KeyEvent) -> bool {
-    match key.code {
-        KeyCode::Tab | KeyCode::BackTab | KeyCode::Esc => {
-            key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT
-        }
-        KeyCode::Char(
-            '1'..='4' | 'h' | 'H' | 'v' | 'V' | 'x' | 'X' | 'm' | 'M' | 'p' | 'P' | '?',
-        ) => key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT,
-        _ => false,
-    }
-}
-
-fn pane_navigation_key_event(key: KeyEvent) -> serde_json::Value {
-    serde_json::json!({
-        "code": format!("{:?}", key.code),
-        "modifiers": format!("{:?}", key.modifiers),
-        "kind": format!("{:?}", key.kind),
-        "state": format!("{:?}", key.state),
-    })
-}
-
-fn pane_navigation_focus_identity(state: &AppState) -> serde_json::Value {
-    let pane_id = state
-        .pane_layout
-        .as_ref()
-        .map(|_| state.pane_states.focused_id());
-    let pane = pane_id
-        .and_then(|id| state.pane_states.get(id))
-        .or_else(|| state.pane_states.get(state.pane_states.focused_id()));
-    serde_json::json!({
-        "pane_id": pane.map(|pane| pane.pane_id),
-    })
-}
-
-fn pane_navigation_debug_key_label(key: KeyEvent) -> String {
-    if key.code == KeyCode::Char('\\') && key.modifiers == KeyModifiers::CONTROL {
-        return r"Ctrl+\".into();
-    }
-    if key.code == KeyCode::Char('\u{1c}') && key.modifiers.is_empty() {
-        return "FS".into();
-    }
-    if key.code == KeyCode::Char('4') && key.modifiers == KeyModifiers::CONTROL {
-        return "Ctrl+4".into();
-    }
-    format_key_event(key)
-}
-
-fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
-    let mut active = Vec::new();
-    if state.menu.is_some() {
-        active.push("menu");
-    }
-    if state.file_browser.is_some() {
-        active.push("file-browser");
-    }
-    if state.mode.is_some() {
-        active.push("mode");
-    }
-    if state.help_panel.is_some() {
-        active.push("help-panel");
-    }
-    if state.find_panel.is_some() {
-        active.push("find-panel");
-    }
-    if state.keybinding_manager.is_some() {
-        active.push("keybinding-manager");
-    }
-    if state.editor_preferences_dialog.is_some() {
-        active.push("editor-preferences");
-    }
-    macro_rules! modal {
-        ($($field:ident),* $(,)?) => {
-            $(if state.$field.is_some() { active.push(stringify!($field)); })*
-        };
-    }
-    modal!(
-        command_palette,
-        recent_project_picker,
-        series_form,
-        scene_open_picker,
-        structural_conversion,
-        bulk_node_insert,
-        scene_status_picker,
-        unicode_scope_picker,
-        unicode_paste_review,
-        unicode_policy_dialog,
-        manuscript_status_settings,
-        macro_preview,
-        multi_replace_preview,
-        snippet_preview,
-        snippet_chooser,
-        special_character_picker,
-        window_layout_picker,
-    );
-    active
-}
-
-fn pane_navigation_dispatch_probe(state: &AppState, key: KeyEvent) -> serde_json::Value {
-    if state.window_prefix_active {
-        return serde_json::json!({
-            "route": "global-window-prefix-handler",
-            "command_id": null,
-        });
-    }
-    if let Some((_, command_id)) = state
-        .command_bindings
-        .iter()
-        .find(|(event, _)| same_keycode(event.code, key.code) && event.modifiers == key.modifiers)
-    {
-        return serde_json::json!({
-            "route": "global-command-binding",
-            "command_id": command_id,
-        });
-    }
-    let context = active_keybinding_context(state);
-    if let Some(binding) = state.context_command_bindings.iter().find(|binding| {
-        binding.context == context
-            && binding.sequence.first().is_some_and(|event| {
-                same_keycode(event.code, key.code) && event.modifiers == key.modifiers
-            })
-    }) {
-        return serde_json::json!({
-            "route": if binding.sequence.len() == 1 {
-                "contextual-command-binding"
-            } else {
-                "contextual-sequence-prefix"
-            },
-            "command_id": binding.command_id,
-        });
-    }
-    if let Some(command) = registered_global_command_for_key(state, key) {
-        return serde_json::json!({
-            "route": "registered-global-command",
-            "command_id": command.id,
-        });
-    }
-    serde_json::json!({
-        "route": "modal-or-workspace-handler",
-        "command_id": null,
-    })
-}
-
-fn prepare_startup_project(
-    explicit_path: Option<std::path::PathBuf>,
-) -> Result<(std::path::PathBuf, Option<tempfile::TempDir>), Box<dyn std::error::Error>> {
-    if let Some(path) = explicit_path {
-        return Ok((path, None));
-    }
-    if let Some(path) = recoverable_staged_projects().into_iter().next() {
-        return Ok((path, None));
-    }
-    let scratch = tempfile::Builder::new()
-        .prefix("writers-ide-startup-")
-        .tempdir()?;
-    let path = scratch.path().join("Temporary Start Project");
-    WriterApp::create_project(&path, "Temporary Start Project")?;
-    Ok((path, Some(scratch)))
-}
 fn write_board_svg_export(
     project_root: &Path,
     filename: &str,
@@ -10746,7 +10587,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     let k = normalize_standard_terminal_key(s, k);
-    if s.window_prefix_active {
+    if s.pane_navigation.prefix_active() {
         handle_window_prefix_key(s, k)?;
         return Ok(false);
     }
@@ -10814,32 +10655,17 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     if outline_operations::handle_bulk_insert_key(s, k)? {
         return Ok(false);
     }
-    if let Some(picker) = s.window_layout_picker.as_mut() {
+    if s.pane_navigation.has_layout_picker() {
         match k.code {
             KeyCode::Esc => {
-                s.window_layout_picker = None;
+                s.pane_navigation.set_layout_picker(None);
                 s.message =
                     "Workspace layout selection cancelled · current arrangement unchanged".into();
             }
-            KeyCode::Up => picker.selected = picker.selected.saturating_sub(1),
-            KeyCode::Down => {
-                picker.selected = (picker.selected + 1).min(picker.names.len().saturating_sub(1));
-            }
-            KeyCode::Enter => {
-                let name = picker.names.get(picker.selected).cloned();
-                s.window_layout_picker = None;
-                if let Some(name) = name {
-                    match s.load_named_window_layout(&name) {
-                        Ok(()) => s.message = format!("Loaded workspace layout ‘{name}’"),
-                        Err(error) => {
-                            s.message = format!("Workspace layout was not changed: {error}")
-                        }
-                    }
-                }
-            }
-            KeyCode::Char(' ') => {
-                let name = picker.names.get(picker.selected).cloned();
-                s.window_layout_picker = None;
+            KeyCode::Up => s.pane_navigation.move_layout_selection(-1),
+            KeyCode::Down => s.pane_navigation.move_layout_selection(1),
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                let name = s.pane_navigation.take_selected_layout();
                 if let Some(name) = name {
                     match s.load_named_window_layout(&name) {
                         Ok(()) => s.message = format!("Loaded workspace layout ‘{name}’"),

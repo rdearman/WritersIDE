@@ -295,7 +295,7 @@ fn snapshot(state: &AppState) -> serde_json::Value {
         "scroll": state.scroll,
         "undo": buffer.map(|buffer| buffer.undo_stack.len()),
         "redo": buffer.map(|buffer| buffer.redo_stack.len()),
-        "prefix_active": state.window_prefix_active,
+        "prefix_active": state.pane_navigation.prefix_active(),
         "binding_context": active_keybinding_context(state),
         "modal": pane_navigation_modal_state(state),
         "panes": panes,
@@ -482,7 +482,7 @@ pub(super) fn key(state: &AppState, key: KeyEvent) {
         debug.log_event = false;
         // Text, including modal text and Alt/AltGr composition, is never logged.
         if matches!(key.code, KeyCode::Char(_)) && !is_window_prefix_key(key)
-            && !(state.window_prefix_active && is_window_prefix_followup(key))
+            && !(state.pane_navigation.prefix_active() && is_window_prefix_followup(key))
             && !(key.modifiers == KeyModifiers::CONTROL && matches!(key.code, KeyCode::Char(character) if character.is_ascii()))
         {
             return;
@@ -512,7 +512,7 @@ pub(super) fn key(state: &AppState, key: KeyEvent) {
             "dispatch_probe": probe,
             "raw_bytes": null,
             "raw_note": "See terminal relay records when available; Crossterm does not expose wire bytes",
-            "prefix_before": state.window_prefix_active,
+            "prefix_before": state.pane_navigation.prefix_active(),
         }));
     });
 }
@@ -877,6 +877,75 @@ mod tests {
     use super::*;
 
     #[test]
+    fn window_prefix_recognises_supported_terminal_encodings() {
+        assert!(is_window_prefix_key(KeyEvent::new(
+            KeyCode::Char('\\'),
+            KeyModifiers::CONTROL,
+        )));
+        assert!(is_window_prefix_key(KeyEvent::new(
+            KeyCode::Char('4'),
+            KeyModifiers::CONTROL,
+        )));
+        assert!(is_window_prefix_key(KeyEvent::new(
+            KeyCode::Char('\u{1c}'),
+            KeyModifiers::empty(),
+        )));
+        assert!(!is_window_prefix_key(KeyEvent::new(
+            KeyCode::Char('x'),
+            KeyModifiers::CONTROL,
+        )));
+    }
+
+    #[test]
+    fn window_prefix_followup_accepts_only_documented_navigation_keys() {
+        for key in [
+            KeyEvent::new(KeyCode::Tab, KeyModifiers::empty()),
+            KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT),
+            KeyEvent::new(KeyCode::Char('2'), KeyModifiers::empty()),
+            KeyEvent::new(KeyCode::Char('m'), KeyModifiers::empty()),
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::empty()),
+        ] {
+            assert!(
+                is_window_prefix_followup(key),
+                "unexpectedly rejected {key:?}"
+            );
+        }
+        assert!(!is_window_prefix_followup(KeyEvent::new(
+            KeyCode::Char('z'),
+            KeyModifiers::empty(),
+        )));
+        assert!(!is_window_prefix_followup(KeyEvent::new(
+            KeyCode::Char('2'),
+            KeyModifiers::CONTROL,
+        )));
+    }
+
+    #[test]
+    fn pane_navigation_key_labels_keep_terminal_prefixes_readable() {
+        assert_eq!(
+            pane_navigation_debug_key_label(KeyEvent::new(
+                KeyCode::Char('\\'),
+                KeyModifiers::CONTROL,
+            )),
+            r"Ctrl+\"
+        );
+        assert_eq!(
+            pane_navigation_debug_key_label(KeyEvent::new(
+                KeyCode::Char('\u{1c}'),
+                KeyModifiers::empty(),
+            )),
+            "FS"
+        );
+        assert_eq!(
+            pane_navigation_debug_key_label(KeyEvent::new(
+                KeyCode::Char('4'),
+                KeyModifiers::CONTROL,
+            )),
+            "Ctrl+4"
+        );
+    }
+
+    #[test]
     fn diagnostic_identity_exposes_stable_scratch_name_but_masks_external_paths() {
         assert_eq!(
             identity("scratch-buffer:singleton"),
@@ -948,4 +1017,153 @@ mod tests {
         assert!(!serialized.contains("PRIVATE-MANUSCRIPT-CONTENT"));
         assert!(!serialized.contains("Private manuscript title"));
     }
+}
+
+fn is_window_prefix_key(key: KeyEvent) -> bool {
+    (matches!(key.code, KeyCode::Char('4' | '\\')) && key.modifiers == KeyModifiers::CONTROL)
+        || (key.code == KeyCode::Char('\u{1c}') && key.modifiers.is_empty())
+}
+
+fn is_window_prefix_followup(key: KeyEvent) -> bool {
+    match key.code {
+        KeyCode::Tab | KeyCode::BackTab | KeyCode::Esc => {
+            key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT
+        }
+        KeyCode::Char(
+            '1'..='4' | 'h' | 'H' | 'v' | 'V' | 'x' | 'X' | 'm' | 'M' | 'p' | 'P' | '?',
+        ) => key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT,
+        _ => false,
+    }
+}
+
+fn pane_navigation_key_event(key: KeyEvent) -> serde_json::Value {
+    serde_json::json!({
+        "code": format!("{:?}", key.code),
+        "modifiers": format!("{:?}", key.modifiers),
+        "kind": format!("{:?}", key.kind),
+        "state": format!("{:?}", key.state),
+    })
+}
+
+fn pane_navigation_focus_identity(state: &AppState) -> serde_json::Value {
+    let pane_id = state
+        .pane_layout
+        .as_ref()
+        .map(|_| state.pane_states.focused_id());
+    let pane = pane_id
+        .and_then(|id| state.pane_states.get(id))
+        .or_else(|| state.pane_states.get(state.pane_states.focused_id()));
+    serde_json::json!({
+        "pane_id": pane.map(|pane| pane.pane_id),
+    })
+}
+
+pub(super) fn pane_navigation_debug_key_label(key: KeyEvent) -> String {
+    if key.code == KeyCode::Char('\\') && key.modifiers == KeyModifiers::CONTROL {
+        return r"Ctrl+\".into();
+    }
+    if key.code == KeyCode::Char('\u{1c}') && key.modifiers.is_empty() {
+        return "FS".into();
+    }
+    if key.code == KeyCode::Char('4') && key.modifiers == KeyModifiers::CONTROL {
+        return "Ctrl+4".into();
+    }
+    format_key_event(key)
+}
+
+fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
+    let mut active = Vec::new();
+    if state.menu.is_some() {
+        active.push("menu");
+    }
+    if state.file_browser.is_some() {
+        active.push("file-browser");
+    }
+    if state.mode.is_some() {
+        active.push("mode");
+    }
+    if state.help_panel.is_some() {
+        active.push("help-panel");
+    }
+    if state.find_panel.is_some() {
+        active.push("find-panel");
+    }
+    if state.keybinding_manager.is_some() {
+        active.push("keybinding-manager");
+    }
+    if state.editor_preferences_dialog.is_some() {
+        active.push("editor-preferences");
+    }
+    if state.pane_navigation.has_layout_picker() {
+        active.push("window-layout-picker");
+    }
+    macro_rules! modal {
+        ($($field:ident),* $(,)?) => {
+            $(if state.$field.is_some() { active.push(stringify!($field)); })*
+        };
+    }
+    modal!(
+        command_palette,
+        recent_project_picker,
+        series_form,
+        scene_open_picker,
+        structural_conversion,
+        bulk_node_insert,
+        scene_status_picker,
+        unicode_scope_picker,
+        unicode_paste_review,
+        unicode_policy_dialog,
+        manuscript_status_settings,
+        macro_preview,
+        multi_replace_preview,
+        snippet_preview,
+        snippet_chooser,
+        special_character_picker,
+    );
+    active
+}
+
+fn pane_navigation_dispatch_probe(state: &AppState, key: KeyEvent) -> serde_json::Value {
+    if state.pane_navigation.prefix_active() {
+        return serde_json::json!({
+            "route": "global-window-prefix-handler",
+            "command_id": null,
+        });
+    }
+    if let Some((_, command_id)) = state
+        .command_bindings
+        .iter()
+        .find(|(event, _)| same_keycode(event.code, key.code) && event.modifiers == key.modifiers)
+    {
+        return serde_json::json!({
+            "route": "global-command-binding",
+            "command_id": command_id,
+        });
+    }
+    let context = active_keybinding_context(state);
+    if let Some(binding) = state.context_command_bindings.iter().find(|binding| {
+        binding.context == context
+            && binding.sequence.first().is_some_and(|event| {
+                same_keycode(event.code, key.code) && event.modifiers == key.modifiers
+            })
+    }) {
+        return serde_json::json!({
+            "route": if binding.sequence.len() == 1 {
+                "contextual-command-binding"
+            } else {
+                "contextual-sequence-prefix"
+            },
+            "command_id": binding.command_id,
+        });
+    }
+    if let Some(command) = registered_global_command_for_key(state, key) {
+        return serde_json::json!({
+            "route": "registered-global-command",
+            "command_id": command.id,
+        });
+    }
+    serde_json::json!({
+        "route": "modal-or-workspace-handler",
+        "command_id": null,
+    })
 }

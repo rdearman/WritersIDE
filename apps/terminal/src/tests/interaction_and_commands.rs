@@ -2543,7 +2543,7 @@ fn tools_inspect_unicode_opens_navigable_results_and_previews_one_safe_normalisa
         assert!(footer.contains("3 finding(s)"), "{footer}");
         assert!(footer.contains("Current document"), "{footer}");
         assert!(footer.contains("manuscript unchanged"), "{footer}");
-        state.window_prefix_active = true;
+        state.pane_navigation.set_prefix_active(true);
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
         let footer = terminal
             .backend()
@@ -2557,7 +2557,7 @@ fn tools_inspect_unicode_opens_navigable_results_and_previews_one_safe_normalisa
         assert!(footer.contains("1–4"), "{footer}");
         assert!(footer.contains("Tab/Shift+Tab"), "{footer}");
         assert!(!footer.contains("↑↓←→ focus"), "{footer}");
-        state.window_prefix_active = false;
+        state.pane_navigation.set_prefix_active(false);
     }
 
     handle(
@@ -3031,16 +3031,16 @@ fn window_prefix_p_opens_a_selectable_layout_dialog_and_enter_loads_it() {
     )
     .unwrap();
     assert_eq!(
-        state.window_layout_picker.as_ref().unwrap().names,
+        state.pane_navigation.layout_picker().unwrap().names,
         ["Split", "Writing"]
     );
-    state.window_layout_picker.as_mut().unwrap().selected = 1;
+    state.pane_navigation.move_layout_selection(1);
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.window_layout_picker.is_none());
+    assert!(state.pane_navigation.layout_picker().is_none());
     assert_eq!(state.pane_layout.as_ref().unwrap().pane_count(), 1);
     assert!(state.message.contains("Loaded workspace layout"));
     assert_eq!(state.pane_states.panes.len(), 2);
@@ -3087,12 +3087,12 @@ fn ctrl_backslash_prefix_is_keymap_configurable_and_does_not_override_user_bindi
     );
     assert_eq!(pane_navigation_debug_key_label(enhanced_prefix), r"Ctrl+\");
     handle(&mut state, enhanced_prefix).unwrap();
-    assert!(state.window_prefix_active);
+    assert!(state.pane_navigation.prefix_active());
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
 
     state.command_bindings = vec![(prefix, "edit.select-all".into())];
     handle(&mut state, prefix).unwrap();
-    assert!(!state.window_prefix_active);
+    assert!(!state.pane_navigation.prefix_active());
     assert_eq!(state.editor.join("\n"), "Existing draft text");
     assert_eq!(
         state.message,
@@ -3114,7 +3114,7 @@ fn ctrl_backslash_prefix_is_keymap_configurable_and_does_not_override_user_bindi
         KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert!(state.window_prefix_active);
+    assert!(state.pane_navigation.prefix_active());
 }
 
 #[test]

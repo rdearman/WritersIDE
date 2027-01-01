@@ -359,7 +359,7 @@ impl AppState {
             }
             CommandAction::WindowSplit(orientation) => self.split_focused_window(orientation)?,
             CommandAction::WindowPrefix => {
-                self.window_prefix_active = true;
+                self.pane_navigation.set_prefix_active(true);
                 self.menu = None;
                 self.command_palette = None;
                 self.message = r"Pane prefix · 1–4 focus · Tab next · Shift+Tab previous · H/V split · G/R resize · X close · M maximise · P layouts · ? help · Esc cancels".into();

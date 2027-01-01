@@ -139,3 +139,25 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Review unusually large modules during implementation. Keep them manageable;
   record a concrete cohesion or data-ownership reason when a module must remain
   large. Refactoring and maintainability are part of definition of done.
+
+## Application state ownership
+
+- Moving methods to another file is not sufficient when the new module still
+  has unrestricted access to the terminal `AppState`.
+- For each AppState field changed by an increment, identify its lifecycle
+  owner, readers, writers, persistence obligations and cross-subsystem
+  consumers. Migrate related fields into cohesive owner state when ownership
+  is real; do not add mirrored or duplicate state.
+- Replace cross-subsystem direct field access progressively with narrow typed
+  operations or immutable projections. The composition root coordinates these
+  owners; it does not make their business decisions.
+- Keep domain and application policy testable without constructing the full
+  terminal application wherever practical. A small pure helper test does not
+  replace a production workflow test when visible behavior is affected.
+- Apply the same ownership review to `story-storage`, `story-app` and other
+  oversized components. Do not create artificial layers or public APIs solely
+  to satisfy a file-size target.
+- Add architecture checks as ratchets against root/module regrowth and new
+  broad coupling. Establish and review a baseline; do not disguise large code
+  with `include!`, and do not grandfather newly extracted modules into
+  unrestricted crate-wide access.

@@ -722,11 +722,11 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 pane_hint
             };
             let status = if !s.editor_preferences.contextual_help
-                && !s.window_prefix_active
+                && !s.pane_navigation.prefix_active()
                 && tutorial_footer_status(s).is_none()
             {
                 format!(" Active:{focus}")
-            } else if s.window_prefix_active {
+            } else if s.pane_navigation.prefix_active() {
                 r" Pane prefix · 1–4 focus · Tab next · Shift+Tab previous · H/V split · G/R resize · X close · M maximise · P layouts · ? help · Esc cancel".to_owned()
             } else if let Some(tutorial) = tutorial_footer_status(s) {
                 format!(
@@ -829,7 +829,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         };
         if s.mode.is_none() && s.workspace != Workspace::Editor {
             let footer = if !s.editor_preferences.contextual_help
-                && !s.window_prefix_active
+                && !s.pane_navigation.prefix_active()
                 && tutorial_footer_status(s).is_none()
                 && s.scrivener_import.is_none()
             {
@@ -864,7 +864,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 format!("{book} > {}", destination_title(s.workspace))
             };
             f.render_widget(Paragraph::new(format!(" {breadcrumb}")), footer_rows[0]);
-            let pane_hint: String = if s.window_prefix_active {
+            let pane_hint: String = if s.pane_navigation.prefix_active() {
                 r"Pane prefix · 1–4 pane · Tab/Shift+Tab · H/V split · G/R resize · X close · M maximise · P layouts · ? help · Esc cancels".into()
             } else if s.workspace == Workspace::Editor {
                 if s.focused_registered_pane()
@@ -891,14 +891,14 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 .pane_layout
                 .as_ref()
                 .is_some_and(|layout| layout.pane_count() > 1)
-                && !s.window_prefix_active
+                && !s.pane_navigation.prefix_active()
             {
                 format!("{pane_hint} · Ctrl+\\ Tab / 1–4 · click pane")
             } else {
                 pane_hint
             };
             let menu_hint = display_shortcut_label(effective_shortcut_label(s, "menu.main", "F10"));
-            let actions = if s.window_prefix_active {
+            let actions = if s.pane_navigation.prefix_active() {
                 pane_hint.clone()
             } else if let Some(pane) = s.focused_registered_pane()
                 && let Some(review) = pane.unicode.as_ref()
@@ -965,7 +965,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 )
             };
             let actions = if !s.editor_preferences.contextual_help
-                && !s.window_prefix_active
+                && !s.pane_navigation.prefix_active()
                 && tutorial_footer_status(s).is_none()
                 && s.scrivener_import.is_none()
             {
@@ -1159,7 +1159,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.recent_project_picker.is_some() {
         draw_recent_project_picker_overlay(f, s);
     }
-    if s.window_layout_picker.is_some() {
+    if s.pane_navigation.has_layout_picker() {
         draw_window_layout_picker_overlay(f, s);
     }
     if s.pending_reading_removal.is_some() {

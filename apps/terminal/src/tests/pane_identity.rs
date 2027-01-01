@@ -761,11 +761,11 @@ fn window_prefix_activates_from_every_nonmodal_workspace() {
         state.workspace = workspace;
         handle(&mut state, prefix).unwrap();
         assert!(
-            state.window_prefix_active,
+            state.pane_navigation.prefix_active(),
             "prefix was not active in {workspace:?}"
         );
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-        assert!(!state.window_prefix_active);
+        assert!(!state.pane_navigation.prefix_active());
         assert!(state.message.contains("cancelled"));
     }
 }
@@ -792,7 +792,7 @@ fn pane_prefix_cycles_focus_while_a_reference_workspace_is_focused() {
     let prefix = KeyEvent::new(KeyCode::Char('4'), KeyModifiers::CONTROL);
     for expected in [1, research_pane] {
         handle(&mut state, prefix).unwrap();
-        assert!(state.window_prefix_active);
+        assert!(state.pane_navigation.prefix_active());
         handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
         assert_eq!(state.pane_states.focused_id(), expected);
     }
@@ -2324,7 +2324,7 @@ fn pane_prefix_grow_and_reduce_preserve_focus_and_buffer() {
     )
     .unwrap();
     assert!(state.message.contains("Split the view before resizing"));
-    assert!(!state.window_prefix_active);
+    assert!(!state.pane_navigation.prefix_active());
     state.pane_layout = original_layout;
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
@@ -2338,9 +2338,9 @@ fn pane_prefix_grow_and_reduce_preserve_focus_and_buffer() {
             KeyEvent::new(KeyCode::Char('\\'), KeyModifiers::CONTROL),
         )
         .unwrap();
-        assert!(state.window_prefix_active);
+        assert!(state.pane_navigation.prefix_active());
         handle(&mut state, KeyEvent::new(KeyCode::Char(suffix), modifiers)).unwrap();
-        assert!(!state.window_prefix_active);
+        assert!(!state.pane_navigation.prefix_active());
         assert_eq!(state.focused_pane_id(), pane);
         assert_eq!(state.focused_registered_pane().unwrap().source_key, buffer);
         if suffix == 'g' {
@@ -4457,8 +4457,7 @@ fn editor_keeps_dirty_document_buffers_when_opening_another_scene() {
         find_panel: None,
         active_challenge: None,
         menu: None,
-        window_prefix_active: false,
-        window_layout_picker: None,
+        pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Outline),
         pane_layout: None,
         restore_pane_layout: None,
@@ -4802,8 +4801,7 @@ fn keyboard_save_is_not_a_quit_or_workspace_command() {
         find_panel: None,
         active_challenge: None,
         menu: None,
-        window_prefix_active: false,
-        window_layout_picker: None,
+        pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Dashboard),
         pane_layout: None,
         restore_pane_layout: None,
@@ -5006,8 +5004,7 @@ fn revisions_workspace_restores_only_the_selected_changed_hunk() {
         find_panel: None,
         active_challenge: None,
         menu: None,
-        window_prefix_active: false,
-        window_layout_picker: None,
+        pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Revisions),
         pane_layout: None,
         restore_pane_layout: None,
@@ -5364,8 +5361,7 @@ fn project_search_routes_each_story_entity_to_its_record_workspace() {
         find_panel: None,
         active_challenge: None,
         menu: None,
-        window_prefix_active: false,
-        window_layout_picker: None,
+        pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Search),
         pane_layout: None,
         restore_pane_layout: None,
