@@ -1483,6 +1483,20 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Series book workflow extraction
+
+Opening a selected series book, creating/registering a new series book, and
+building the read-only cross-book reference list now live in the existing
+`series_workflow.rs` subsystem alongside series selection and forms. Project
+transition safeguards and reference identity/content construction moved with
+the workflows unchanged; the root no longer owns these implementations.
+
+Serial terminal cargo check passed in 7.79 seconds. Focused regressions
+`series_menu_commands_create_select_and_open_a_new_book` (1/1, 1.59 seconds)
+and `creating_series_book_saves_registered_documents_before_side_effects`
+(1/1, 1.83 seconds) passed. Formatting and scoped diff checks passed. No full
+T4 run or UAT package was started.
+
 ### Analytics export-picker rendering extraction
 
 The Analytics export-format picker renderer now lives beside the report

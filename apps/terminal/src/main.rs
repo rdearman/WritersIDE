@@ -266,7 +266,6 @@ use atomic_json::write_json_atomically;
 use scene_cards_rendering::draw_scene_cards_workspace;
 use series_workflow::{
     filtered_story_event_choices, filtered_story_link_choices, parse_terminal_link_kind,
-    validate_series_folder_name,
 };
 use timeline_workspace::{
     calendar_story_time, format_story_interval, parse_book_story_time,
@@ -7944,23 +7943,6 @@ impl AppState {
         Ok(())
     }
 
-    fn open_series_book(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
-            return Err("finish or quit the active writing challenge before changing books".into());
-        }
-        let books = self.series_books()?;
-        let (book, path) = books
-            .get(self.selected)
-            .cloned()
-            .ok_or("no series book selected")?;
-        if book.project_id == self.app.get_project()?.id {
-            self.message = format!("{} is already open", book.title);
-            return Ok(());
-        }
-
-        self.save_all_before_transition("Opening another series book")?;
-        self.request_open_project(path)
-    }
     fn open_recent_project_picker(&mut self) {
         let Some(path) = self.recent_projects_path.as_deref() else {
             self.message = "Recent projects are unavailable in this session".into();
@@ -8023,67 +8005,6 @@ impl AppState {
         Ok(())
     }
 
-    fn create_series_book(
-        &mut self,
-        folder_name: &str,
-        title: &str,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
-            return Err(
-                "finish or quit the active writing challenge before creating a book".into(),
-            );
-        }
-        let series_root = self.series_root()?;
-        validate_series_folder_name(folder_name)?;
-        let destination = series_root.join(folder_name);
-        if destination.exists() {
-            return Err("book folder already exists in this series".into());
-        }
-        self.save_all_before_transition("Creating and opening another book")?;
-        let mut series = story_series::SeriesStore::open(&series_root)?;
-        let app = WriterApp::create_project(&destination, title)?;
-        let project_id = app.get_project()?.id;
-        drop(app);
-        match series.add_book(project_id, &destination, title, None) {
-            Ok(_) => self.request_open_project(destination),
-            Err(error) => {
-                if series.book_for_project(project_id)?.is_none() {
-                    let _ = fs::remove_dir_all(&destination);
-                }
-                Err(error.into())
-            }
-        }
-    }
-    fn list_series_references(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let root = self.series_root()?;
-        let series = story_series::SeriesStore::open(&root)?;
-        let mut references = Vec::new();
-        for book in series.list_books()? {
-            let book_root = root.join(&book.relative_path);
-            if !book_root.is_dir() {
-                continue;
-            }
-            let app = WriterApp::open_project(&book_root)?;
-            for document in app.list_reading_documents()? {
-                references.push(SeriesReferenceRow {
-                    book_title: book.title.clone(),
-                    document_title: document.title,
-                    source_key: format!("series-reference:{}:{}", book.id, document.id),
-                    content: document.extracted_text,
-                });
-            }
-        }
-        self.series_references = references;
-        self.series_reference_view = true;
-        self.scrivener_import = None;
-        self.selected = 0;
-        self.workspace = Workspace::Series;
-        self.message = format!(
-            "{} read-only references across series books · Enter opens the selected reference · series-open returns to books",
-            self.series_references.len()
-        );
-        Ok(())
-    }
     fn active_scene(&self) -> Option<SceneId> {
         let pane = self.focused_registered_pane()?;
         if pane.workspace == Workspace::Outline {
