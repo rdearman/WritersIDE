@@ -193,6 +193,9 @@ use analytics_browser::{
 use analytics_workspace::analytics_report_rows;
 use analytics_workspace::analytics_workspace_items;
 use scene_cards_rendering::draw_scene_cards_workspace;
+use series_workflow::{
+    filtered_story_event_choices, filtered_story_link_choices, parse_terminal_link_kind,
+};
 use timeline_workspace::{
     calendar_story_time, format_story_interval, parse_book_story_time,
     parse_event_character_specification, parse_event_location_specification,
@@ -36934,101 +36937,6 @@ fn parse_entity(kind: &str, id: &str) -> Result<story_core::EntityRef, Box<dyn s
     })
 }
 
-fn story_link_entity_choices(
-    app: &WriterApp,
-) -> Result<Vec<(String, story_core::EntityRef)>, Box<dyn std::error::Error>> {
-    let mut choices = Vec::new();
-    choices.extend(app.list_scenes(false)?.into_iter().map(|item| {
-        (
-            format!("Scene · {}", item.scene.title),
-            story_core::EntityRef::Scene(item.scene.id),
-        )
-    }));
-    choices.extend(app.list_structural_nodes()?.into_iter().filter_map(|item| {
-        let kind = match item.kind.as_str() {
-            "section" => "Section",
-            "chapter" => "Chapter",
-            _ => return None,
-        };
-        Some((
-            format!("{kind} · {}", item.title),
-            story_core::EntityRef::Structural(item.id),
-        ))
-    }));
-    choices.extend(app.list_characters()?.into_iter().map(|item| {
-        (
-            format!("Character · {}", item.name),
-            story_core::EntityRef::Character(item.id),
-        )
-    }));
-    choices.extend(app.list_plotlines()?.into_iter().map(|item| {
-        (
-            format!("Plotline · {}", item.name),
-            story_core::EntityRef::Plotline(item.id),
-        )
-    }));
-    choices.extend(app.list_research_items()?.into_iter().map(|item| {
-        (
-            format!("Research · {}", item.title),
-            story_core::EntityRef::Research(item.id),
-        )
-    }));
-    choices.extend(app.list_reading_documents()?.into_iter().map(|item| {
-        (
-            format!("Reference · {}", item.title),
-            story_core::EntityRef::Reading(item.id),
-        )
-    }));
-    choices.sort_by_key(|(label, _)| label.to_lowercase());
-    Ok(choices)
-}
-
-fn story_link_scene_choices(
-    app: &WriterApp,
-    source: story_core::SceneId,
-) -> Result<Vec<(String, story_core::EntityRef)>, Box<dyn std::error::Error>> {
-    let mut choices = app
-        .list_scenes(false)?
-        .into_iter()
-        .filter(|item| item.scene.id != source)
-        .map(|item| {
-            (
-                format!("Scene · {}", item.scene.title),
-                story_core::EntityRef::Scene(item.scene.id),
-            )
-        })
-        .collect::<Vec<_>>();
-    choices.extend(app.list_structural_nodes()?.into_iter().filter_map(|item| {
-        let kind = match item.kind.as_str() {
-            "section" => "Section",
-            "chapter" => "Chapter",
-            _ => return None,
-        };
-        Some((
-            format!("{kind} · {}", item.title),
-            story_core::EntityRef::Structural(item.id),
-        ))
-    }));
-    choices.sort_by_key(|(label, _)| label.to_lowercase());
-    Ok(choices)
-}
-
-fn filtered_story_link_choices(form: &SeriesActionForm) -> Vec<&(String, story_core::EntityRef)> {
-    let filter = form.input.trim().to_lowercase();
-    form.entity_choices
-        .iter()
-        .filter(|(label, _)| filter.is_empty() || label.to_lowercase().contains(&filter))
-        .collect()
-}
-
-fn filtered_story_event_choices(form: &SeriesActionForm) -> Vec<&(String, story_core::EventId)> {
-    let filter = form.input.trim().to_lowercase();
-    form.event_choices
-        .iter()
-        .filter(|(label, _)| filter.is_empty() || label.to_lowercase().contains(&filter))
-        .collect()
-}
-
 fn parse_terminal_status(value: &str) -> Result<SceneStatus, Box<dyn std::error::Error>> {
     Ok(match value {
         "idea" => SceneStatus::Idea,
@@ -37071,18 +36979,7 @@ fn participation_role_label(role: Option<story_core::ParticipationRole>) -> &'st
         Some(story_core::ParticipationRole::Mentioned) => "Mentioned",
     }
 }
-fn parse_terminal_link_kind(
-    value: &str,
-) -> Result<story_core::LinkKind, Box<dyn std::error::Error>> {
-    Ok(match value {
-        "related" => story_core::LinkKind::Related,
-        "cites" => story_core::LinkKind::Cites,
-        "transcludes" => story_core::LinkKind::Transcludes,
-        "includes" => story_core::LinkKind::Includes,
-        "navigates" => story_core::LinkKind::Navigates,
-        _ => return Err(format!("unknown link kind: {value}").into()),
-    })
-}
+
 fn open_find_panel(s: &mut AppState, replacing: bool) {
     if let Some(panel) = &mut s.find_panel {
         panel.replacing |= replacing;

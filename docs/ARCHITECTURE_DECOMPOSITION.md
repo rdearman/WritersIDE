@@ -1727,3 +1727,18 @@ Serial terminal cargo check passed in 7.95 seconds. The production PTY
 1/1 in 23.85 seconds using the current working-tree PTY harness; that harness
 file was already user-modified and was not staged or committed. No full T4 run
 or UAT package was started.
+
+### Story-link target and series helper extraction
+
+Entity and scene target choices, searchable link/event filters, and terminal
+link-kind parsing now live in `series_workflow.rs`, the subsystem that creates
+and edits these links. Cross-reference and reading-link callers continue to
+use the same helper results, and all mutations still pass through existing
+application services.
+
+`main.rs` is 43,315 lines and `series_workflow.rs` is 816 lines. Serial
+terminal cargo check passed in 8.26 seconds. Existing regressions
+`tests::interaction_and_commands::story_link_form_selects_existing_entities_from_a_searchable_list`
+and `tests::narrative_entities::reading_entity_link_can_navigate_to_story_character`
+passed 1/1 each; test compilation took 1m59s and executions took 0.71s and
+0.62s. No full T4 run or UAT package was started.
