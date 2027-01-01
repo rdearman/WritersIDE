@@ -3158,13 +3158,20 @@ package was started.
 
 ### Snapshot restoration workflow
 
-Request and confirmation handling for restoring changed snapshot hunks or a
-whole scene now resides in `revision_history.rs` with snapshot diff and hunk
-mapping. The existing application restore service still owns the persisted
-mutation and snapshot safeguards. The focused buffer-refresh regression passed
-(1/1; 0.81 s), as did the production PTY whole-document restore confirmation
-workflow (1/1; 8.95 s). Serial `cargo check` passed in 20.02 s, and formatting
-passed. No full T4 run or UAT package was started.
+Snapshot creation, history navigation, diff display, whole-document restore
+and selected-line restore command routing now reside in `revision_history.rs`
+alongside hunk mapping and restore confirmation. Existing application
+services still own persisted mutations and snapshot safeguards. The focused
+snapshot capture, buffer refresh and history-navigation tests passed (1/1
+each; 0.77, 0.81 and 0.83 s); the production PTY whole-document restore
+confirmation workflow passed (1/1; 8.95 s). Serial `cargo check` passed in
+5.14 s and formatting passed. The broader `snapshot` filter also ran
+`selected_passage_readability_is_a_labeled_snapshot_and_groups_in_linguistics`,
+which fails reproducibly because the expected “Selection source · Return to
+captured manuscript passage” row is absent. This assertion is outside the
+snapshot command paths moved here; its baseline status is unknown and it
+remains an outstanding regression investigation. No full T4 run or UAT
+package was started.
 
 ### Semantic picture editing
 
