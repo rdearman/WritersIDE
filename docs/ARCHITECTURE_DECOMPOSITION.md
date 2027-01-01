@@ -1483,6 +1483,23 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Custom metadata ownership extraction
+
+Owner selection and custom-field picker setup now live in `custom_metadata.rs`
+alongside metadata definition and value workflows. Shared display, prompt,
+typed-input validation, numeric-filter parsing and linked-entity resolution
+helpers moved into the same module. Other inspectors and report projections
+consume the shared helpers through explicit module imports; persistence remains
+in the existing application services.
+
+Serial terminal cargo check passed in 7.89 seconds (an unused import was
+removed before focused tests). The numeric-query parser, book metadata workflow
+and metadata-picker unit regressions all passed (1/1 each; 0.00, 0.84 and 0.70
+seconds). Production PTY
+`production_pty_creates_and_edits_section_and_chapter_custom_metadata` passed
+(1/1, 14.13 seconds; test target compilation 56.32 seconds). Formatting and
+scoped diff checks passed. No full T4 run or UAT package was started.
+
 ### Outline insertion and conversion workflow extraction
 
 The bulk insertion location calculation, conversion labels, selected-item

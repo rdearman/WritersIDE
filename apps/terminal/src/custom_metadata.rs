@@ -4,9 +4,9 @@
 //! remains in the existing application services.
 
 use crate::{
-    AppState, CustomFieldDefinitionStage, HelpPanel, PendingCustomFieldDefinition, SceneId,
-    custom_field_owner_label, custom_field_prompt_value, custom_field_type_label,
-    custom_field_value_from_input, grapheme_count,
+    AppState, CustomFieldDefinitionStage, HelpPanel, OutlineRow, PendingCustomFieldDefinition,
+    SceneId, Workspace, character_workspace_selected_id, grapheme_count, outline_rows,
+    outline_rows_for_pane, selected_scene_for_workspace,
 };
 
 impl AppState {
@@ -795,4 +795,398 @@ impl AppState {
         }
         Ok(())
     }
+    pub(super) fn open_scene_custom_metadata_picker(&mut self) {
+        let Some(scene_id) = selected_scene_for_workspace(self) else {
+            self.message = "Select a scene in the Outline before editing custom metadata".into();
+            return;
+        };
+        let fields = match self.app.scene_custom_field_values(scene_id) {
+            Ok(fields) => fields,
+            Err(error) => {
+                self.message = format!("Custom metadata could not be loaded: {error}");
+                return;
+            }
+        };
+        let mut lines = fields
+            .iter()
+            .map(|(definition, _)| format!("{} · Edit value or field settings…", definition.name))
+            .collect::<Vec<_>>();
+        lines.push("Add Custom Field…".into());
+        lines.push("Restore Deleted Custom Field…".into());
+        if fields.is_empty() {
+            lines.insert(0, "No custom fields are defined for this scene.".into());
+        }
+        self.help_panel = Some(HelpPanel {
+            title: "Scene Custom Metadata".into(),
+            lines,
+            scroll: 0,
+        });
+        self.message = "Custom fields only · Enter edits · Esc closes".into();
+    }
+
+    pub(super) fn selected_custom_metadata_owner(&self) -> Option<story_core::CustomFieldOwner> {
+        let pane = self.focused_registered_pane();
+        if let Some(pane) = pane.filter(|pane| {
+            pane.workspace == Workspace::Characters
+                && pane.source_key.eq_ignore_ascii_case("workspace:characters")
+        }) {
+            return character_workspace_selected_id(self, pane, pane.selected)
+                .map(story_core::CustomFieldOwner::Character);
+        }
+        let pane = pane.filter(|pane| pane.workspace == Workspace::Outline);
+        let row = if let Some(pane) = pane {
+            outline_rows_for_pane(self, pane)
+                .get(pane.selected)
+                .cloned()
+        } else {
+            outline_rows(self).get(self.selected).cloned()
+        }?;
+        match row {
+            OutlineRow::Book(id) => Some(story_core::CustomFieldOwner::Book(id)),
+            OutlineRow::Section { id, .. } => Some(story_core::CustomFieldOwner::Section(id)),
+            OutlineRow::Chapter { id, .. } => Some(story_core::CustomFieldOwner::Chapter(id)),
+            OutlineRow::Scene(id) => Some(story_core::CustomFieldOwner::Scene(id)),
+            OutlineRow::ContentUnit(_) => None,
+        }
+    }
+
+    pub(super) fn open_outline_item_custom_metadata_picker(&mut self) {
+        let Some(owner) = self.selected_custom_metadata_owner() else {
+            self.message = "Select an item with custom metadata to edit its fields".into();
+            return;
+        };
+        let fields = match self.app.custom_field_values_for_owner(owner) {
+            Ok(fields) => fields,
+            Err(error) => {
+                self.message = format!("Custom metadata could not be loaded: {error}");
+                return;
+            }
+        };
+        let mut lines = fields
+            .iter()
+            .map(|(definition, value)| {
+                format!(
+                    "{}: {}",
+                    definition.name,
+                    custom_field_display_value(self, definition, value.clone())
+                )
+            })
+            .collect::<Vec<_>>();
+        lines.push("Add Custom Field…".into());
+        lines.push("Manage Custom Field Definitions…".into());
+        lines.push("Restore Deleted Custom Field…".into());
+        if fields.is_empty() {
+            lines.insert(0, "No custom fields apply to this item yet.".into());
+        }
+        self.pending_owner_custom_field = None;
+        self.pending_owner_custom_field_management = None;
+        self.help_panel = Some(HelpPanel {
+            title: "Custom Metadata".into(),
+            lines,
+            scroll: 0,
+        });
+        self.message = "Custom metadata · Enter edits or adds · Esc closes".into();
+    }
+
+    pub(super) fn open_owner_custom_field_type_picker(
+        &mut self,
+        owner: story_core::CustomFieldOwner,
+    ) {
+        self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
+            scene_id: SceneId::new(),
+            owner: Some(owner),
+            applicable_owners: Some(vec![owner.kind()]),
+            field_id: None,
+            field_type: None,
+            name: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+            stage: CustomFieldDefinitionStage::Name,
+        });
+        self.help_panel = Some(HelpPanel {
+            title: "Choose Custom Metadata Type".into(),
+            lines: vec![
+                "Text".into(),
+                "Long text".into(),
+                "Whole number".into(),
+                "Decimal number".into(),
+                "Yes or no".into(),
+                "Date and time".into(),
+                "Choice".into(),
+                "Single linked record".into(),
+                "Multiple linked records".into(),
+            ],
+            scroll: 0,
+        });
+        self.message = "Choose a field type · Enter continues · Esc cancels".into();
+    }
+}
+
+pub(super) fn custom_field_display_value(
+    state: &AppState,
+    definition: &story_core::CustomFieldDefinition,
+    value: Option<story_core::FieldValue>,
+) -> String {
+    use story_core::FieldValue;
+
+    let Some(value) = value else {
+        return "(not set)".into();
+    };
+    match value {
+        FieldValue::Text(value) => {
+            if value.is_empty() {
+                "(empty)".into()
+            } else {
+                value
+            }
+        }
+        FieldValue::Integer(value) => value.to_string(),
+        FieldValue::Decimal(value) | FieldValue::DateTime(value) | FieldValue::Enum(value) => value,
+        FieldValue::Boolean(value) => if value { "Yes" } else { "No" }.into(),
+        FieldValue::EntityRef(id) => custom_entity_display_name(
+            state,
+            definition.reference_kind.as_deref().unwrap_or_default(),
+            &id,
+        ),
+        FieldValue::EntityRefs(ids) => {
+            let kind = definition.reference_kind.as_deref().unwrap_or_default();
+            ids.iter()
+                .map(|id| custom_entity_display_name(state, kind, id))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    }
+    .to_owned()
+}
+
+pub(super) fn custom_field_type_label(field_type: story_core::FieldType) -> &'static str {
+    match field_type {
+        story_core::FieldType::Text => "text",
+        story_core::FieldType::LongText => "long text",
+        story_core::FieldType::Integer => "whole number",
+        story_core::FieldType::Decimal => "decimal",
+        story_core::FieldType::Boolean => "yes/no",
+        story_core::FieldType::DateTime => "date/time",
+        story_core::FieldType::Enum => "choice",
+        story_core::FieldType::EntityRef => "single linked-record",
+        story_core::FieldType::EntityRefs => "multiple linked-record",
+    }
+}
+
+pub(super) fn custom_field_owner_label(owner: story_core::CustomFieldOwnerKind) -> &'static str {
+    match owner {
+        story_core::CustomFieldOwnerKind::Book => "Book",
+        story_core::CustomFieldOwnerKind::Section => "Section",
+        story_core::CustomFieldOwnerKind::Chapter => "Chapter",
+        story_core::CustomFieldOwnerKind::Scene => "Scene",
+        story_core::CustomFieldOwnerKind::Character => "Character",
+    }
+}
+
+pub(super) fn custom_field_prompt_value(
+    state: &AppState,
+    definition: &story_core::CustomFieldDefinition,
+    value: Option<story_core::FieldValue>,
+) -> String {
+    use story_core::FieldValue;
+
+    match value {
+        None => String::new(),
+        Some(FieldValue::Text(value)) => value,
+        Some(FieldValue::Integer(value)) => value.to_string(),
+        Some(
+            FieldValue::Decimal(value) | FieldValue::DateTime(value) | FieldValue::Enum(value),
+        ) => value,
+        Some(FieldValue::Boolean(value)) => value.to_string(),
+        Some(FieldValue::EntityRef(id)) => custom_entity_display_name(
+            state,
+            definition.reference_kind.as_deref().unwrap_or_default(),
+            &id,
+        ),
+        Some(FieldValue::EntityRefs(ids)) => {
+            let kind = definition.reference_kind.as_deref().unwrap_or_default();
+            ids.iter()
+                .map(|id| custom_entity_display_name(state, kind, id))
+                .collect::<Vec<_>>()
+                .join("; ")
+        }
+    }
+}
+
+pub(super) fn custom_field_value_from_input(
+    state: &AppState,
+    definition: &story_core::CustomFieldDefinition,
+    input: &str,
+) -> Result<story_core::FieldValue, Box<dyn std::error::Error>> {
+    use story_core::{FieldType, FieldValue};
+
+    let value = match definition.field_type {
+        FieldType::Text | FieldType::LongText => FieldValue::Text(input.to_owned()),
+        FieldType::Integer => FieldValue::Integer(
+            input
+                .parse()
+                .map_err(|_| format!("{} must be a whole number", definition.name))?,
+        ),
+        FieldType::Decimal => FieldValue::Decimal(input.to_owned()),
+        FieldType::Boolean => {
+            let value = match input.trim().to_ascii_lowercase().as_str() {
+                "true" | "yes" | "y" => true,
+                "false" | "no" | "n" => false,
+                _ => return Err(format!("{} must be yes or no", definition.name).into()),
+            };
+            FieldValue::Boolean(value)
+        }
+        FieldType::DateTime => FieldValue::DateTime(input.to_owned()),
+        FieldType::Enum => FieldValue::Enum(input.to_owned()),
+        FieldType::EntityRef => FieldValue::EntityRef(resolve_custom_metadata_entity_id(
+            state,
+            definition.reference_kind.as_deref().unwrap_or_default(),
+            input.trim(),
+        )?),
+        FieldType::EntityRefs => {
+            let names = input
+                .split(';')
+                .map(str::trim)
+                .filter(|name| !name.is_empty());
+            let mut ids = Vec::new();
+            for name in names {
+                let id = resolve_custom_metadata_entity_id(
+                    state,
+                    definition.reference_kind.as_deref().unwrap_or_default(),
+                    name,
+                )?;
+                if ids.contains(&id) {
+                    return Err(
+                        format!("{} contains a duplicate linked record", definition.name).into(),
+                    );
+                }
+                ids.push(id);
+            }
+            FieldValue::EntityRefs(ids)
+        }
+    };
+    if definition.required
+        && (matches!(&value, FieldValue::Text(text) if text.is_empty())
+            || matches!(&value, FieldValue::EntityRefs(ids) if ids.is_empty()))
+    {
+        return Err(format!("{} is required", definition.name).into());
+    }
+    definition
+        .validate(&value)
+        .map_err(|error| error.to_string())?;
+    Ok(value)
+}
+
+pub(super) fn parse_custom_numeric_query_operand(
+    input: &str,
+) -> Result<(story_core::MetadataComparison, &str), Box<dyn std::error::Error>> {
+    use story_core::MetadataComparison as Comparison;
+
+    for (prefix, comparison) in [
+        (">=", Comparison::GreaterThanOrEqual),
+        ("<=", Comparison::LessThanOrEqual),
+        ("!=", Comparison::NotEqual),
+        (">", Comparison::GreaterThan),
+        ("<", Comparison::LessThan),
+        ("=", Comparison::Equal),
+    ] {
+        if let Some(operand) = input.strip_prefix(prefix) {
+            let operand = operand.trim();
+            if operand.is_empty() {
+                return Err("enter a number after the comparison operator".into());
+            }
+            return Ok((comparison, operand));
+        }
+    }
+    if input.trim().is_empty() {
+        return Err("enter a numeric value".into());
+    }
+    Ok((Comparison::Equal, input.trim()))
+}
+
+pub(super) fn resolve_custom_metadata_entity_id(
+    state: &AppState,
+    kind: &str,
+    name: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let candidates = match kind {
+        "character" => state
+            .app
+            .list_characters()?
+            .into_iter()
+            .map(|record| (record.name, record.id.to_string()))
+            .collect::<Vec<_>>(),
+        "location" => state
+            .app
+            .list_locations()?
+            .into_iter()
+            .map(|record| (record.name, record.id.to_string()))
+            .collect::<Vec<_>>(),
+        "plotline" => state
+            .app
+            .list_plotlines()?
+            .into_iter()
+            .map(|record| (record.name, record.id.to_string()))
+            .collect::<Vec<_>>(),
+        "event" => state
+            .app
+            .list_events()?
+            .into_iter()
+            .map(|record| (record.title, record.id.to_string()))
+            .collect::<Vec<_>>(),
+        "scene" => state
+            .app
+            .list_scenes(false)?
+            .into_iter()
+            .map(|record| (record.scene.title, record.scene.id.to_string()))
+            .collect::<Vec<_>>(),
+        _ => return Err(format!("unsupported linked-record type: {kind}").into()),
+    };
+    let mut matches = candidates
+        .into_iter()
+        .filter(|(candidate, _)| candidate == name)
+        .map(|(_, id)| id);
+    let Some(id) = matches.next() else {
+        return Err(format!("no {kind} named ‘{name}’ exists").into());
+    };
+    if matches.next().is_some() {
+        return Err(format!("more than one {kind} is named ‘{name}’").into());
+    }
+    Ok(id)
+}
+
+pub(super) fn custom_entity_display_name(state: &AppState, kind: &str, id: &str) -> String {
+    match kind {
+        "character" => state
+            .app
+            .list_characters()
+            .ok()
+            .and_then(|items| items.into_iter().find(|item| item.id.to_string() == id))
+            .map(|item| item.name),
+        "location" => state
+            .app
+            .list_locations()
+            .ok()
+            .and_then(|items| items.into_iter().find(|item| item.id.to_string() == id))
+            .map(|item| item.name),
+        "plotline" => state
+            .app
+            .list_plotlines()
+            .ok()
+            .and_then(|items| items.into_iter().find(|item| item.id.to_string() == id))
+            .map(|item| item.name),
+        "event" => state
+            .app
+            .list_events()
+            .ok()
+            .and_then(|items| items.into_iter().find(|item| item.id.to_string() == id))
+            .map(|item| item.title),
+        "scene" => id
+            .parse::<uuid::Uuid>()
+            .ok()
+            .and_then(|uuid| state.app.get_scene(SceneId(uuid)).ok())
+            .map(|record| record.scene.title),
+        _ => None,
+    }
+    .unwrap_or_else(|| "Linked record unavailable".into())
 }
