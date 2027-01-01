@@ -838,3 +838,16 @@ Verification: terminal `cargo check` passed in 18.35 s. Focused Find-panel
 search-signature navigation passed 1/1. Production PTY repeated-match
 navigation and continuous-document search/navigation passed 2/2 (4.64 s and
 5.89 s). No full-suite run was performed.
+
+### Replacement review and execution extraction
+
+Scoped replacement preview navigation, match/file inclusion, staging, one-shot
+replacement, command-style substitution, undo/recovery checks, and source text
+resolution now live in `find_replace_workflow.rs` with query execution. This
+keeps search and replacement workflows together while the input panel remains
+in its own module.
+
+Verification: terminal `cargo check` passed in 8.34 s. The focused replacement
+preview unit group passed 6/6, scoped-replace identity/undo passed 1/1, and the
+production PTY workflow for reviewing, skipping, and applying individual
+matches passed in 9.88 s. Full T4 remains unrun.
