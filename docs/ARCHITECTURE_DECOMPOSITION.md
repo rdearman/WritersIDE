@@ -1517,3 +1517,19 @@ and `tests::interaction_and_commands::writing_challenge_graph_is_bounded_and_exp
 passed 1/1 each. The test suite recompiled in 2m01s after this source change;
 the two test executions together took under one second. No full T4 run or UAT
 package was started.
+
+### Narrative entity analytics extraction
+
+Plotline coverage/timeline/container progress, character coverage/timelines,
+parallel character events/conflicts, and location coverage/transitions now live
+in `analytics_entity_reports.rs`. The report browser and dispatch remain in
+their existing owners, and report inputs still come from the existing
+`story_app`/`story_analysis` models. Numerical formatting, denominators,
+overlap semantics and drill-down row content are unchanged.
+
+`main.rs` is 46,712 lines and `analytics_entity_reports.rs` is 812 lines.
+Serial terminal cargo check passed in 11.15 seconds. Existing calculation
+regressions `tests::analytics::plotline_coverage_reports_explicit_denominators_overlaps_and_absence`
+and `tests::analytics::analytics_location_transitions_separate_scene_changes_and_unknown_boundaries`
+passed 1/1 each; the test binary recompiled in 1m53s and the two tests
+executed in under one second. No full T4 run or UAT package was started.
