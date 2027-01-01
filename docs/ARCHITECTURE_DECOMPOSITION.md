@@ -465,3 +465,28 @@ The earlier roughly 42 GiB rustfmt OOM remains associated with rustfmt's
 check-mode diff construction on the oversized, unformatted source; the
 successful controlled formatting and current peak do not establish that source
 splitting alone fixed its cause.
+
+### Interactive manuscript editor workspace renderer extraction
+
+The active manuscript editor branch has been extracted to
+`apps/terminal/src/editor_workspace.rs` (438 lines). It now owns the visible
+editor-buffer projection, source/rendered text mapping, cursor and selection
+rendering, spelling and proofreading highlights, mention spans, challenge
+background and editor pane presentation. `draw_workspace` retains overall
+workspace routing and delegates the Editor branch. The extraction preserves
+the existing pane identity and buffer selection inputs; it does not move edit
+commands or persistence into the renderer.
+
+Verification on the current worktree: `cargo fmt --all -- --check` passed;
+`CARGO_BUILD_JOBS=1 cargo check --locked --offline -p
+writers-ide-terminal` passed; the focused tests
+`paragraph_indentation_changes_rendered_columns_and_survives_reopen`,
+`rendered_editor_navigation_and_typing_map_to_canonical_markdown_boundaries`
+and `editor_wrap_metrics_match_the_rendered_caret_and_word_wrapping` passed;
+the production PTY journey
+`production_pty_sustained_typing_autosaves_and_reopens_exact_manuscript_text`
+passed in 34.08 s. No full T4 suite or UAT package was run. A test-only import
+keeps existing direct layout-renderer tests source-compatible after the
+production renderer import was narrowed. The new editor module is 438 lines;
+this size reflects one cohesive rendering path and is documented here rather
+than moving the branch into another application-sized module.
