@@ -2677,6 +2677,21 @@ passed (1/1, 0.75 seconds; serial test-target compilation 1m31s). Formatting
 and non-test compilation are checked. No full T4 run or UAT package was
 started.
 
+### Keybinding legacy command ownership
+
+The compatibility command forms for keybinding manager/list, project and user
+shortcut set/remove/reset, and keymap context changes now route through
+`keybinding_dialog.rs`, beside the interactive keybinding manager and its
+keymap service calls. Find-panel command routing remains in the central
+dispatcher. This removes a keybinding-specific block from the legacy palette
+handler while preserving the established command strings and IDs.
+
+Focused tests `keybinding_manager_shows_author_facing_command_names` and
+`command_shortcuts_load_from_registry_and_dispatch_without_replacing_slash_input`
+passed (1/1 each; 0.80 and 0.74 seconds; serial test-target compilation
+1m55s). Formatting and non-test compilation are checked. No full T4 run or UAT
+package was started.
+
 ## Current measured checkpoint
 
 At pushed revision `86dbc6a8`, the terminal root is 30,732 lines / 1,304,551

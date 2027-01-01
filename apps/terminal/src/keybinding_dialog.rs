@@ -10,11 +10,13 @@ use crate::key_sequence::{
 };
 use crate::keymap::{
     KEYBINDING_CONTEXTS, effective_editor_keymap_profile, load_command_bindings_or_default,
-    load_context_command_bindings, load_context_command_bindings_or_default, read_keymap,
-    read_user_keymap, save_keymap, save_user_keymap, user_keymap_path,
+    load_context_command_bindings, load_context_command_bindings_or_default, load_keymap_scopes,
+    merge_context_keymap_configs, read_keymap, read_user_keymap, save_keymap, save_user_keymap,
+    upsert_context_keybinding, user_keymap_path,
 };
 use crate::{
-    AppState, KeybindingManagerState, Workspace, focused_workspace, load_bindings_or_default,
+    AppState, KeybindingManagerState, Workspace, command_by_id, focused_workspace,
+    load_bindings_or_default,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::{collections::BTreeMap, fs, io};
@@ -448,5 +450,325 @@ impl AppState {
         }
         self.keybinding_manager = Some(manager);
         Ok(())
+    }
+}
+
+impl AppState {
+    pub(super) fn handle_legacy_keymap_command(
+        &mut self,
+        cmd: &str,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        if cmd == "keybinding-manager" {
+            self.keybinding_manager = Some(KeybindingManagerState {
+                selected: 0,
+                context_index: 0,
+                user_scope: false,
+                filter: String::new(),
+                filtering: false,
+                capture_command_id: None,
+                capture_sequence: Vec::new(),
+                pending_capture: None,
+                confirm_reset_all: false,
+            });
+            self.mode = None;
+            self.prompt.clear();
+            self.message =
+                "Keybinding Manager · Enter/Right assigns · / searches · Tab context · u scope"
+                    .into();
+            return Ok(true);
+        }
+        if cmd == "keybinding-list" {
+            let scopes = load_keymap_scopes(self.app.project_root())?;
+            let mut effective = BTreeMap::new();
+            for (index, config) in scopes.iter().enumerate() {
+                for (chord, id) in &config.commands {
+                    let user_scope = user_keymap_path().is_file() && index == 0;
+                    effective.insert(
+                        chord.clone(),
+                        (id.clone(), if user_scope { "user" } else { "project" }),
+                    );
+                }
+                let user_scope = user_keymap_path().is_file() && index == 0;
+                for (context, bindings) in &config.contexts {
+                    for (sequence, id) in bindings {
+                        effective.insert(
+                            format!("{context}: {sequence}"),
+                            (id.clone(), if user_scope { "user" } else { "project" }),
+                        );
+                    }
+                }
+            }
+            self.message = if effective.is_empty() {
+                "No user or project command shortcuts are configured".into()
+            } else {
+                effective
+                    .iter()
+                    .map(|(chord, (id, scope))| format!("{chord} → {id} ({scope})"))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            };
+            return Ok(true);
+        }
+        if let Some(rest) = cmd.strip_prefix("keybinding-context-set ") {
+            let words = rest.split_whitespace().collect::<Vec<_>>();
+            if words.len() < 3 {
+                return Err(
+                    "use keybinding-context-set CONTEXT CHORD [CHORD ...] COMMAND-ID".into(),
+                );
+            }
+            let context = words[0];
+            let sequence_text = words[1..words.len() - 1].join(" ");
+            let command_id = words[words.len() - 1];
+            let mut config = read_keymap(self.app.project_root())?;
+            upsert_context_keybinding(&mut config, context, &sequence_text, command_id)?;
+            merge_context_keymap_configs(vec![read_user_keymap()?, config.clone()])?;
+            save_keymap(self.app.project_root(), &config)?;
+            self.context_command_bindings =
+                load_context_command_bindings_or_default(self.app.project_root()).0;
+            self.message = format!("Bound {context} sequence {sequence_text} to {command_id}");
+            return Ok(true);
+        }
+        if let Some(rest) = cmd.strip_prefix("keybinding-user-context-set ") {
+            let words = rest.split_whitespace().collect::<Vec<_>>();
+            if words.len() < 3 {
+                return Err(
+                    "use keybinding-user-context-set CONTEXT CHORD [CHORD ...] COMMAND-ID".into(),
+                );
+            }
+            let context = words[0];
+            let sequence_text = words[1..words.len() - 1].join(" ");
+            let command_id = words[words.len() - 1];
+            let mut config = read_user_keymap()?;
+            upsert_context_keybinding(&mut config, context, &sequence_text, command_id)?;
+            merge_context_keymap_configs(vec![
+                config.clone(),
+                read_keymap(self.app.project_root())?,
+            ])?;
+            save_user_keymap(&config)?;
+            self.context_command_bindings =
+                load_context_command_bindings_or_default(self.app.project_root()).0;
+            self.message = format!(
+                "Bound user {context} sequence {sequence_text} to {command_id}; project context bindings override matching sequences"
+            );
+            return Ok(true);
+        }
+        if let Some(rest) = cmd.strip_prefix("keybinding-context-remove ") {
+            let (context, sequence_text) = rest
+                .split_once(' ')
+                .ok_or("use keybinding-context-remove CONTEXT CHORD [CHORD ...]")?;
+            let sequence_text = sequence_text.trim();
+            let sequence = parse_key_sequence(sequence_text)?;
+            let mut config = read_keymap(self.app.project_root())?;
+            let bindings = config.contexts.entry(context.to_owned()).or_default();
+            let remove = bindings
+                .keys()
+                .find(|existing| {
+                    parse_key_sequence(existing)
+                        .is_ok_and(|candidate| key_sequences_equal(&candidate, &sequence))
+                })
+                .cloned();
+            if let Some(remove) = remove {
+                bindings.remove(&remove);
+                save_keymap(self.app.project_root(), &config)?;
+                self.context_command_bindings =
+                    load_context_command_bindings_or_default(self.app.project_root()).0;
+                self.message = format!("Removed {context} key sequence {sequence_text}");
+            } else {
+                self.message = format!("No {context} key sequence is bound to {sequence_text}");
+            }
+            return Ok(true);
+        }
+        if let Some(rest) = cmd.strip_prefix("keybinding-user-context-remove ") {
+            let (context, sequence_text) = rest
+                .split_once(' ')
+                .ok_or("use keybinding-user-context-remove CONTEXT CHORD [CHORD ...]")?;
+            let sequence_text = sequence_text.trim();
+            let sequence = parse_key_sequence(sequence_text)?;
+            let mut config = read_user_keymap()?;
+            let bindings = config.contexts.entry(context.to_owned()).or_default();
+            let remove = bindings
+                .keys()
+                .find(|existing| {
+                    parse_key_sequence(existing)
+                        .is_ok_and(|candidate| key_sequences_equal(&candidate, &sequence))
+                })
+                .cloned();
+            if let Some(remove) = remove {
+                bindings.remove(&remove);
+                save_user_keymap(&config)?;
+                self.context_command_bindings =
+                    load_context_command_bindings_or_default(self.app.project_root()).0;
+                self.message = format!("Removed user {context} key sequence {sequence_text}");
+            } else {
+                self.message = format!("No user {context} sequence is bound to {sequence_text}");
+            }
+            return Ok(true);
+        }
+        if cmd == "keybinding-reset" || cmd == "keybinding-user-reset" {
+            let user_scope = cmd == "keybinding-user-reset";
+            let path = if user_scope {
+                user_keymap_path()
+            } else {
+                self.app
+                    .project_root()
+                    .join(".writers-ide/keybindings.toml")
+            };
+            match fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+            self.function_bindings = load_bindings_or_default(self.app.project_root()).0;
+            let (bindings, warning) = load_command_bindings_or_default(self.app.project_root());
+            self.command_bindings = bindings;
+            self.context_command_bindings =
+                load_context_command_bindings_or_default(self.app.project_root()).0;
+            self.message = warning.unwrap_or_else(|| {
+                if user_scope {
+                    "User keymap reset; project overrides remain active".into()
+                } else {
+                    "Project keymap reset; user/default bindings are active".into()
+                }
+            });
+            return Ok(true);
+        }
+        if let Some(rest) = cmd.strip_prefix("keybinding-set ") {
+            let (chord, command_id) = rest
+                .split_once(' ')
+                .ok_or("use keybinding-set CTRL+KEY COMMAND-ID")?;
+            if chord.trim() != chord || command_id.trim() != command_id || command_id.contains(' ')
+            {
+                return Err("use keybinding-set CTRL+KEY COMMAND-ID".into());
+            }
+            let event = parse_shortcut(chord)?;
+            if is_reserved_command_shortcut(event) {
+                return Err(
+                    format!("{chord} conflicts with a reserved application shortcut").into(),
+                );
+            }
+            let command = command_by_id(command_id)
+                .ok_or_else(|| format!("unknown command ID: {command_id}"))?;
+            let mut config = read_keymap(self.app.project_root())?;
+            let duplicates = config
+                .commands
+                .keys()
+                .filter_map(|existing| {
+                    parse_shortcut(existing)
+                        .ok()
+                        .filter(|candidate| {
+                            candidate.code == event.code && candidate.modifiers == event.modifiers
+                        })
+                        .map(|_| existing.clone())
+                })
+                .collect::<Vec<_>>();
+            for duplicate in duplicates {
+                config.commands.remove(&duplicate);
+            }
+            config
+                .commands
+                .insert(chord.to_owned(), command_id.to_owned());
+            save_keymap(self.app.project_root(), &config)?;
+            let (bindings, warning) = load_command_bindings_or_default(self.app.project_root());
+            self.command_bindings = bindings;
+            self.context_command_bindings =
+                load_context_command_bindings_or_default(self.app.project_root()).0;
+            if let Some(warning) = warning {
+                self.message = warning;
+                return Ok(true);
+            }
+            self.message = format!("Bound {chord} to {}", command.label);
+            return Ok(true);
+        }
+        if let Some(rest) = cmd.strip_prefix("keybinding-user-set ") {
+            let (chord, command_id) = rest
+                .split_once(' ')
+                .ok_or("use keybinding-user-set CTRL+KEY COMMAND-ID")?;
+            let event = parse_shortcut(chord)?;
+            if is_reserved_command_shortcut(event) {
+                return Err(
+                    format!("{chord} conflicts with a reserved application shortcut").into(),
+                );
+            }
+            let command = command_by_id(command_id)
+                .ok_or_else(|| format!("unknown command ID: {command_id}"))?;
+            let mut config = read_user_keymap()?;
+            config.commands.retain(|existing, _| {
+                parse_shortcut(existing).map_or(true, |candidate| {
+                    candidate.code != event.code || candidate.modifiers != event.modifiers
+                })
+            });
+            config
+                .commands
+                .insert(chord.to_owned(), command_id.to_owned());
+            save_user_keymap(&config)?;
+            let (bindings, warning) = load_command_bindings_or_default(self.app.project_root());
+            self.command_bindings = bindings;
+            self.context_command_bindings =
+                load_context_command_bindings_or_default(self.app.project_root()).0;
+            self.message = warning.unwrap_or_else(|| {
+                format!(
+                    "Bound user shortcut {chord} to {}; project bindings override matching chords",
+                    command.label
+                )
+            });
+            return Ok(true);
+        }
+        if let Some(chord) = cmd.strip_prefix("keybinding-user-remove ") {
+            let event = parse_shortcut(chord.trim())?;
+            let mut config = read_user_keymap()?;
+            let old_len = config.commands.len();
+            config.commands.retain(|existing, _| {
+                parse_shortcut(existing).map_or(true, |candidate| {
+                    candidate.code != event.code || candidate.modifiers != event.modifiers
+                })
+            });
+            if old_len == config.commands.len() {
+                self.message = format!("No user command shortcut is bound to {chord}");
+                return Ok(true);
+            }
+            save_user_keymap(&config)?;
+            let (bindings, warning) = load_command_bindings_or_default(self.app.project_root());
+            self.command_bindings = bindings;
+            self.context_command_bindings =
+                load_context_command_bindings_or_default(self.app.project_root()).0;
+            self.message =
+                warning.unwrap_or_else(|| format!("Removed user command shortcut {chord}"));
+            return Ok(true);
+        }
+        if let Some(chord) = cmd.strip_prefix("keybinding-remove ") {
+            let event = parse_shortcut(chord.trim())?;
+            let mut config = read_keymap(self.app.project_root())?;
+            let removals = config
+                .commands
+                .keys()
+                .filter_map(|existing| {
+                    parse_shortcut(existing)
+                        .ok()
+                        .filter(|candidate| {
+                            candidate.code == event.code && candidate.modifiers == event.modifiers
+                        })
+                        .map(|_| existing.clone())
+                })
+                .collect::<Vec<_>>();
+            if removals.is_empty() {
+                self.message = format!("No command shortcut is bound to {chord}");
+                return Ok(true);
+            }
+            for removal in removals {
+                config.commands.remove(&removal);
+            }
+            save_keymap(self.app.project_root(), &config)?;
+            let (bindings, warning) = load_command_bindings_or_default(self.app.project_root());
+            self.command_bindings = bindings;
+            self.context_command_bindings =
+                load_context_command_bindings_or_default(self.app.project_root()).0;
+            if let Some(warning) = warning {
+                self.message = warning;
+                return Ok(true);
+            }
+            self.message = format!("Removed command shortcut {chord}");
+            return Ok(true);
+        }
+        Ok(false)
     }
 }
