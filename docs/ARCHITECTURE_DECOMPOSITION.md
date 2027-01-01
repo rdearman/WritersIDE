@@ -365,3 +365,18 @@ projection inputs. Further decoupling should introduce explicit immutable
 projection data only when it reduces actual state coupling; this extraction did
 not alter entity services or persistence. No full T4 suite or UAT package was
 run.
+
+Character pane presentation is now part of the same focused projection module:
+profile/cast rendering, associated-scene rendering and wrapped-field scroll
+positioning moved alongside the existing dossier and relationship projections.
+The module uses explicit imports for its UI collaborators and exports only the
+functions needed by the composition root and existing tests. Pane dispatch and
+focus remain in the root; the extracted functions only render their supplied
+pane state and read-only projections.
+
+The current module is 950 lines and `main.rs` is 74,261 lines / 3,100,847
+bytes. Formatting and terminal `cargo check` passed. Fifteen character-focused
+unit tests passed, and the production PTY journey
+`production_pty_character_authoring_workflow_is_discoverable_and_persistent`
+passed again on the post-render-extraction source (60.47 s). No full workspace
+regression or UAT package was run.

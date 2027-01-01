@@ -93,16 +93,18 @@ mod project_persistence_tests;
 mod session_lifecycle;
 mod session_recovery;
 
-#[cfg(test)]
-use character_workspace_projection::relationship_matrix_pair_indices;
 use character_workspace_projection::{
-    CharacterWorkspaceRow, character_matrix_rows, character_reference_text,
-    character_relationship_detail, character_relationship_pair_at, character_role_name,
-    character_scene_rows, character_scene_rows_for_pane, character_workspace_detail,
-    character_workspace_detail_for_pane, character_workspace_profile_selection,
-    character_workspace_row_for_id, character_workspace_rows, character_workspace_rows_for_pane,
-    character_workspace_selected_id, draw_character_relationship_matrix,
-    draw_character_relationship_matrix_for_pane, empty_character_relationship,
+    CharacterWorkspaceRow, character_matrix_rows, character_profile_scroll_offset,
+    character_reference_text, character_relationship_detail, character_relationship_pair_at,
+    character_role_name, character_scene_rows, character_workspace_detail,
+    character_workspace_profile_selection, character_workspace_row_for_id,
+    character_workspace_rows, character_workspace_rows_for_pane, character_workspace_selected_id,
+    draw_character_relationship_matrix, draw_character_relationship_matrix_for_pane,
+    draw_character_scenes_pane, draw_character_workspace_pane, empty_character_relationship,
+};
+#[cfg(test)]
+use character_workspace_projection::{
+    character_workspace_detail_for_pane, relationship_matrix_pair_indices,
 };
 use command_registry::{
     CommandAction, CommandSpec, MENU_CATEGORIES, MENU_CATEGORY_COMMAND_IDS, MENU_COMMON_COMMANDS,
@@ -50834,135 +50836,6 @@ fn draw_scene_metadata_pane(
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
     draw_selected_outline_item_panel(frame, state, pane, inner);
-}
-
-fn draw_character_workspace_pane(
-    frame: &mut ratatui::Frame<'_>,
-    state: &AppState,
-    pane: &PaneState,
-    area: Rect,
-    number: u8,
-    focused: bool,
-) {
-    let outer = pane_frame(number, "Characters", focused);
-    let inner = outer.inner(area);
-    frame.render_widget(outer, area);
-    let columns = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(34), Constraint::Percentage(66)])
-        .split(inner);
-    let rows = character_workspace_rows_for_pane(state, pane);
-    let items = rows
-        .iter()
-        .map(|row| ListItem::new(row.text.as_str()))
-        .collect::<Vec<_>>();
-    let mut selection = ListState::default().with_offset(pane.scroll);
-    if !items.is_empty() {
-        selection.select(Some(pane.selected.min(items.len() - 1)));
-    }
-    frame.render_stateful_widget(
-        List::new(items)
-            .highlight_style(
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
-            )
-            .highlight_symbol("› ")
-            .block(Block::default().title("Cast").borders(Borders::ALL)),
-        columns[0],
-        &mut selection,
-    );
-    let detail = character_workspace_detail_for_pane(
-        state,
-        pane,
-        pane.selected,
-        pane.outline_detail_focused,
-        pane.outline_detail_field,
-        true,
-    );
-    let detail_block = Block::default()
-        .title("Character profile")
-        .borders(Borders::ALL);
-    let detail_inner = detail_block.inner(columns[1]);
-    let detail_scroll = character_profile_scroll_offset(
-        &detail,
-        pane.outline_detail_field,
-        detail_inner.height as usize,
-        detail_inner.width,
-    );
-    frame.render_widget(
-        Paragraph::new(detail)
-            .wrap(Wrap { trim: false })
-            .scroll((detail_scroll, 0))
-            .block(detail_block),
-        columns[1],
-    );
-}
-
-fn character_profile_scroll_offset(
-    detail: &str,
-    selected_field: usize,
-    visible_lines: usize,
-    width: u16,
-) -> u16 {
-    let Some(label) = CHARACTER_PROFILE_FIELD_LABELS.get(selected_field) else {
-        return 0;
-    };
-    let lines = detail.lines().collect::<Vec<_>>();
-    let Some(target) = lines
-        .iter()
-        .rposition(|line| line.trim_start_matches(['›', ' ']).starts_with(label))
-    else {
-        return 0;
-    };
-    let line_width = usize::from(width.max(1));
-    let preceding_rows = lines[..target]
-        .iter()
-        .map(|line| UnicodeWidthStr::width(*line).max(1).div_ceil(line_width))
-        .sum::<usize>();
-    let selected_rows = UnicodeWidthStr::width(lines[target])
-        .max(1)
-        .div_ceil(line_width);
-    preceding_rows
-        .saturating_add(selected_rows)
-        .saturating_sub(visible_lines)
-        .min(u16::MAX as usize) as u16
-}
-
-fn draw_character_scenes_pane(
-    frame: &mut ratatui::Frame<'_>,
-    state: &AppState,
-    pane: &PaneState,
-    area: Rect,
-    number: u8,
-) {
-    let rows = character_scene_rows_for_pane(state, pane);
-    let items = rows.iter().map(|row| ListItem::new(row.as_str()));
-    let mut selection = ListState::default().with_offset(pane.scroll);
-    if !rows.is_empty() {
-        selection.select(Some(pane.selected.min(rows.len() - 1)));
-    }
-    let outer = pane_frame(number, &pane.title, false);
-    let inner = outer.inner(area);
-    frame.render_widget(outer, area);
-    frame.render_stateful_widget(
-        List::new(items)
-            .highlight_symbol("› ")
-            .highlight_style(
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
-            )
-            .block(
-                Block::default()
-                    .title("Associated Scenes")
-                    .borders(Borders::ALL),
-            ),
-        inner,
-        &mut selection,
-    );
 }
 
 fn draw_reading_pane(
