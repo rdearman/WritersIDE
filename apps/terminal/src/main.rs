@@ -59,6 +59,7 @@ mod key_sequence;
 mod keymap;
 #[cfg(test)]
 mod keymap_proposal;
+mod menu_render;
 pub mod onboarding;
 mod outline_cache;
 pub mod pane_layout;
@@ -68,10 +69,14 @@ mod project_persistence_tests;
 mod session_recovery;
 
 use command_registry::{
-    CommandAction, CommandSpec, FORMAT_MENU_INDEX, MENU_CATEGORIES, MENU_CATEGORY_COMMAND_IDS,
-    MENU_CATEGORY_DEFAULT_SHORTCUTS, MENU_COMMON_COMMANDS, NAVIGATE_MENU_INDEX, OUTLINE_MENU_INDEX,
-    PLUGIN_MENU_INDEX, PUBLISH_MENU_INDEX, RESEARCH_MENU_INDEX, TABLE_MENU_INDEX, VIEW_MENU_INDEX,
-    command_by_id, command_registry, menu_category, task_group_for_command,
+    CommandAction, CommandSpec, MENU_CATEGORIES, MENU_CATEGORY_COMMAND_IDS, MENU_COMMON_COMMANDS,
+    NAVIGATE_MENU_INDEX, OUTLINE_MENU_INDEX, PLUGIN_MENU_INDEX, PUBLISH_MENU_INDEX,
+    RESEARCH_MENU_INDEX, TABLE_MENU_INDEX, VIEW_MENU_INDEX, command_by_id, command_registry,
+    menu_category,
+};
+#[cfg(test)]
+use command_registry::{
+    FORMAT_MENU_INDEX, MENU_CATEGORY_DEFAULT_SHORTCUTS, task_group_for_command,
 };
 #[cfg(test)]
 use external_process::submit_pdf_to_printer_command;
@@ -82,14 +87,19 @@ use key_sequence::{
     parse_sequence_chord, parse_shortcut, same_keycode,
 };
 use keymap::{
-    CommandBindings, ContextCommandBinding, EditorKeymapProfile, KEYBINDING_CONTEXTS, KeymapFile,
-    effective_editor_keymap_profile, load_command_bindings, load_command_bindings_from,
-    load_command_bindings_or_default, load_command_bindings_or_default_from,
-    load_context_command_bindings, load_context_command_bindings_from,
-    load_context_command_bindings_or_default, load_keymap_scopes, load_keymap_scopes_from,
-    merge_context_keymap_configs, read_keymap, read_user_keymap, save_keymap, save_user_keymap,
-    upsert_context_keybinding, user_keymap_path, validate_command_binding_config,
+    CommandBindings, ContextCommandBinding, EditorKeymapProfile, KEYBINDING_CONTEXTS,
+    effective_editor_keymap_profile, load_command_bindings_or_default,
+    load_context_command_bindings, load_context_command_bindings_or_default, load_keymap_scopes,
+    load_keymap_scopes_from, merge_context_keymap_configs, read_keymap, read_user_keymap,
+    save_keymap, save_user_keymap, upsert_context_keybinding, user_keymap_path,
 };
+#[cfg(test)]
+use keymap::{
+    KeymapFile, load_command_bindings, load_command_bindings_from,
+    load_command_bindings_or_default_from, load_context_command_bindings_from,
+    validate_command_binding_config,
+};
+use menu_render::MenuBarItem;
 use pane_registry::{
     AnalyticsSelectionSnapshot, AnalyticsSelectionSourceSpan, DocumentBuffer, DocumentBuffers,
     OutlinerColumn, PaneOwnership, PaneState, PaneStates, ProofreadingHighlight,
@@ -55662,104 +55672,34 @@ fn format_search_result_row(title: &str, text: &str, byte_offset: usize) -> Stri
     format!("{title}:{line_number}: {excerpt}")
 }
 
-fn menu_bar_line(s: &AppState, width: usize) -> Line<'static> {
-    let Some(show_shortcuts) = menu_bar_show_shortcuts(s, width) else {
-        let shortcuts = effective_shortcut_label(s, "menu.main", "F10");
-        let menu_key = shortcuts.split(" or ").next().unwrap_or("F10");
-        let selected = s.menu.map(|menu| menu_category_label(s, menu.top));
-        let status = selected.map_or_else(
-            || format!("{menu_key} Menu · ? Help"),
-            |category| format!("{category} · ←/→ menus · Esc"),
-        );
-        return Line::from(Span::styled(
-            status,
-            Style::default().add_modifier(Modifier::BOLD),
-        ));
-    };
+fn menu_bar_items(state: &AppState) -> Vec<MenuBarItem> {
+    visible_menu_category_indices(state)
+        .into_iter()
+        .map(|index| MenuBarItem {
+            index,
+            label: menu_category_label(state, index).to_owned(),
+            shortcut: effective_shortcut_label(state, MENU_CATEGORY_COMMAND_IDS[index], ""),
+        })
+        .collect()
+}
 
-    let active = s.menu.map(|menu| menu.top);
-    let mut spans = vec![Span::raw(" ")];
-    for (position, index) in visible_menu_category_indices(s).into_iter().enumerate() {
-        let category = menu_category_label(s, index);
-        if position > 0 {
-            spans.push(Span::raw(if show_shortcuts { "  " } else { " " }));
-        }
-        let style = if active == Some(index) {
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Yellow)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().add_modifier(Modifier::BOLD)
-        };
-        let mnemonic = effective_shortcut_label(s, MENU_CATEGORY_COMMAND_IDS[index], "")
-            .split(" or ")
-            .next()
-            .and_then(|shortcut| shortcut.rsplit('+').next())
-            .and_then(|key| {
-                (key.chars().count() == 1)
-                    .then(|| key.chars().next())
-                    .flatten()
-            });
-        let mnemonic_index = mnemonic.and_then(|mnemonic| {
-            category
-                .chars()
-                .position(|character| character.eq_ignore_ascii_case(&mnemonic))
-        });
-        for (char_index, character) in category.chars().enumerate() {
-            let char_style = if Some(char_index) == mnemonic_index {
-                Style::default()
-                    .fg(Color::Blue)
-                    .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
-                    .patch(if active == Some(index) {
-                        Style::default().bg(Color::Yellow)
-                    } else {
-                        Style::default()
-                    })
-            } else {
-                style
-            };
-            spans.push(Span::styled(character.to_string(), char_style));
-        }
-    }
-    Line::from(spans)
+fn menu_bar_line(state: &AppState, width: usize) -> Line<'static> {
+    let menu_key = effective_shortcut_label(state, "menu.main", "F10");
+    let menu_key = menu_key.split(" or ").next().unwrap_or("F10");
+    menu_render::render_bar(
+        &menu_bar_items(state),
+        state.menu.map(|menu| menu.top),
+        width,
+        menu_key,
+    )
 }
 
 fn menu_bar_show_shortcuts(state: &AppState, width: usize) -> Option<bool> {
-    let visible = visible_menu_category_indices(state);
-    let names = visible
-        .iter()
-        .map(|index| UnicodeWidthStr::width(menu_category_label(state, *index)))
-        .sum::<usize>();
-    if names + visible.len() > width {
-        return None;
-    }
-    let _ = state;
-    Some(false)
+    menu_render::show_shortcuts(&menu_bar_items(state), width)
 }
 
 fn menu_category_x(state: &AppState, category_index: usize, width: usize) -> u16 {
-    let show_shortcuts = menu_bar_show_shortcuts(state, width).unwrap_or(false);
-    let preceding = visible_menu_category_indices(state)
-        .into_iter()
-        .take_while(|index| *index != category_index)
-        .map(|index| {
-            let category = menu_category_label(state, index);
-            let shortcut = if show_shortcuts {
-                effective_shortcut_label(state, MENU_CATEGORY_COMMAND_IDS[index], "")
-            } else {
-                String::new()
-            };
-            let label = if shortcut.is_empty() {
-                category.to_owned()
-            } else {
-                format!("{category} {shortcut}")
-            };
-            UnicodeWidthStr::width(label.as_str()) + if show_shortcuts { 2 } else { 1 }
-        })
-        .sum::<usize>();
-    // The menu bar starts with one leading cell; each root is separated by two.
-    (preceding + 1).min(u16::MAX as usize) as u16
+    menu_render::category_x(&menu_bar_items(state), category_index, width)
 }
 
 fn menu_dropdown_rect(area: Rect, state: &AppState, menu: MenuState, entry_count: usize) -> Rect {
