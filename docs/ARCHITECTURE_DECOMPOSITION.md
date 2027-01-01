@@ -2980,3 +2980,16 @@ invocation used an over-specific exact filter and ran zero tests; the corrected
 filter was then used for the recorded pass. No full T4 run or UAT package was
 started. Current source sizes are `main.rs` 24,512 lines and
 `backup_workflow.rs` 84 lines.
+
+### Snippet and special-character insertion dialogues
+
+The keyboard-driven snippet chooser and special-character picker state
+transitions and selection logic now reside in
+`editor_insertion_dialogs.rs`. Existing snippet expansion, buffer editing,
+Undo and preference persistence remain delegated to their established helpers.
+The existing special-character unit test passed (1/1; 0.81 s), the real-menu
+production PTY workflow passed (1/1; 6.51 s), and the existing snippet chooser
+workflow test passed (1/1; 0.69 s). `cargo fmt -p writers-ide-terminal --
+--check` passed; serial terminal `cargo check` passed in 23.68 s. No full T4
+run or UAT package was started. `main.rs` is 24,258 lines and
+`editor_insertion_dialogs.rs` is 261 lines.
