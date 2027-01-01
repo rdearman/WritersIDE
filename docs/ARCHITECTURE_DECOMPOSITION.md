@@ -2758,17 +2758,37 @@ Focused test `compile_configuration_menu_dispatch_creates_lists_and_runs_profile
 passed (1/1; 0.81 s execution; serial test-target compilation 2m23s).
 `assembly_workspace_lists_assemblies_and_enter_opens_editable_draft` retains
 coverage of the shared assembly command path but was not rerun after this
-extraction. Formatting and a non-test compile are pending. No full T4 run or
-UAT package was started.
+extraction. Formatting, diff checks and serial non-test compilation passed.
+No full T4 run or UAT package was started.
+
+### Scene metadata and Outline-inspector editing
+
+The AppState methods that open and edit Scene Metadata and selected Outline
+inspector fields now live in `scene_metadata_workflow.rs` (956 lines). This
+groups field selection, synopsis/metadata/word-target editing, chronology
+editing and linked entity pickers behind the same pane and persistence state;
+it does not introduce a parallel metadata service. Methods remain
+`pub(super)` because the terminal event and command adapters call them.
+
+Focused test `linked_scene_metadata_pane_is_metadata_only_interactive_and_follows_scene`
+passed (1/1; 1.10 s execution; serial test-target compilation 1m16s).
+Formatting, diff checks and serial terminal `cargo check` passed (11.67 s for
+the check). No full T4 run or UAT package was started.
+
+At this working checkpoint, `main.rs` is 26,674 lines / 1,124,015 bytes. The
+four recently separated workflows contain 2,052 lines in total. This
+is a file-size measurement, not evidence that remaining AppState coupling has
+been eliminated.
 
 ## Current measured checkpoint
 
-At pushed revision `86dbc6a8`, the terminal root is 30,732 lines / 1,304,551
-bytes. The former 50,813-line embedded test module remains decomposed into
-subsystem test files. The largest remaining root regions are the `AppState`
-implementation (14,809 lines), key dispatcher `handle` (5,863 lines), and
-terminal event loop `run` (1,050 lines). These remain explicit architectural
-work; moving them wholesale into one replacement file is not the objective.
+The historical resource snapshot below was taken at pushed revision
+`86dbc6a8`, before the subsequent command and inspector extractions. The
+former 50,813-line embedded test module remains decomposed into subsystem test
+files. Large remaining root regions include the `AppState` implementation,
+key dispatcher and terminal event loop; they remain explicit architectural
+work. Moving any of these wholesale into one replacement file is not the
+objective.
 
 Measured on the current host with the existing workspace state and serial
 Cargo builds:
