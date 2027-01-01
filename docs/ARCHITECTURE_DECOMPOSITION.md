@@ -1483,6 +1483,21 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Character and scene-participation workflow extraction
+
+Character selection restoration and scene-character association editing now
+live in `character_detail_workflow.rs` with dossier editing. The extracted
+methods cover opening and restoring the participation picker, cycling roles,
+toggling membership, and persisting assignments for one or several scenes.
+All mutation still goes through `WriterApp`; stable character IDs and the
+existing mixed-role semantics are preserved.
+
+Serial terminal cargo check passed in 6.84 seconds. The production PTY journey
+`production_pty_character_authoring_workflow_is_discoverable_and_persistent`
+passed (1/1, 59.40 seconds), and formatting/scoped diff checks passed. Earlier
+menu and Analysis PTY results remain recorded above; no full T4 run or UAT
+package was started.
+
 ### Series book workflow extraction
 
 Opening a selected series book, creating/registering a new series book, and

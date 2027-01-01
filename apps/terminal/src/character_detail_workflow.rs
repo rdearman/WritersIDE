@@ -2,9 +2,12 @@
 
 use crate::character_workspace_projection::empty_character_relationship;
 use crate::{
-    AppState, CharacterChoiceField, CharacterChoicePicker, character_relationship_pair_at,
-    character_workspace_selected_id, grapheme_count,
+    AppState, CharacterChoiceField, CharacterChoicePicker, HelpPanel, PendingSceneCharacterEdit,
+    Workspace, character_relationship_pair_at, character_workspace_row_for_id,
+    character_workspace_selected_id, grapheme_count, parse_participation_role,
+    participation_role_label, selected_scene_for_workspace,
 };
+use std::collections::BTreeMap;
 
 impl AppState {
     pub(super) fn edit_focused_character_detail_field(
@@ -352,6 +355,224 @@ impl AppState {
                 CharacterChoiceField::PrimaryPlotline => "primary plotline",
                 CharacterChoiceField::Gender => "gender",
             }
+        );
+        Ok(())
+    }
+    pub(super) fn restore_character_selection(&mut self, character: story_core::CharacterId) {
+        let Some(index) = self
+            .focused_registered_pane()
+            .filter(|pane| pane.workspace == Workspace::Characters)
+            .and_then(|pane| character_workspace_row_for_id(self, pane, character))
+        else {
+            return;
+        };
+        if let Some(pane) = self.focused_registered_pane_mut() {
+            pane.selected = index;
+        }
+        self.selected = index;
+    }
+
+    pub(super) fn open_scene_character_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let scenes = if self.selected_scenes.is_empty() {
+            selected_scene_for_workspace(self)
+                .into_iter()
+                .collect::<Vec<_>>()
+        } else {
+            self.selected_scenes.iter().copied().collect::<Vec<_>>()
+        };
+        if scenes.is_empty() {
+            self.message = "Select a scene in the Outline before editing its metadata".into();
+            return Ok(());
+        }
+        let mut existing_by_scene = Vec::with_capacity(scenes.len());
+        for scene in &scenes {
+            let existing = self
+                .app
+                .scene_character_analytics(*scene)?
+                .into_iter()
+                .map(|(id, _, role)| {
+                    Ok((
+                        story_core::CharacterId(uuid::Uuid::parse_str(&id)?),
+                        parse_participation_role(&role)?,
+                    ))
+                })
+                .collect::<Result<BTreeMap<_, _>, Box<dyn std::error::Error>>>()?;
+            existing_by_scene.push(existing);
+        }
+        let choices = self
+            .app
+            .list_characters()?
+            .into_iter()
+            .map(|character| (character.id, character.name))
+            .collect::<Vec<_>>();
+        let mut mixed = vec![false; choices.len()];
+        let roles = choices
+            .iter()
+            .enumerate()
+            .map(|(index, (id, _))| {
+                let values = existing_by_scene
+                    .iter()
+                    .map(|existing| existing.get(id).copied())
+                    .collect::<Vec<_>>();
+                let first = values.first().copied().flatten();
+                if values.iter().any(|value| *value != values[0]) {
+                    mixed[index] = true;
+                    None
+                } else {
+                    first
+                }
+            })
+            .collect::<Vec<_>>();
+        self.pending_scene_character_edit = Some(PendingSceneCharacterEdit {
+            scenes: scenes.clone(),
+            choices,
+            original_roles: roles.clone(),
+            original_mixed: mixed.clone(),
+            roles,
+            mixed,
+            selected: 0,
+            inline_created: false,
+        });
+        self.restore_pending_scene_character_editor();
+        Ok(())
+    }
+
+    pub(super) fn restore_pending_scene_character_editor(&mut self) {
+        let Some(edit) = self.pending_scene_character_edit.as_ref() else {
+            return;
+        };
+        let lines = if edit.choices.is_empty() {
+            vec!["No characters are defined in this project.".into()]
+        } else {
+            edit.choices
+                .iter()
+                .zip(&edit.roles)
+                .zip(&edit.mixed)
+                .map(|(((_, name), role), mixed)| {
+                    format!(
+                        "[{}] {name}",
+                        if *mixed {
+                            "~".to_owned()
+                        } else {
+                            participation_role_label(*role).to_owned()
+                        }
+                    )
+                })
+                .collect()
+        };
+        let mut lines = lines;
+        lines.push("Create new character…".into());
+        let selected_scenes = edit.scenes.len();
+        let has_characters = !edit.choices.is_empty();
+        let selected = edit.selected.min(lines.len().saturating_sub(1));
+        self.help_panel = Some(HelpPanel {
+            title: "Edit Scene Characters".into(),
+            lines,
+            scroll: selected,
+        });
+        self.message = if has_characters {
+            if selected_scenes > 1 {
+                format!(
+                    "{} selected scenes · ~ means mixed roles · saving applies the listed roles to all · Space toggles · R cycles · Enter saves · Esc cancels",
+                    selected_scenes
+                )
+            } else {
+                "Space adds or removes · R cycles role · Enter saves · Esc cancels".into()
+            }
+        } else {
+            "No characters to assign · Esc returns to metadata".into()
+        };
+    }
+
+    pub(super) fn cycle_pending_scene_character_role(&mut self, selected: usize) {
+        let Some(edit) = self.pending_scene_character_edit.as_mut() else {
+            self.message = "Character editor expired · participation unchanged".into();
+            return;
+        };
+        let Some(role) = edit.roles.get_mut(selected) else {
+            self.message = "No character is selected".into();
+            return;
+        };
+        *role = Some(match *role {
+            None => story_core::ParticipationRole::Major,
+            Some(story_core::ParticipationRole::Pov) => story_core::ParticipationRole::Major,
+            Some(story_core::ParticipationRole::Major) => story_core::ParticipationRole::Minor,
+            Some(story_core::ParticipationRole::Minor) => story_core::ParticipationRole::OffCamera,
+            Some(story_core::ParticipationRole::OffCamera) => {
+                story_core::ParticipationRole::Mentioned
+            }
+            Some(story_core::ParticipationRole::Mentioned) => story_core::ParticipationRole::Pov,
+        });
+        if let Some(mixed) = edit.mixed.get_mut(selected) {
+            *mixed = false;
+        }
+        if let Some(panel) = self.help_panel.as_mut()
+            && let Some((_, name)) = edit.choices.get(selected)
+            && let Some(line) = panel.lines.get_mut(selected)
+        {
+            *line = format!("[{}] {name}", participation_role_label(*role));
+        }
+    }
+
+    pub(super) fn toggle_pending_scene_character(&mut self, selected: usize) {
+        let Some(edit) = self.pending_scene_character_edit.as_mut() else {
+            self.message = "Character editor expired · participation unchanged".into();
+            return;
+        };
+        let (Some((_, name)), Some(role)) =
+            (edit.choices.get(selected), edit.roles.get_mut(selected))
+        else {
+            self.message = "No character is selected".into();
+            return;
+        };
+        *role = if role.is_some() {
+            None
+        } else {
+            Some(story_core::ParticipationRole::Major)
+        };
+        if let Some(mixed) = edit.mixed.get_mut(selected) {
+            *mixed = false;
+        }
+        if let Some(panel) = self.help_panel.as_mut()
+            && let Some(line) = panel.lines.get_mut(selected)
+        {
+            *line = format!("[{}] {name}", participation_role_label(*role));
+        }
+    }
+
+    pub(super) fn save_pending_scene_characters(
+        &mut self,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(edit) = self.pending_scene_character_edit.as_ref() else {
+            self.message = "Character editor expired · participation unchanged".into();
+            return Ok(());
+        };
+        let participants = edit
+            .choices
+            .iter()
+            .zip(&edit.roles)
+            .filter_map(|((id, _), role)| role.map(|role| (*id, role)))
+            .collect::<Vec<_>>();
+        let scenes = edit.scenes.clone();
+        if let Err(error) = self
+            .app
+            .set_scene_characters_for_scenes(&scenes, &participants)
+        {
+            self.message = format!("Character participation was not saved: {error}");
+            return Ok(());
+        }
+        self.pending_scene_character_edit = None;
+        self.help_panel = None;
+        self.refresh()?;
+        if let Some(scene_id) = scenes.first().copied() {
+            self.select_scene_in_current_outliner(scene_id);
+        }
+        self.message = format!(
+            "Saved character participation for {} scene{} ({} association{})",
+            scenes.len(),
+            if scenes.len() == 1 { "" } else { "s" },
+            participants.len(),
+            if participants.len() == 1 { "" } else { "s" },
         );
         Ok(())
     }
