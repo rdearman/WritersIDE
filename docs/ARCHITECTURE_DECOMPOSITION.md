@@ -337,3 +337,31 @@ which fails at the same assertion in the preserved earlier full run; this is a
 known unrelated failure, not evidence against the pure-metric move. The latest
 formatter check completed in 3.96 s with 174,848 KiB peak RSS. No UAT package
 was built during this architecture checkpoint.
+
+### Character workspace and relationship projection extraction
+
+Character profile rows, dossier-detail formatting, associated-scene projection,
+relationship matrix rendering and reference-pane text now live in
+`apps/terminal/src/character_workspace_projection.rs` (817 lines). The module
+has explicit imports for its terminal state and rendering dependencies; it
+owns no persistence or mutation. Character creation, dossier edits, relationship
+changes and scene associations still flow through the existing application
+services. This extraction therefore narrows the rendering/query boundary
+without creating a second character model or service.
+
+`main.rs` is now 74,388 lines / 3,104,781 bytes, down from the 141,620-line /
+5,795,807-byte captured baseline (47.5% fewer lines in the composition root).
+The Character projection remains separately compiled as a child module in the
+terminal binary, while its tests use the existing production-state fixtures.
+Fifteen character-focused binary tests passed, including dossier display,
+large-cast and role-group behavior. The production PTY workflow
+`production_pty_character_authoring_workflow_is_discoverable_and_persistent`
+passed (59.88 s). `cargo check --locked --offline -p writers-ide-terminal` and
+`cargo fmt --all -- --check` passed. The PTY test duration includes compilation
+of its dedicated test binary; it is not a clean compile-time measurement.
+
+The current boundary still depends on `AppState` and `WriterApp` read APIs for
+projection inputs. Further decoupling should introduce explicit immutable
+projection data only when it reduces actual state coupling; this extraction did
+not alter entity services or persistence. No full T4 suite or UAT package was
+run.
