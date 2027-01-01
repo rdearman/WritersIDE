@@ -2602,3 +2602,15 @@ and `outline_move_to_reparents_a_chapter_branch_and_preserves_its_scene_content`
 passed (1/1 each; 0.72 and 1.47 seconds). Serial test-target compilation took
 2m04s. Formatting and non-test compilation are checked. No full T4 run or UAT
 package was started.
+
+### Pointer interaction boundary
+
+Editor and external-reference pointer-to-document position mapping, plus
+authoring mouse selection/cursor routing, now live in `pointer_interaction.rs`.
+The implementation continues to resolve the focused pane's stable buffer and
+uses its existing semantic projection before moving the cursor. The event loop
+still owns terminal polling and invokes this handler.
+
+Focused test `manuscript_mouse_position_is_resolved_for_any_focused_pane`
+passed (1/1, 0.73 seconds; serial test-target compilation 2m06s). Formatting
+and non-test compilation are checked. No full T4 run or UAT package was started.
