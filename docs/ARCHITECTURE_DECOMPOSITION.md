@@ -2742,8 +2742,24 @@ delegates through a handled/not-handled result.
 
 Focused test `custom_goal_commands_create_events_and_show_daily_progress`
 passed (1/1; 0.68 s test execution; serial test-target compilation 1m59s).
-Formatting and a non-test compile are pending for this extraction. No full T4
-run or UAT package was started.
+Formatting, diff checks and a serial non-test terminal check passed. No full
+T4 run or UAT package was started.
+
+### Publication assembly and compiler command workflow
+
+Assembly draft, assembly-item and Compile configuration command routing now
+lives in `publication_command_workflow.rs`. It delegates to the existing
+assembly and publication services; the terminal compatibility chain no longer
+contains the parser/control flow for those command families. The adapter is
+queried before the remaining outline and planning commands and returns
+`false` for unrelated commands.
+
+Focused test `compile_configuration_menu_dispatch_creates_lists_and_runs_profile`
+passed (1/1; 0.81 s execution; serial test-target compilation 2m23s).
+`assembly_workspace_lists_assemblies_and_enter_opens_editable_draft` retains
+coverage of the shared assembly command path but was not rerun after this
+extraction. Formatting and a non-test compile are pending. No full T4 run or
+UAT package was started.
 
 ## Current measured checkpoint
 
