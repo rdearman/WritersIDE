@@ -1410,3 +1410,20 @@ passed 1/1. The production author-menu workflow
 `production_pty_analysis_shows_plot_coverage_from_the_author_menu` passed
 1/1, but took 213.55 seconds in test execution (excluding its binary build).
 This slow case should be retained as a measured PTY case; it was not rerun.
+
+### Chronology and Timeline projection extraction
+
+Fictional-time parsing/formatting, chronological scene ordering, duration and
+story-clock text, and Timeline workspace row construction now live in
+`timeline_workspace.rs`. This keeps derived chronology and row presentation
+near the Timeline workspace while preserving the existing `story_core` and
+`story_app` chronology models and storage. Timeline pane identity, input
+routing and lifecycle remain in the pane/application layer; this extraction
+does not create an alternate timeline data source.
+
+`main.rs` is 49,605 lines and `timeline_workspace.rs` is 413 lines. Serial terminal `cargo check
+--locked --offline -p writers-ide-terminal` passed. The focused unit test
+`tests::analytics::timeline_sorts_by_story_time_and_labels_uncertainty` passed
+1/1. Production PTY `production_pty_story_clock_edits_calendar_chronology_and_reopens`
+passed 1/1 in 110.98 seconds, excluding its 54.77-second test binary build.
+No full T4 run or UAT package was started.
