@@ -1483,6 +1483,26 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Outline insertion and conversion workflow extraction
+
+The bulk insertion location calculation, conversion labels, selected-item
+conversion selection, conversion dialogue lifecycle and bulk hierarchy
+generation now reside in `outline_operations.rs`, beside the existing outline
+dialog handlers and structural operations. Storage transactions, identity
+preservation, selection reveal and error handling remain unchanged.
+
+Serial terminal cargo check passed in 12.13 seconds. Focused unit workflows
+`outline_conversion_dialog_converts_compatible_node_and_preserves_identity`
+and `outline_bulk_insert_creates_sequential_chapters_and_rejects_invalid_count`
+passed (1/1 each, 0.79 and 0.84 seconds). The production PTY
+`bulk_outline_insertion_uses_the_production_menu_and_persists_through_reopen`
+passed (1/1, 23.73 seconds). The broader author-added
+`production_pty_structural_insert_preserves_unfocused_outline_selection`
+failed at its later Move Item Earlier ordering assertion; that movement
+implementation was not moved or edited here, and the failure remains
+unclassified. The modified PTY source was not staged. No full T4 or UAT
+package was started.
+
 ### Character and scene-participation workflow extraction
 
 Character selection restoration and scene-character association editing now
