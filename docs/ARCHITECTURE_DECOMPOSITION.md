@@ -402,3 +402,22 @@ is recorded to avoid treating the case as a hang or repeating it unnecessarily.
 No full T4 suite or UAT package was run.
 
 At this checkpoint `main.rs` is 74,148 lines / 3,096,866 bytes.
+
+### Shared Outline and Scene Metadata inspector extraction
+
+The selected-item detail projection, custom metadata and planned-word summary,
+field-count/index rules, and visible inspector rendering now live together in
+`apps/terminal/src/outline_inspector.rs` (390 lines). This is one author-facing
+inspector shared by Outline and the linked Scene Metadata pane. Its hierarchy
+rows come from `outline_projection`; persistence and edits remain in existing
+application services and command workflows. The composition root keeps only
+imports and pane-routing calls.
+
+Formatting and terminal `cargo check --locked --offline -p
+writers-ide-terminal` passed. Focused tests passed for synopsis detail
+paragraphs, per-pane inspector state and inactive-outline selected-item panel.
+The production PTY workflow
+`production_pty_creates_and_edits_section_and_chapter_custom_metadata` passed
+(14.46 s), covering author-visible metadata editing through this inspector.
+`main.rs` is now 73,784 lines / 3,082,680 bytes. No full T4 suite or UAT
+package was run.
