@@ -1391,3 +1391,22 @@ in 12.95 seconds after a 1m00s test-binary build. Targeted rustfmt passed after
 all moves. An initial overly broad extraction also captured shared helpers and
 failed to compile; it was reverted before the successful narrow extraction.
 No assertions were changed.
+
+### Analysis browser projection and rendering extraction
+
+The author-facing Analysis navigation projection, category/subsection
+construction, expansion state transitions, result-to-entity navigation helpers,
+CSV/TSV escaping, and `draw_analytics_browser` renderer now live in
+`analytics_browser.rs`. Report calculations and export artifact creation remain
+in their existing analytics services and `analytics_output.rs`; this change
+does not create a second report implementation. `AppState` is still the
+orchestration boundary, and this module currently uses the existing shared
+terminal types.
+
+`main.rs` is 50,006 lines and `analytics_browser.rs` is 922 lines. Serial
+terminal `cargo check --locked --offline -p writers-ide-terminal` passed. The
+focused unit test `tests::analytics::analytics_browser_groups_report_rows_without_losing_category_content`
+passed 1/1. The production author-menu workflow
+`production_pty_analysis_shows_plot_coverage_from_the_author_menu` passed
+1/1, but took 213.55 seconds in test execution (excluding its binary build).
+This slow case should be retained as a measured PTY case; it was not rerun.
