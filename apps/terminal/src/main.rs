@@ -236,6 +236,7 @@ mod project_lifecycle_workflow;
 #[cfg(test)]
 mod project_persistence_tests;
 mod project_transition_workflow;
+use project_transition_workflow::load_recent_projects;
 mod proofreading_workflow;
 use proofreading_workflow::{
     SPELLING_REVIEW_ACTIVE_ERROR_LINE, cycle_spelling_review_action,
@@ -6252,24 +6253,6 @@ fn cleanup_incomplete_staged_projects_from(root: &Path) -> Vec<String> {
         .collect()
 }
 
-fn load_recent_projects(path: &Path) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
-    let file = match fs::read(path) {
-        Ok(bytes) => serde_json::from_slice::<RecentProjectsFile>(&bytes)?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error.into()),
-    };
-    if file.version != 1 {
-        return Err(format!("unsupported recent-projects version {}", file.version).into());
-    }
-    let mut paths = Vec::new();
-    for path in file.paths {
-        if !paths.contains(&path) && paths.len() < 12 {
-            paths.push(path);
-        }
-    }
-    Ok(paths)
-}
-
 fn remember_recent_project(
     store_path: &Path,
     project_path: &Path,
@@ -7873,68 +7856,6 @@ impl AppState {
         }
         self.scenes = active;
         self.removed_scene_rows = removed;
-        Ok(())
-    }
-
-    fn open_recent_project_picker(&mut self) {
-        let Some(path) = self.recent_projects_path.as_deref() else {
-            self.message = "Recent projects are unavailable in this session".into();
-            return;
-        };
-        match load_recent_projects(path) {
-            Ok(paths) if paths.is_empty() => {
-                self.recent_project_picker = None;
-                self.message = "No recent projects yet · use File > Open Project".into();
-            }
-            Ok(paths) => {
-                self.recent_project_picker = Some(RecentProjectPicker { paths, selected: 0 });
-                self.message = "↑/↓ choose a project · Enter opens · Esc returns".into();
-            }
-            Err(error) => {
-                self.recent_project_picker = None;
-                self.message = format!("Recent projects could not be read: {error}");
-            }
-        }
-    }
-
-    fn handle_recent_project_picker_key(
-        &mut self,
-        key: KeyEvent,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(picker) = self.recent_project_picker.as_mut() else {
-            return Ok(());
-        };
-        match key.code {
-            KeyCode::Esc => {
-                self.recent_project_picker = None;
-                self.message = "Recent projects closed".into();
-            }
-            KeyCode::Up if !picker.paths.is_empty() => {
-                picker.selected = if picker.selected == 0 {
-                    picker.paths.len() - 1
-                } else {
-                    picker.selected - 1
-                };
-            }
-            KeyCode::Down if !picker.paths.is_empty() => {
-                picker.selected = (picker.selected + 1) % picker.paths.len();
-            }
-            KeyCode::Enter | KeyCode::Char(' ') if !picker.paths.is_empty() => {
-                let path = picker.paths[picker.selected].clone();
-                if !path.join("project.toml").is_file() {
-                    self.message = format!(
-                        "Recent project is unavailable at {}; remove or relocate it before opening",
-                        path.display()
-                    );
-                    return Ok(());
-                }
-                match self.request_open_project(path.clone()) {
-                    Ok(()) => self.recent_project_picker = None,
-                    Err(error) => self.message = format!("Project was not opened: {error}"),
-                }
-            }
-            _ => {}
-        }
         Ok(())
     }
 

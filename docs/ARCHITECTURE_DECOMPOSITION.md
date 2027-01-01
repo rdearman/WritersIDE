@@ -2316,3 +2316,19 @@ seconds). Production PTY
 `inspect_unicode_normalises_only_the_explicit_occurrence_through_the_production_pty`
 passed (1/1, 8.97 seconds; target compilation 1m09s). Formatting and scoped
 diff checks passed. No full T4 or UAT package was started.
+
+### Recent-project picker workflow extraction
+
+The recent-project history reader and picker open/navigation transitions now
+live in `project_transition_workflow.rs` with project-switch and import
+workflows. The root and project lifecycle handlers use the same reader for
+startup, open-anyway checks and history display; the file format, bounds,
+deduplication and missing-project behavior are unchanged.
+
+Serial terminal cargo check passed in 8.16 seconds. Focused unit regressions
+`recent_project_history_is_deduplicated_bounded_and_most_recent_first` and
+`recent_project_picker_opens_selected_project_and_updates_history` passed
+(1/1 each, 8.54 and 2.09 seconds; test-binary compilation 30.75 seconds).
+Production PTY `recent_projects_opens_the_selected_book_from_the_production_menu_pty`
+passed (1/1, 6.53 seconds; target compilation 57.69 seconds). Formatting and
+scoped diff checks passed. No full T4 or UAT package was started.

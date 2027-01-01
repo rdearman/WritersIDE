@@ -2,16 +2,17 @@
 
 use crate::{
     AppState, CommandBindings, ContextCommandBinding, FileBrowserPurpose, FileBrowserState,
-    OutlineRow, ScrivenerImportTarget, ScrivenerImportWizard, Workspace,
-    allocate_staged_project_path, default_authoring_workspace, imported_unicode_feedback,
-    is_manuscript_outliner, is_staged_project, load_bindings_or_default,
+    OutlineRow, RecentProjectPicker, RecentProjectsFile, ScrivenerImportTarget,
+    ScrivenerImportWizard, Workspace, allocate_staged_project_path, default_authoring_workspace,
+    imported_unicode_feedback, is_manuscript_outliner, is_staged_project, load_bindings_or_default,
     load_command_bindings_or_default, load_context_command_bindings_or_default, outline_rows,
     read_session_snapshot, remember_recent_project, safe_filename, scrivener_mapping_error,
     set_private_directory_permissions, staged_projects_root, write_json_atomically,
     write_staged_project_marker,
 };
+use crossterm::event::{KeyCode, KeyEvent};
 use std::{
-    fs,
+    fs, io,
     path::{Path, PathBuf},
 };
 use story_app::WriterApp;
@@ -518,4 +519,85 @@ impl AppState {
             .unwrap_or(0);
         Ok(())
     }
+    pub(super) fn open_recent_project_picker(&mut self) {
+        let Some(path) = self.recent_projects_path.as_deref() else {
+            self.message = "Recent projects are unavailable in this session".into();
+            return;
+        };
+        match load_recent_projects(path) {
+            Ok(paths) if paths.is_empty() => {
+                self.recent_project_picker = None;
+                self.message = "No recent projects yet · use File > Open Project".into();
+            }
+            Ok(paths) => {
+                self.recent_project_picker = Some(RecentProjectPicker { paths, selected: 0 });
+                self.message = "↑/↓ choose a project · Enter opens · Esc returns".into();
+            }
+            Err(error) => {
+                self.recent_project_picker = None;
+                self.message = format!("Recent projects could not be read: {error}");
+            }
+        }
+    }
+
+    pub(super) fn handle_recent_project_picker_key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(picker) = self.recent_project_picker.as_mut() else {
+            return Ok(());
+        };
+        match key.code {
+            KeyCode::Esc => {
+                self.recent_project_picker = None;
+                self.message = "Recent projects closed".into();
+            }
+            KeyCode::Up if !picker.paths.is_empty() => {
+                picker.selected = if picker.selected == 0 {
+                    picker.paths.len() - 1
+                } else {
+                    picker.selected - 1
+                };
+            }
+            KeyCode::Down if !picker.paths.is_empty() => {
+                picker.selected = (picker.selected + 1) % picker.paths.len();
+            }
+            KeyCode::Enter | KeyCode::Char(' ') if !picker.paths.is_empty() => {
+                let path = picker.paths[picker.selected].clone();
+                if !path.join("project.toml").is_file() {
+                    self.message = format!(
+                        "Recent project is unavailable at {}; remove or relocate it before opening",
+                        path.display()
+                    );
+                    return Ok(());
+                }
+                match self.request_open_project(path.clone()) {
+                    Ok(()) => self.recent_project_picker = None,
+                    Err(error) => self.message = format!("Project was not opened: {error}"),
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn load_recent_projects(
+    path: &Path,
+) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
+    let file = match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice::<RecentProjectsFile>(&bytes)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    if file.version != 1 {
+        return Err(format!("unsupported recent-projects version {}", file.version).into());
+    }
+    let mut paths = Vec::new();
+    for path in file.paths {
+        if !paths.contains(&path) && paths.len() < 12 {
+            paths.push(path);
+        }
+    }
+    Ok(paths)
 }
