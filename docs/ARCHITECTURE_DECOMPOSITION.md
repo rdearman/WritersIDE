@@ -1712,3 +1712,18 @@ Serial terminal cargo check passed in 19.42 seconds. The existing regression
 `tests::pane_identity::backup_failure_override_precedes_stale_focus_key_guard`
 passed 1/1; test compilation took 2m03s and execution took 0.69s. No full T4
 run or UAT package was started.
+
+### Manuscript-status dialogue extraction
+
+Manuscript-status settings open/save lifecycle, keyboard editing and overlay
+rendering now live in `manuscript_status_dialog.rs`. `main.rs` routes to this
+handler only while the dialogue is active, and the workspace compositor keeps
+calling the same overlay. Status persistence still uses the existing
+`WriterApp` API.
+
+`main.rs` is 43,418 lines and `manuscript_status_dialog.rs` is 227 lines.
+Serial terminal cargo check passed in 7.95 seconds. The production PTY
+`manuscript_status_choices_are_configurable_through_the_production_pty` passed
+1/1 in 23.85 seconds using the current working-tree PTY harness; that harness
+file was already user-modified and was not staged or committed. No full T4 run
+or UAT package was started.
