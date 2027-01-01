@@ -2393,3 +2393,18 @@ passed in 17.80 seconds. Formatting and scoped diff checks passed. No
 production PTY case currently exercises planning-board pointer operations, so
 author-visible pointer handling has unit coverage but lacks an end-to-end PTY
 journey. No full T4 run or UAT package was started.
+
+### Unicode dialogue rendering extraction
+
+The pasted-text review, Unicode inspection-scope picker and Unicode policy
+dialog renderers now live in `unicode_dialog_rendering.rs`; scan, policy
+selection and correction workflows remain in `unicode_workflow.rs`. The
+dialogues use the existing policy labels and review state without changing
+normalisation behavior.
+
+Focused unit test
+`unicode_policy_dialog_saves_language_override_and_applies_explicit_insertion_policy`
+passed (1/1, 0.74 seconds; serial test-target compilation 2m21s). Production
+PTY `inspect_unicode_normalises_only_the_explicit_occurrence_through_the_production_pty`
+passed (1/1, 7.02 seconds). Formatting and scoped diff checks passed. No full
+T4 run or UAT package was started.
