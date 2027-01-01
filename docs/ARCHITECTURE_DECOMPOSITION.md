@@ -3045,3 +3045,15 @@ passed (1/1; 10.05 s). The serial test-target rebuild took 2m24s, serial
 `cargo check` passed in 22.54 s, and the formatter check passed. No full T4
 run or UAT package was started. `main.rs` is 22,500 lines and
 `manuscript_open_workflow.rs` is 675 lines.
+
+### Scene split and merge workflow
+
+Selection validation, dirty-buffer checks, confirmation and operation routing
+for scene splitting and merging now live in
+`manuscript_structure_edit_workflow.rs`. Existing structural services remain
+responsible for the actual persisted mutations. Both real-menu production PTY
+tests passed: scene split and persistence (1/1; 12.14 s), and selected
+adjacent-scene merge and persistence (1/1; 17.61 s). The test-target rebuild
+took 42.99 s; serial `cargo check` passed in 28.06 s, and the formatter check
+passed. No full T4 run or UAT package was started. `main.rs` is 22,328 lines
+and `manuscript_structure_edit_workflow.rs` is 180 lines.
