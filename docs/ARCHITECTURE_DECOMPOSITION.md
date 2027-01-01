@@ -816,3 +816,11 @@ Verification: terminal `cargo check` passed. The focused temporary-pane
 lifecycle and linked Scene Metadata identity tests passed (2/2). The production
 PTY workflow `production_pty_independent_pane_buffers_external_reference_and_focus_workflow`
 passed in 188.79 s. Full T4 was not run.
+
+The Find and Replace module now also owns the panel's keyboard event handler
+and saved-query history navigation. Command palette argument/invocation helpers
+remain with command dispatch; they were deliberately kept out of the Find
+module. `find_panel_` unit tests passed 7/7 and the real-PTY editable-field
+workflow passed in 10.74 s after the handler move. This reduces one direct UI
+subsystem from the root while leaving the broader Find/Replace search and
+replacement algorithms as a later extraction.
