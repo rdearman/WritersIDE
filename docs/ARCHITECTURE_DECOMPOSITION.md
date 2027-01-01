@@ -2705,6 +2705,19 @@ passed (1/1 each; 0.79 and 0.71 seconds; serial test-target compilation
 2m15s). Formatting and non-test compilation are checked. No full T4 run or UAT
 package was started.
 
+### Named pane-layout workflow
+
+Named layout storage and selection now live in `pane_layout_workflow.rs`. The
+module reads/writes the existing session representation and uses `pane_layout`
+validation before applying a layout. It does not own pane rendering or alter
+document buffer identities.
+
+Focused tests `named_window_layouts_persist_split_tree_and_reconnect_views_by_source_key`
+and `window_prefix_p_opens_a_selectable_layout_dialog_and_enter_loads_it`
+passed (1/1 each; 0.70 and 0.75 seconds; serial test-target compilation
+2m50s). Formatting and non-test compilation are checked. No full T4 run or UAT
+package was started.
+
 ## Current measured checkpoint
 
 At pushed revision `86dbc6a8`, the terminal root is 30,732 lines / 1,304,551
