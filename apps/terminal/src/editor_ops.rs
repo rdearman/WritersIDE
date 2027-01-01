@@ -1,0 +1,11 @@
+//! Buffer-aware manuscript editing operations.
+//!
+//! The child modules operate on the single terminal `AppState`; they do not
+//! introduce another state container or a parallel editor implementation.
+
+mod clipboard;
+mod formatting;
+mod history;
+mod navigation;
+mod objects;
+mod text;

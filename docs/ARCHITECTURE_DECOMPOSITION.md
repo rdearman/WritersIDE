@@ -96,7 +96,7 @@ interrupted and is not a qualification result.
 
 | Measurement | Baseline | Evidence / qualification |
 | --- | ---: | --- |
-| Terminal `main.rs` | 141,620 lines / 5,795,807 bytes before; 84,153 lines / 3,508,960 bytes at the latest checkpoint | `wc -lc apps/terminal/src/main.rs`. The reduction includes moved tests and extracted production responsibilities; it does not mean those responsibilities disappeared. |
+| Terminal `main.rs` | 141,620 lines / 5,795,807 bytes before; 77,590 lines / 3,224,150 bytes at the latest checkpoint | `wc -lc apps/terminal/src/main.rs`. The reduction includes moved tests and extracted production responsibilities; it does not mean those responsibilities disappeared. |
 | Embedded root tests | 50,813 lines / 805 tests before; 10 subsystem modules under `apps/terminal/src/tests/` at the checkpoint | Test IDs and assertion-macro counts were compared with `HEAD`; separate inline and PTY tests remain. |
 | Terminal PTY source | 20,259 lines / 778,340 bytes | Includes roughly 302 `#[test]` cases in `pty_smoke.rs`; test source is also a large module. |
 | Other largest crate files | storage 34,623 lines; app 20,030; document 8,364; import 6,578; plugin host 4,941 | Source inventory via `wc` and file-size listing. These need their own justified plans, not automatic splitting. |
@@ -207,7 +207,7 @@ The first checkpoint made the following behavior-preserving moves:
   identifiers remain unique and each body is byte-identical apart from
   trailing whitespace. One representative test in each new module passed.
 
-The terminal root fell from 141,620 lines to 84,153 lines at this checkpoint. The tests remain
+The terminal root fell from 141,620 lines to 77,590 lines at this checkpoint. The tests remain
 part of the same crate, as intended; extraction improves ownership and review
 boundaries but does not by itself reduce total code or prove independent test
 execution. The module-sized source still has shared fixtures/private-state
@@ -263,13 +263,40 @@ active menu is Characters. These need separate root-cause work and should not
 be folded into a behavior-preserving taxonomy extraction.
 
 
+### Subsequent editor and session lifecycle extractions
+
+The terminal editor operations were moved out of `main.rs` into
+`apps/terminal/src/editor_ops/`, with separate modules for clipboard/insertion,
+formatting, undo/redo history, navigation/selection, tables and pictures, and
+text edits. The largest child (`navigation.rs`) is 1,288 lines; no second
+monolithic application state was introduced. Each child implements operations
+on the existing `AppState`, so document and pane identity remain canonical.
+The use of `pub(crate)` is limited to this terminal crate; no public WIDE API
+was added. Focused formatting, insertion, clipboard, continuous-edit and
+structural-object tests passed.
+
+Session checkpoint and restoration orchestration was moved to
+`apps/terminal/src/session_lifecycle.rs`; the integrity, parsing and atomic
+checkpoint primitives remain in `session_recovery.rs`. Four focused lifecycle
+tests and the production typing/autosave/reopen PTY workflow passed after the
+move. Session lifecycle is a coherent large module at 1,905 lines because the
+snapshot mapping and restore-state reconciliation remain one operation; future
+splits should follow those data-ownership boundaries rather than merely split
+at arbitrary line counts.
+
+At the latest checkpoint, `main.rs` is 77,590 lines / 3,224,150 bytes. A
+focused editor test binary compiled in 41.09 s. The most recent format check
+was 4.05 s / 171,336 KiB peak RSS. Neither is a clean-build measurement. No
+full T4 suite or UAT package was run for this decomposition work.
+
 ### Subsequent linguistic analysis extraction
 
-At the latest checkpoint, `main.rs` is 84,153 lines / 3,508,960 bytes and
-`story-analysis/src/linguistic.rs` is 577 lines. The extraction moves the pure
-measures and report-row projection (about 519 production lines) into a domain
-crate without terminal dependencies. The same author-visible report strings
-remain covered by terminal tests.
+At the linguistic checkpoint, `main.rs` was 84,153 lines / 3,508,960 bytes and
+`story-analysis/src/linguistic.rs` was 577 lines. The extraction moved the pure
+measures and report-row projection into a domain crate without terminal
+dependencies. The same author-visible report strings remain covered by terminal
+tests. Subsequent editor and session extractions reduced the root to 77,590
+lines / 3,224,150 bytes.
 
 The 39-workflow production gate stopped before completion and remains
 unqualified. The linguistic extraction then passed the full `story-analysis`
