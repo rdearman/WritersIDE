@@ -2914,6 +2914,21 @@ No full T4 run or UAT package was started. At this checkpoint `main.rs` is
 25,193 lines / 1,052,923 bytes and `external_review_workflow.rs` is 146 lines
 / 6,314 bytes.
 
+### Editor preference dialogue lifecycle
+
+Opening the Editor Preferences and Automatic Backup Preferences dialogues,
+plus their keyboard-driven edit/save/cancel state machine, now lives in
+`workspace_preferences.rs`. The module already owns preference validation
+and persistence-facing helpers, so this places preference interaction beside
+the preference model without changing persisted fields or key behavior.
+
+Focused test `editor_display_preferences_preserve_peer_modes_and_migrate_legacy_sessions`
+passed (1/1; 0.73 s execution; serial test-target compilation 1m58s).
+Formatting, diff checks and serial terminal compilation passed (18.89 s).
+No full T4 run or UAT package was started. At this checkpoint `main.rs` is
+24,716 lines / 1,030,817 bytes and `workspace_preferences.rs` is 407 lines /
+17,423 bytes.
+
 ## Current measured checkpoint
 
 The historical resource snapshot below was taken at pushed revision
