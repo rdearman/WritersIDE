@@ -78,6 +78,7 @@ mod editor_ops;
 mod editor_workspace;
 mod event_queue;
 mod external_process;
+mod find_panel;
 mod key_sequence;
 mod keymap;
 #[cfg(test)]
@@ -135,6 +136,10 @@ use editor_workspace::draw_editor_workspace;
 #[cfg(test)]
 use external_process::submit_pdf_to_printer_command;
 use external_process::{open_with_system_viewer, submit_pdf_to_printer};
+use find_panel::{
+    FindPanel, FindPanelField, find_field_backspace, find_field_insert, find_format_filter_label,
+    is_find_panel_control_key, load_find_panel_session, render_find_field, save_find_panel_session,
+};
 use key_sequence::{
     KEY_SEQUENCE_TIMEOUT, format_key_event, format_key_sequence, is_reserved_command_shortcut,
     key_sequence_starts_with, key_sequences_equal, parse_effective_shortcut, parse_key_sequence,
@@ -3306,123 +3311,6 @@ struct ExSubstitution {
     case_sensitive: bool,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum FindPanelField {
-    Pattern,
-    Replacement,
-    Scope,
-}
-
-#[derive(Clone, Debug)]
-struct FindPanel {
-    replacing: bool,
-    mode: story_core::FindMode,
-    case_sensitive: bool,
-    whole_word: bool,
-    accent_sensitive: bool,
-    format_filter: Option<story_document::InlineFormatting>,
-    scope: String,
-    pattern: String,
-    replacement: String,
-    pattern_cursor: usize,
-    replacement_cursor: usize,
-    scope_cursor: usize,
-    field: FindPanelField,
-    history_position: Option<usize>,
-    history_draft: Option<String>,
-    last_enter_search_signature: Option<String>,
-}
-
-fn find_panel_search_signature(panel: &FindPanel) -> String {
-    format!(
-        "{}\0{:?}\0{}\0{}\0{}\0{}\0{:?}",
-        panel.scope,
-        panel.mode,
-        panel.pattern,
-        panel.case_sensitive,
-        panel.whole_word,
-        panel.accent_sensitive,
-        panel.format_filter
-    )
-}
-
-fn find_format_filter_label(format: Option<story_document::InlineFormatting>) -> &'static str {
-    match format {
-        None => "Any formatting",
-        Some(story_document::InlineFormatting::Bold) => "Bold",
-        Some(story_document::InlineFormatting::Italic) => "Italic",
-        Some(story_document::InlineFormatting::Underline) => "Underline",
-        Some(story_document::InlineFormatting::Strikethrough) => "Strikethrough",
-    }
-}
-
-fn find_field_byte_offset(value: &str, grapheme_index: usize) -> usize {
-    value
-        .grapheme_indices(true)
-        .nth(grapheme_index)
-        .map(|(offset, _)| offset)
-        .unwrap_or(value.len())
-}
-
-fn find_field_insert(value: &mut String, cursor: &mut usize, character: char) {
-    let byte_offset = find_field_byte_offset(value, *cursor);
-    value.insert(byte_offset, character);
-    *cursor = value[..byte_offset + character.len_utf8()]
-        .graphemes(true)
-        .count();
-}
-
-fn find_field_backspace(value: &mut String, cursor: &mut usize) {
-    if *cursor == 0 {
-        return;
-    }
-    let start = find_field_byte_offset(value, cursor.saturating_sub(1));
-    let end = find_field_byte_offset(value, *cursor);
-    value.replace_range(start..end, "");
-    *cursor -= 1;
-}
-
-fn render_find_field(value: &str, cursor: usize, focused: bool) -> String {
-    if !focused {
-        return value.to_owned();
-    }
-    let byte_offset = find_field_byte_offset(value, cursor);
-    format!("{}▏{}", &value[..byte_offset], &value[byte_offset..])
-}
-
-fn is_find_panel_control_key(key: KeyEvent) -> bool {
-    matches!(
-        key.code,
-        KeyCode::F(2..=9) | KeyCode::Enter | KeyCode::Esc | KeyCode::Tab | KeyCode::BackTab
-    ) || (key.code == KeyCode::F(11) || key.code == KeyCode::F(12))
-        || (key.code == KeyCode::Char('h') && key.modifiers == KeyModifiers::CONTROL)
-        || (key.modifiers == KeyModifiers::ALT && matches!(key.code, KeyCode::Char('a'..='z')))
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(default)]
-struct FindPanelSession {
-    pattern: String,
-    replacement: String,
-    case_sensitive: bool,
-    whole_word: bool,
-    accent_sensitive: bool,
-    history: Vec<String>,
-}
-
-impl Default for FindPanelSession {
-    fn default() -> Self {
-        Self {
-            pattern: String::new(),
-            replacement: String::new(),
-            case_sensitive: true,
-            whole_word: false,
-            accent_sensitive: false,
-            history: Vec::new(),
-        }
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct EditorBookmark {
     scene_id: SceneId,
@@ -5415,31 +5303,6 @@ fn save_editor_preferences(
     let mut temporary = tempfile::NamedTempFile::new_in(&directory)?;
     use std::io::Write;
     temporary.write_all(text.as_bytes())?;
-    temporary.as_file().sync_all()?;
-    temporary.persist(&path)?;
-    fs::File::open(directory)?.sync_all()?;
-    Ok(())
-}
-
-fn load_find_panel_session(root: &Path) -> FindPanelSession {
-    let path = root.join(".writers-ide/find-session.json");
-    fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
-}
-
-fn save_find_panel_session(
-    root: &Path,
-    session: &FindPanelSession,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let directory = root.join(".writers-ide");
-    fs::create_dir_all(&directory)?;
-    let path = directory.join("find-session.json");
-    let bytes = serde_json::to_vec_pretty(session)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(&directory)?;
-    use std::io::Write;
-    temporary.write_all(&bytes)?;
     temporary.as_file().sync_all()?;
     temporary.persist(&path)?;
     fs::File::open(directory)?.sync_all()?;
@@ -12119,7 +11982,7 @@ impl AppState {
             self.message = "No matches".into();
             return Ok(());
         }
-        let search_signature = find_panel_search_signature(&panel);
+        let search_signature = panel.search_signature();
         if let Some(panel) = self.find_panel.as_mut() {
             panel.last_enter_search_signature = Some(search_signature);
         }
@@ -12231,7 +12094,7 @@ impl AppState {
             context.find_index = count - 1;
         }
         if let Some(panel) = self.find_panel.as_mut() {
-            panel.last_enter_search_signature = Some(find_panel_search_signature(panel));
+            panel.last_enter_search_signature = Some(panel.search_signature());
         }
         self.record_tutorial_action("search");
         self.navigate_search_match(true)?;
@@ -61976,7 +61839,7 @@ fn handle_find_panel_key(
                 s.message = error.to_string();
             }
         } else {
-            let signature = find_panel_search_signature(&panel);
+            let signature = panel.search_signature();
             if panel.last_enter_search_signature.as_deref() == Some(signature.as_str())
                 && s.has_active_search_results()
             {

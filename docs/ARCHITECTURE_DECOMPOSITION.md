@@ -773,3 +773,16 @@ writers-ide-terminal format -- --test-threads=1` passed 21 unit tests, 1
 production find PTY test, and 9 production PTY workflows. The unit group took
 14.07 s; the PTY groups took 3.54 s and 220.02 s. The focused compilation
 passed. This is not a full T4 result.
+
+### Find and Replace dialogue extraction
+
+`apps/terminal/src/find_panel.rs` now owns the Find and Replace panel model,
+search-signature behavior, grapheme-safe field editing and caret projection,
+keyboard-control classification, and atomic persistence of the per-project
+query/history session. The terminal root retains command routing and review
+lifecycle. Existing command IDs and shortcuts are unchanged.
+
+Verification: terminal `cargo check` passed in 8.60 s. The focused
+`find_panel_` group passed 7 unit tests; the production PTY test
+`find_replace_fields_show_focus_caret_and_remain_editable_before_search_in_a_real_pty`
+passed in 10.67 s. No full-suite verification was run.
