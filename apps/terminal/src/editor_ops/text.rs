@@ -748,4 +748,226 @@ impl AppState {
         let text = self.clipboard.clone();
         self.insert_text_undoably(&text, "Pasted clipboard text");
     }
+    pub(crate) fn insert(&mut self, ch: char) {
+        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
+        let was_dirty = self
+            .editor
+            .get_buffer(&buffer_id)
+            .is_some_and(|buffer| buffer.dirty);
+        self.last_yank = None;
+        let insertion = if ch == '\t' && self.editor_preferences.indentation == "spaces" {
+            " ".repeat(self.editor_preferences.indent_width)
+        } else {
+            ch.to_string()
+        };
+        self.record_macro_op(story_core::EditMacroOp::Insert(insertion.clone()));
+        if self.writing_stats_enabled {
+            self.typed_characters = self
+                .typed_characters
+                .saturating_add(insertion.chars().count() as u64);
+        }
+        for character in insertion.chars() {
+            self.insert_text_char(character);
+        }
+        if ch == ' ' {
+            self.expand_text_before_cursor("space", &insertion, false);
+        } else if ch == '\t' {
+            self.expand_text_before_cursor("tab", &insertion, false);
+        }
+        let is_dirty = self
+            .editor
+            .get_buffer(&buffer_id)
+            .is_some_and(|buffer| buffer.dirty);
+        if !was_dirty && is_dirty {
+            self.record_tutorial_action("write");
+        }
+        if let Some(challenge) = &mut self.active_challenge {
+            challenge.last_activity = Instant::now();
+        }
+    }
+    pub(crate) fn expand_text_before_cursor(
+        &mut self,
+        trigger: &str,
+        delimiter: &str,
+        record_undo: bool,
+    ) -> bool {
+        if !self.text_expansion.enabled
+            || !self.user_text_expansion.enabled
+            || !self.extra_cursors.is_empty()
+        {
+            return false;
+        }
+        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
+            return false;
+        };
+        let Some(buffer) = self.editor.get_buffer(&buffer_id) else {
+            return false;
+        };
+        let lines = buffer.lines();
+        let Some(line) = lines.get(self.cursor.0) else {
+            return false;
+        };
+        let line_cursor = grapheme_byte(line, self.cursor.1);
+        let before_line = &line[..line_cursor];
+        let trigger_bytes = delimiter.len();
+        // Enter is handled after the editor has split the current line. In
+        // that case the trigger is the newline between the previous line and
+        // this empty prefix, so inspect the previous line without joining the
+        // complete manuscript on every ordinary keypress.
+        let enter_boundary =
+            trigger == "enter" && delimiter == "\n" && self.cursor.1 == 0 && self.cursor.0 > 0;
+        let candidate_text = if enter_boundary {
+            lines[self.cursor.0 - 1].as_str()
+        } else {
+            before_line
+        };
+        if (!enter_boundary
+            && (trigger_bytes > before_line.len() || !before_line.ends_with(delimiter)))
+            || (!trigger.is_empty()
+                && !self
+                    .text_expansion
+                    .triggers
+                    .iter()
+                    .chain(self.user_text_expansion.triggers.iter())
+                    .any(|configured| configured == trigger))
+        {
+            return false;
+        }
+        let token_end_in_line = if enter_boundary {
+            candidate_text.len()
+        } else {
+            line_cursor - trigger_bytes
+        };
+        let mappings =
+            merge_text_expansion_mappings(&self.user_text_expansion, &self.text_expansion);
+        let candidates = mappings
+            .iter()
+            .filter(|(abbreviation, _)| {
+                candidate_text[..token_end_in_line].ends_with(abbreviation.as_str())
+            })
+            .collect::<Vec<_>>();
+        let Some((abbreviation, replacement)) = candidates
+            .into_iter()
+            .max_by_key(|(abbreviation, _)| abbreviation.len())
+            .map(|(abbreviation, replacement)| (abbreviation.clone(), replacement.clone()))
+        else {
+            return false;
+        };
+        let cursor = editor_position_byte(lines, self.cursor.0, self.cursor.1);
+        let token_end = cursor - trigger_bytes;
+        let start = token_end - abbreviation.len();
+        if self
+            .narrowed_passage
+            .is_some_and(|(narrow_start, narrow_end)| start < narrow_start || cursor > narrow_end)
+        {
+            return false;
+        }
+        if token_end_in_line > abbreviation.len() {
+            let previous = candidate_text[..token_end_in_line - abbreviation.len()]
+                .chars()
+                .next_back();
+            if previous.is_some_and(|ch| ch.is_alphanumeric() || ch == '_') {
+                return false;
+            }
+        }
+        let original = lines.join("\n");
+        if record_undo {
+            self.push_undo();
+        }
+        let before = original.clone();
+        let mut updated = original;
+        updated.replace_range(start..token_end, &replacement);
+        let mut updated_lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
+        if updated_lines.is_empty() {
+            updated_lines.push(String::new());
+        }
+        let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) else {
+            return false;
+        };
+        buffer.replace_lines(updated_lines);
+        buffer.dirty = true;
+        if let Some((row, column)) =
+            editor_position_from_byte(&updated, cursor - abbreviation.len() + replacement.len())
+        {
+            self.cursor = (row, column);
+        }
+        self.update_narrowed_passage_with_text(&before, &updated);
+        true
+    }
+    pub(crate) fn insert_text_at_cursor(
+        &mut self,
+        insertion: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let active_format = self
+            .focused_registered_pane()
+            .filter(|pane| pane.insertion_format.armed)
+            .map(|pane| pane.insertion_format)
+            .filter(|format| !format.is_empty());
+        let inherited_format = self.inline_format_at_cursor();
+        let formats_to_add = active_format.map(|active| pane_registry::InlineFormatState {
+            armed: false,
+            bold: active.bold && !inherited_format.bold,
+            italic: active.italic && !inherited_format.italic,
+            underline: active.underline && !inherited_format.underline,
+            strikethrough: active.strikethrough && !inherited_format.strikethrough,
+        });
+        if self.replace_continuous_selection(insertion)? {
+            return Ok(());
+        }
+        let buffer_id = self
+            .focused_registered_buffer_identity()
+            .ok_or("focused document buffer is unavailable")?
+            .to_owned();
+        let original = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("focused document buffer is unavailable")?
+            .lines()
+            .join("\n");
+        let at = {
+            let lines = self
+                .editor
+                .get_buffer(&buffer_id)
+                .ok_or("focused document buffer is unavailable")?
+                .lines();
+            editor_position_byte(lines, self.cursor.0, self.cursor.1)
+        };
+        if self
+            .narrowed_passage
+            .is_some_and(|(start, end)| at < start || at > end)
+        {
+            return Err("cursor is outside the narrowed passage".into());
+        }
+        let before = original.clone();
+        let mut updated = original;
+        if !updated.is_char_boundary(at) {
+            return Err("cursor is not at a UTF-8 boundary".into());
+        }
+        self.push_undo();
+        updated.insert_str(at, insertion);
+        let lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("focused document buffer is unavailable")?;
+        buffer.replace_lines(lines);
+        buffer.dirty = true;
+        self.update_narrowed_passage_with_text(&before, &updated);
+        if let Some((row, column)) = editor_position_from_byte(&updated, at + insertion.len()) {
+            self.cursor = (row, column);
+        }
+        if let Some(format) =
+            formats_to_add.filter(|format| !format.is_empty() && !insertion.is_empty())
+            && let (Some(start), Some(end)) = (
+                editor_position_from_byte(&updated, at),
+                editor_position_from_byte(&updated, at + insertion.len()),
+            )
+        {
+            self.apply_insertion_format_to_range(format, start, end)?;
+        }
+        Ok(())
+    }
 }

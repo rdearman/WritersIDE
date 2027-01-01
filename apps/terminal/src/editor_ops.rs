@@ -10,6 +10,7 @@ mod history;
 mod navigation;
 mod objects;
 mod text;
+mod wordstar;
 
 pub(crate) use continuous::{
     continuous_selected_text, continuous_selection_source_ranges, joined_line_range,
@@ -23,3 +24,4 @@ pub(crate) use formatting::{
 pub(crate) use objects::{
     escape_markdown_image_alt_text, markdown_image_alt_range, parse_table_dimensions,
 };
+pub(crate) use wordstar::handle_wordstar_editor_key;

@@ -867,3 +867,34 @@ workflow opening and editing provider settings from Review passed in 10.46 s.
 The first test compile identified test-visible state fields that needed
 parent-module visibility; that internal visibility was corrected, with no
 behavior change. No full T4 run was started.
+
+### Editor input and writing-challenge lifecycle extraction
+
+The WordStar keymap handler is now in `editor_ops/wordstar.rs`; it imports its
+application dependencies explicitly rather than wildcard-importing the root.
+The existing profile/key-dispatch test continues to cover the production
+Ctrl+E route. Prefix sequences are still implemented through the shared
+pending-command state and do not yet have a dedicated author-visible PTY
+journey; the module move does not claim that gap is closed. Text insertion,
+text-expansion and cursor-aware insertion-format application moved to
+`editor_ops/text.rs`. Write-or-Die setup, draft persistence/recovery,
+challenge completion, inactivity ticking and penalty state transitions moved
+to `writing_challenge.rs`, grouped by lifecycle rather than mixed into editor
+text operations. The root event loop and shared `AppState` still own routing
+and activity state, so this is a cohesive module extraction, not an independent
+challenge service boundary.
+
+Verification: `cargo check --locked --offline -p writers-ide-terminal` passed
+after extraction. The production WordStar profile/navigation workflow passed
+before the extraction and its regression test remained unchanged. The focused
+challenge test group passed 11/11 unit tests and 2/2 PTY tests on rerun; one
+initial grouped run had one PTY failure, while that exact PTY passed in
+isolation before the complete focused group passed. The failure is recorded as
+an unconfirmed PTY timing/harness event, not silently treated as a product
+pass. Real timed Kamikaze inactivity/restart passed in 69.04 s, and the
+early-exit Save/Discard isolation workflow passed in 21.18 s. Focused buffer
+identity tests passed 5/5, and the production PTY active-formatting workflow
+passed in 12.22 s. The attempted WordStar prefix route extension was reverted
+after the new assertion showed the existing top-level command dispatcher
+intercepts that chord; no behavior was changed in response. No full T4 run was
+started.
