@@ -2639,6 +2639,20 @@ The rendered structural-removal acceptance test
 (1/1, 0.71 seconds; serial test-target compilation 1m57s). Formatting and
 non-test compilation are checked. No full T4 run or UAT package was started.
 
+### Outline structural edit workflows
+
+Outline creation, rename, title-field editing, recoverable removal, selected
+subtree grouping/ungrouping, clipboard-source selection and duplication now
+live in `outline_structure_workflow.rs`. They share one ownership boundary for
+structural edit initiation while calling the established application services
+for persistent changes.
+
+Focused tests `outline_commands_create_move_rename_and_preserve_scene_content`
+and `populated_chapter_removal_rehomes_scenes_by_default_and_recovers_subtree`
+passed (1/1 each; 0.70 and 0.76 seconds; serial test-target compilation
+1m21s). Formatting and non-test compilation are checked. No full T4 run or UAT
+package was started.
+
 ## Current measured checkpoint
 
 At pushed revision `86dbc6a8`, the terminal root is 30,732 lines / 1,304,551
