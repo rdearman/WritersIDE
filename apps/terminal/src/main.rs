@@ -219,6 +219,9 @@ use menu_overlays::{
 mod manuscript_open_workflow;
 mod manuscript_structure_edit_workflow;
 mod menu_workflow;
+#[cfg(test)]
+use menu_workflow::menu_category_available;
+use menu_workflow::{menu_category_label, visible_menu_category_indices};
 mod narrative_entity_command_workflow;
 mod narrative_entity_types;
 pub mod onboarding;
@@ -408,9 +411,8 @@ use character_workspace_projection::{
 use command_palette::{command_palette_invocation, handle_command_palette_key};
 use command_registry::{
     CommandAction, CommandSpec, MENU_CATEGORIES, MENU_CATEGORY_COMMAND_IDS, MENU_COMMON_COMMANDS,
-    NAVIGATE_MENU_INDEX, OUTLINE_MENU_INDEX, PLUGIN_MENU_INDEX, PUBLISH_MENU_INDEX,
-    RESEARCH_MENU_INDEX, TABLE_MENU_INDEX, VIEW_MENU_INDEX, command_by_id, command_registry,
-    menu_category,
+    NAVIGATE_MENU_INDEX, OUTLINE_MENU_INDEX, PLUGIN_MENU_INDEX, RESEARCH_MENU_INDEX,
+    TABLE_MENU_INDEX, VIEW_MENU_INDEX, command_by_id, command_registry, menu_category,
 };
 #[cfg(test)]
 use command_registry::{
@@ -683,13 +685,6 @@ fn default_authoring_workspace(_book_type: story_core::BookType) -> Workspace {
 fn is_manuscript_outliner(workspace: Workspace) -> bool {
     matches!(workspace, Workspace::Outline | Workspace::Cards)
 }
-fn menu_workspace(state: &AppState) -> Workspace {
-    state
-        .focused_registered_pane()
-        .map(|pane| pane.workspace)
-        .unwrap_or(state.workspace)
-}
-
 fn destination_title(workspace: Workspace) -> &'static str {
     match workspace {
         Workspace::Editor => "Manuscript",
@@ -2400,70 +2395,6 @@ const CHARACTER_MENU_COMMANDS: &[&str] = &[
     "character.search",
     "character.clear-search",
 ];
-
-fn menu_category_available(state: &AppState, index: usize) -> bool {
-    let workspace = menu_workspace(state);
-    if index == PLUGIN_MENU_INDEX {
-        return state.plugin_host.as_ref().is_some_and(|host| {
-            host.plugins().any(|plugin| {
-                !plugin.manifest.commands.is_empty()
-                    && host
-                        .settings(&plugin.manifest.plugin.id)
-                        .is_some_and(|settings| settings.enabled)
-            })
-        });
-    }
-    if index == OUTLINE_MENU_INDEX {
-        return is_manuscript_outliner(workspace) || workspace == Workspace::Characters;
-    }
-    if index == RESEARCH_MENU_INDEX {
-        return matches!(workspace, Workspace::Research | Workspace::Reading);
-    }
-    if index == TABLE_MENU_INDEX {
-        return state.cursor_is_table_row();
-    }
-    // The compact card presentation leaves Publish to the command search.
-    !(workspace == Workspace::Cards && index == PUBLISH_MENU_INDEX)
-}
-
-fn menu_category_label(state: &AppState, index: usize) -> &'static str {
-    if index == OUTLINE_MENU_INDEX && menu_workspace(state) == Workspace::Characters {
-        "Characters"
-    } else if index == TABLE_MENU_INDEX {
-        "Table"
-    } else {
-        MENU_CATEGORIES[index]
-    }
-}
-
-fn visible_menu_category_indices(state: &AppState) -> Vec<usize> {
-    let mut visible = (0..MENU_CATEGORIES.len())
-        .filter(|index| menu_category_available(state, *index))
-        .collect::<Vec<_>>();
-    let buffer = MENU_CATEGORIES
-        .iter()
-        .position(|category| *category == "Buffer")
-        .unwrap();
-    visible.retain(|index| *index != buffer);
-    let after_view = visible
-        .iter()
-        .position(|index| *index == VIEW_MENU_INDEX)
-        .unwrap()
-        + 1;
-    visible.insert(after_view, buffer);
-    let analysis = MENU_CATEGORIES
-        .iter()
-        .position(|category| *category == "Analysis")
-        .unwrap();
-    visible.retain(|index| *index != analysis);
-    let after_review = visible
-        .iter()
-        .position(|index| MENU_CATEGORIES[*index] == "Review")
-        .unwrap()
-        + 1;
-    visible.insert(after_review, analysis);
-    visible
-}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct PaneViewSnapshot {

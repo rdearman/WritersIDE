@@ -3342,7 +3342,7 @@ full T4 run or UAT package was started.
 
 ### Current decomposition checkpoint
 
-The terminal root is now 16,571 lines; `terminal_runtime.rs` (1,124 lines),
+The terminal root is now 16,502 lines; `terminal_runtime.rs` (1,124 lines),
 `command_input_workflow.rs` (1,113 lines), `menu_workflow.rs` (1,438 lines),
 `editor_preferences.rs` (485 lines), `outline_dialog_rendering.rs` (211
 lines), and `session_snapshot.rs` (350 lines) hold the extracted
@@ -3356,3 +3356,18 @@ was 0.00 s / 1,664 KiB and is not a compile measurement. Focused PTY and unit
 workflow evidence is recorded above. The serial test-target rebuild for the
 prompt-workflow extraction took 2m33s; its peak RSS was not captured. No full
 T4 run or UAT package was started.
+
+### Menu context projection
+
+Workspace-sensitive menu projection is now owned by `menu_workflow.rs`:
+`menu_workspace`, menu availability and labels, and visible top-level menu
+ordering. The root only imports the projection helpers required by rendering;
+the workflow module no longer depends on copies in the root. Serial `cargo
+check -p writers-ide-terminal` passed in 5.72 s. Focused menu workflow tests
+passed for compact shortcut rendering (1/1, 0.69 s), Research menu context
+(1/1), and flat curated menus (1/1, 2.09 s). The broader existing
+`main_menu_uses_compact_writer_familiar_menu_roots_and_blank_dashboard_has_actions`
+test failed on an exact curated File-command list assertion; that list is
+unrelated to the moved context projection, and its pre-extraction baseline is
+unknown. No menu behavior assertion was changed. `cargo fmt -p
+writers-ide-terminal` completed; no full T4 run or UAT package was started.

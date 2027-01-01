@@ -4,6 +4,7 @@
 //! visible menus using the active authoring context.
 
 use crate::command_palette::{load_command_history, save_command_history};
+use crate::command_registry::PUBLISH_MENU_INDEX;
 use crate::diagnostics;
 use crate::key_sequence::{KEY_SEQUENCE_TIMEOUT, key_sequence_starts_with, key_sequences_equal};
 use crate::trace_test_menu_enter;
@@ -12,13 +13,83 @@ use crate::{
     MENU_CATEGORIES, MENU_COMMON_COMMANDS, MenuState, NAVIGATE_MENU_INDEX, OUTLINE_MENU_INDEX,
     OutlineRow, PLUGIN_MENU_INDEX, PendingCommandSequence, RESEARCH_MENU_INDEX, TABLE_MENU_INDEX,
     VIEW_MENU_INDEX, Workspace, command_by_id, command_registry, focused_outline_row,
-    is_manuscript_outliner, load_replace_undo, menu_category, menu_category_available,
-    menu_category_label, menu_workspace, outline_rows, pane_is_authoring_view, same_keycode,
-    selected_scene_for_workspace, visible_menu_category_indices,
+    is_manuscript_outliner, load_replace_undo, menu_category, outline_rows, pane_is_authoring_view,
+    same_keycode, selected_scene_for_workspace,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::env;
 use std::time::Instant;
+
+pub(super) fn menu_workspace(state: &AppState) -> Workspace {
+    state
+        .focused_registered_pane()
+        .map(|pane| pane.workspace)
+        .unwrap_or(state.workspace)
+}
+
+pub(super) fn menu_category_available(state: &AppState, index: usize) -> bool {
+    let workspace = menu_workspace(state);
+    if index == PLUGIN_MENU_INDEX {
+        return state.plugin_host.as_ref().is_some_and(|host| {
+            host.plugins().any(|plugin| {
+                !plugin.manifest.commands.is_empty()
+                    && host
+                        .settings(&plugin.manifest.plugin.id)
+                        .is_some_and(|settings| settings.enabled)
+            })
+        });
+    }
+    if index == OUTLINE_MENU_INDEX {
+        return is_manuscript_outliner(workspace) || workspace == Workspace::Characters;
+    }
+    if index == RESEARCH_MENU_INDEX {
+        return matches!(workspace, Workspace::Research | Workspace::Reading);
+    }
+    if index == TABLE_MENU_INDEX {
+        return state.cursor_is_table_row();
+    }
+    // The compact card presentation leaves Publish to the command search.
+    !(workspace == Workspace::Cards && index == PUBLISH_MENU_INDEX)
+}
+
+pub(super) fn menu_category_label(state: &AppState, index: usize) -> &'static str {
+    if index == OUTLINE_MENU_INDEX && menu_workspace(state) == Workspace::Characters {
+        "Characters"
+    } else if index == TABLE_MENU_INDEX {
+        "Table"
+    } else {
+        MENU_CATEGORIES[index]
+    }
+}
+
+pub(super) fn visible_menu_category_indices(state: &AppState) -> Vec<usize> {
+    let mut visible = (0..MENU_CATEGORIES.len())
+        .filter(|index| menu_category_available(state, *index))
+        .collect::<Vec<_>>();
+    let buffer = MENU_CATEGORIES
+        .iter()
+        .position(|category| *category == "Buffer")
+        .unwrap();
+    visible.retain(|index| *index != buffer);
+    let after_view = visible
+        .iter()
+        .position(|index| *index == VIEW_MENU_INDEX)
+        .unwrap()
+        + 1;
+    visible.insert(after_view, buffer);
+    let analysis = MENU_CATEGORIES
+        .iter()
+        .position(|category| *category == "Analysis")
+        .unwrap();
+    visible.retain(|index| *index != analysis);
+    let after_review = visible
+        .iter()
+        .position(|index| MENU_CATEGORIES[*index] == "Review")
+        .unwrap()
+        + 1;
+    visible.insert(after_review, analysis);
+    visible
+}
 
 impl AppState {
     pub(super) fn open_menu_category(&mut self, index: usize) {
