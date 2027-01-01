@@ -96,7 +96,7 @@ interrupted and is not a qualification result.
 
 | Measurement | Baseline | Evidence / qualification |
 | --- | ---: | --- |
-| Terminal `main.rs` | 141,620 lines / 5,795,807 bytes before; 85,405 lines / 3,551,614 bytes now | `wc -lc apps/terminal/src/main.rs`. The reduction includes moved tests and extracted production responsibilities; it does not mean those responsibilities disappeared. |
+| Terminal `main.rs` | 141,620 lines / 5,795,807 bytes before; 85,064 lines / 3,542,339 bytes now | `wc -lc apps/terminal/src/main.rs`. The reduction includes moved tests and extracted production responsibilities; it does not mean those responsibilities disappeared. |
 | Embedded root tests | 50,813 lines / 805 tests before; 10 subsystem modules under `apps/terminal/src/tests/` at the checkpoint | Test IDs and assertion-macro counts were compared with `HEAD`; separate inline and PTY tests remain. |
 | Terminal PTY source | 20,259 lines / 778,340 bytes | Includes roughly 302 `#[test]` cases in `pty_smoke.rs`; test source is also a large module. |
 | Other largest crate files | storage 34,623 lines; app 20,030; document 8,364; import 6,578; plugin host 4,941 | Source inventory via `wc` and file-size listing. These need their own justified plans, not automatic splitting. |
@@ -105,7 +105,7 @@ interrupted and is not a qualification result.
 | Full regression | no complete result for the current tree | The prior 39-workflow production gate was interrupted at workflow 14. The preserved partial log is `/tmp/wide-critical-39-audit.log`; it is not a pass. |
 | Targeted unit verification | Full terminal binary unit command executed serially at the first test-extraction checkpoint: 908 total, 887 passed, 17 failed, 4 ignored; 928.49 s | `/tmp/wide-terminal-unit-extraction.log`. The failing tests are not yet proven pre-existing because a clean pre-extraction run was not captured. Three isolated key-sequence tests were added and passed afterwards. |
 | Focused verification | 33 proofreading tests passed; story-document spelling tests 3/3 passed; key-sequence module tests 3/3 passed; seven existing keybinding workflows passed; command taxonomy unit test 1/1 passed; command registry lookup 1/1 passed; print failure workflow 1/1 passed; selected real-PTY startup/menu/resize/exit test 1/1 passed | Exact commands and full outputs are retained in task logs. These are focused results, not complete qualification. |
-| Formatter after extraction | Latest `cargo fmt --all -- --check`: 3.93 s / 175,368 KiB peak RSS; rustfmt write-mode on touched terminal files: 1.20 s / 170,120 KiB | Measured with `/usr/bin/time -v`; check completed successfully on this worktree. Both are far below the prior OOM observation. |
+| Formatter after extraction | Latest `cargo fmt --all -- --check`: 3.96 s / 175,128 KiB peak RSS; rustfmt write-mode on touched terminal files: 1.20 s / 170,120 KiB | Measured with `/usr/bin/time -v`; check completed successfully on this worktree. Both are far below the prior OOM observation. |
 | Compilation | terminal crate `cargo check --locked --offline -p writers-ide-terminal` passed after the process and registry extractions; observed incremental check was about 10.55 s | Environment-local incremental result, not a clean build baseline. Test binary builds took about 51–103 s in observed focused runs. |
 | Full regression | no complete result for the current tree | The prior 39-workflow production gate was interrupted at workflow 14. `/tmp/wide-critical-39-audit.log` is preserved and is not a pass. |
 
@@ -173,7 +173,10 @@ The first checkpoint made the following behavior-preserving moves:
 - The command-ID-to-menu taxonomy moved from the root into
   `command_registry.rs`, beside the registry it classifies. Its direct unit
   test verifies representative Outline, Format, Publish, Help and Tools routes.
-  Menu rendering and context-dependent menu availability remain in `main.rs`.
+  The 16 menu labels, stable menu command IDs, default menu shortcuts, curated
+  command-ID lists and static menu indices also moved into the registry module.
+  Menu rendering, active menu state and context-dependent availability remain
+  in `main.rs`.
 
 The terminal root fell from 141,620 lines to 85,533 lines. The tests remain
 part of the same crate, as intended; extraction improves ownership and review
