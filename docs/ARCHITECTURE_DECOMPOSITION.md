@@ -2796,6 +2796,23 @@ or UAT package was started.
 After this extraction, `main.rs` is 26,295 lines / 1,105,755 bytes and
 `find_replace_workflow.rs` is 1,274 lines / 53,507 bytes.
 
+### Chronology command workflow
+
+Story-clock setup, named deadlines, chronology preferences, scene/event time
+editing and event creation/link commands now live beside the existing parsing
+and Timeline projection code in `timeline_workspace.rs`. The commands retain
+the same AppState routing and call the same application services.
+
+Focused test `story_clock_uses_fictional_calendar_and_timeline_edits_persist`
+passed (1/1; 0.74 s execution; serial test-target compilation 1m50s). Its first
+build emitted one stale `parse_interval_boundary` import warning; that import
+was removed, and the subsequent serial terminal `cargo check` passed in 28.62
+s. Formatting and diff checks passed. No full T4 run or UAT package was
+started.
+
+After this extraction, `main.rs` is 26,065 lines / 1,094,134 bytes and
+`timeline_workspace.rs` is 657 lines / 26,537 bytes.
+
 ## Current measured checkpoint
 
 The historical resource snapshot below was taken at pushed revision
