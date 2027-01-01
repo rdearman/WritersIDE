@@ -2057,3 +2057,19 @@ the corrected commands above executed the intended cases. A repository-wide
 diff check was not used as a gate because unrelated pre-existing user changes
 contain trailing whitespace; only the changed Rust files were formatted and
 checked. No full T4 run or UAT package was started.
+
+### Write or Die timing, penalty and command helpers extraction
+
+Challenge countdown/status formatting, Kamikaze warning calculation, semantic
+whole-word deletion, challenge-boundary handling, taunt interpolation and
+command parsing now live in `writing_challenge.rs` with the challenge lifecycle
+and recovery code. The event loop, workspace renderer and existing tests call
+the same functions; command syntax and challenge behavior are unchanged.
+
+`main.rs` is 39,958 lines and `writing_challenge.rs` is 1,399 lines. Serial
+terminal `cargo check` passed in 7.46 seconds. Focused challenge tests passed
+11/11 in 7.10 seconds (test compilation 32.78 seconds). The production PTY
+`write_or_die_setup_is_discoverable_and_starts_from_the_production_pty`
+passed 1/1 in 14.79 seconds (PTY target compilation 51.41 seconds). Rustfmt
+check passed for the two changed Rust files. No full T4 run or UAT package was
+started.
