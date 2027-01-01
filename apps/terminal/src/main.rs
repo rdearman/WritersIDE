@@ -125,6 +125,7 @@ mod analytics_project_reports;
 mod analytics_report_dialog;
 mod analytics_structure_reports;
 mod analytics_workspace;
+mod assembly_buffer;
 mod background_grammar_workflow;
 mod backup_policy;
 mod buffer_workflow;
@@ -200,6 +201,7 @@ use analytics_browser::{
 #[cfg(test)]
 use analytics_workspace::analytics_report_rows;
 use analytics_workspace::analytics_workspace_items;
+use assembly_buffer::{assembly_scene_marker, format_assembly_draft, parse_assembly_draft};
 use scene_cards_rendering::draw_scene_cards_workspace;
 use series_workflow::{
     filtered_story_event_choices, filtered_story_link_choices, parse_terminal_link_kind,
@@ -35569,121 +35571,6 @@ fn default_focused_pane_id() -> u64 {
     1
 }
 
-#[cfg(test)]
-mod assembly_buffer_tests {
-    use super::*;
-    #[test]
-    fn continuous_assembly_buffer_round_trips_scene_text_and_rejects_marker_damage() {
-        let draft_id = story_core::AssemblyDraftId::new();
-        let first = SceneId::new();
-        let second = SceneId::new();
-        let draft = story_core::AssemblyDraft {
-            id: draft_id,
-            assembly_id: story_core::AssemblyId::new(),
-            project_id: story_core::ProjectId::new(),
-            created_at: String::new(),
-            items: vec![
-                story_core::AssemblyDraftItem {
-                    scene_id: first,
-                    expected_hash: "a".into(),
-                    text: "Opening line\nSecond line".into(),
-                },
-                story_core::AssemblyDraftItem {
-                    scene_id: second,
-                    expected_hash: "b".into(),
-                    text: String::new(),
-                },
-            ],
-        };
-        let rendered = format_assembly_draft(&draft);
-        assert_eq!(
-            parse_assembly_draft(&draft, &rendered).unwrap(),
-            vec![
-                (first, "Opening line\nSecond line".into()),
-                (second, String::new())
-            ]
-        );
-        let edited = rendered.replace("Opening line", "Revised opening");
-        assert_eq!(
-            parse_assembly_draft(&draft, &edited).unwrap()[0].1,
-            "Revised opening\nSecond line"
-        );
-        assert!(
-            parse_assembly_draft(
-                &draft,
-                &rendered.replace(&assembly_scene_marker(draft_id, first), "removed marker")
-            )
-            .is_err()
-        );
-    }
-}
-
-fn assembly_scene_marker(draft: story_core::AssemblyDraftId, scene: SceneId) -> String {
-    format!("<!-- WI-ASSEMBLY-DRAFT:{draft}:SCENE:{scene} -->")
-}
-
-fn format_assembly_draft(draft: &story_core::AssemblyDraft) -> String {
-    draft
-        .items
-        .iter()
-        .map(|item| {
-            format!(
-                "{}\n{}",
-                assembly_scene_marker(draft.id, item.scene_id),
-                item.text
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n")
-}
-
-fn parse_assembly_draft(
-    draft: &story_core::AssemblyDraft,
-    text: &str,
-) -> Result<Vec<(SceneId, String)>, Box<dyn std::error::Error>> {
-    let lines = text.split('\n').collect::<Vec<_>>();
-    let markers = draft
-        .items
-        .iter()
-        .map(|item| assembly_scene_marker(draft.id, item.scene_id))
-        .collect::<Vec<_>>();
-    let mut result = Vec::with_capacity(draft.items.len());
-    let mut cursor = 0;
-    for (index, item) in draft.items.iter().enumerate() {
-        if lines.get(cursor).copied() != Some(markers[index].as_str()) {
-            return Err(format!(
-                "expected stable scene marker for {} at buffer line {}",
-                item.scene_id,
-                cursor + 1
-            )
-            .into());
-        }
-        cursor += 1;
-        let end = if index + 1 < markers.len() {
-            (cursor..lines.len())
-                .find(|line| lines[*line] == markers[index + 1])
-                .ok_or("next assembly scene marker is missing or out of order")?
-        } else {
-            if lines[cursor..]
-                .iter()
-                .any(|line| markers.iter().any(|marker| line == marker))
-            {
-                return Err("assembly scene markers are duplicated or out of order".into());
-            }
-            lines.len()
-        };
-        let mut section = lines[cursor..end].to_vec();
-        if index + 1 < markers.len() && section.last() == Some(&"") {
-            section.pop();
-        }
-        result.push((item.scene_id, section.join("\n")));
-        cursor = end;
-    }
-    if result.len() != draft.items.len() {
-        return Err("assembly buffer is incomplete".into());
-    }
-    Ok(result)
-}
 fn reading_text_display(
     text: &str,
     annotations: &[story_storage::ReadingAnnotationRecord],

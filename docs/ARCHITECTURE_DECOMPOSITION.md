@@ -1428,6 +1428,32 @@ does not create an alternate timeline data source.
 passed 1/1 in 110.98 seconds, excluding its 54.77-second test binary build.
 No full T4 run or UAT package was started.
 
+### Series storage adapter ownership
+
+The series book-listing adapters and path-component validation have moved
+from `main.rs` into `series_workflow.rs`. The series store remains the single
+source of persisted membership and paths; pane rendering and project
+transition use the subsystem boundary instead of local duplicate logic.
+
+`main.rs` is 42,781 lines; `series_workflow.rs` is 851 lines. Serial terminal
+`cargo check` passed in 5.34 seconds without warnings. Series create/select/
+open and per-pane browsing regressions passed (1.45 and 0.71 seconds); test
+compilation took 32.38 seconds. No full T4 run or UAT package was started.
+
+### Continuous assembly buffer subsystem and test extraction
+
+Stable scene-marker generation, assembly text formatting and parsing have
+moved into `assembly_buffer.rs`. The previously inline assembly buffer test
+now resides in `tests/assembly_buffer.rs`, preserving its identifier and
+assertions. This separates the buffer-format contract from terminal event
+handling and gives it an independently named test module.
+
+`main.rs` is 42,668 lines; `assembly_buffer.rs` is 68 lines. Serial terminal
+`cargo check` passed in 21.07 seconds. The moved
+`continuous_assembly_buffer_round_trips_scene_text_and_rejects_marker_damage`
+test passed (0.00 seconds); test compilation took 33.55 seconds. No full T4
+run or UAT package was started.
+
 ### Series store adapters extraction
 
 The terminal-specific adapters for listing series books and validating a new

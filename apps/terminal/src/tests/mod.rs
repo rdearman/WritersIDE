@@ -1,3 +1,4 @@
+mod assembly_buffer;
 use super::*;
 
 // Direct state-machine tests do not run the production backup worker.
