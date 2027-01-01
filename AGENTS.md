@@ -194,3 +194,5 @@ indicate a credible data-integrity risk. Do not weaken tests.
   `ProjectStore` boundary. Preserve the public façade where useful, but do not
   reaccumulate unrelated business rules in `story-app/src/lib.rs` or add a
   parallel persistence path.
+- Keep scene merge checkpoints and guarded Undo/Redo history in the
+  `story-app` scene-merge subsystem, not as a raw `WriterApp` history field.

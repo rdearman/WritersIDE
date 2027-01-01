@@ -124,12 +124,13 @@ def main() -> int:
         r"^\s{4}plugin_transactions\s*:", writer_app.group("body"), re.MULTILINE
     ) or re.search(
         r"^\s{4}last_plugin_(?:character_creation|character_association|"
-        r"character_relationship|character_update|custom_metadata)\s*:",
+        r"character_relationship|character_update|custom_metadata)\s*:|"
+        r"^\s{4}last_scene_merge_undo\s*:",
         writer_app.group("body"),
         re.MULTILINE,
     ):
         errors.append(
-            "WriterApp plugin transaction undo state must remain behind its subsystem owner"
+            "WriterApp plugin transaction and scene-merge history must remain behind subsystem owners"
         )
 
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(

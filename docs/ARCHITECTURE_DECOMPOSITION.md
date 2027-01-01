@@ -3770,3 +3770,16 @@ location incompatibility rules (4 tests), as well as `cargo check -p
 story-app`. The root is 18,555 lines; the extracted modules are 252 and 191
 lines. This is further subsystem separation, while the remaining WriterApp
 operations still require inventory-driven decomposition.
+
+### Story-app scene merge ownership
+
+Scene merge planning, atomic mutation/rollback, and conflict-checked Undo/Redo
+now live in `scene_merge.rs`. `SceneMergeHistory` owns the single pending merge
+checkpoint; `WriterApp` no longer keeps an unstructured history field. The
+existing public use cases remain on the façade, while the test-only failure
+injection hook is crate-internal. The module uses the existing `ProjectStore`
+and `WriterApp` services, preserving identity, content and metadata semantics.
+`cargo check -p story-app` and all three `scene_merge_` tests passed, including
+rollback and stale-edit protection. The root is 17,742 lines and the merge
+subsystem is 831 lines. The rest of the large facade still requires similar
+cohesive boundary work; this extraction is not a completion claim.
