@@ -2629,6 +2629,16 @@ and `empty_chapter_removal_and_restoration_are_visible_and_recoverable` passed
 serial). Formatting and non-test compilation are checked. No full T4 run or UAT
 package was started.
 
+Removal confirmation rendering now lives in `destructive_action_rendering.rs`,
+separate from the key-transition handler. The renderer consumes the existing
+pending-dialog state and leaves all destructive operations with the previously
+extracted handler and persistence/application services.
+
+The rendered structural-removal acceptance test
+`chapter_removal_dialog_previews_compile_impact_and_actions_at_80x24` passed
+(1/1, 0.71 seconds; serial test-target compilation 1m57s). Formatting and
+non-test compilation are checked. No full T4 run or UAT package was started.
+
 ## Current measured checkpoint
 
 At pushed revision `86dbc6a8`, the terminal root is 30,732 lines / 1,304,551
