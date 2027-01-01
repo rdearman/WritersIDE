@@ -2993,3 +2993,16 @@ workflow test passed (1/1; 0.69 s). `cargo fmt -p writers-ide-terminal --
 --check` passed; serial terminal `cargo check` passed in 23.68 s. No full T4
 run or UAT package was started. `main.rs` is 24,258 lines and
 `editor_insertion_dialogs.rs` is 261 lines.
+
+### Compile-result and diagnostic navigation
+
+`compile_diagnostics_workflow.rs` now owns opening the Compile Results
+reference, navigating result rows, validating source ranges and stepping
+through compile diagnostics. It continues to use the stable source identities
+and source-range model supplied by the compile services. Focused test
+`compile_diagnostic_reference_opens_source_scene_by_stable_id` passed (1/1;
+0.73 s), and production PTY test
+`compile_diagnostic_navigation_keeps_its_cursor_across_editor_focus_changes_in_a_real_pty`
+passed (1/1; 11.22 s). The serial terminal test-target rebuild took 1m04s;
+serial `cargo check` passed in 23.33 s and the formatter check passed. No full
+T4 run or UAT package was started.
