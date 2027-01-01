@@ -2136,3 +2136,27 @@ passed 1/1 in 34.81 seconds (PTY target compilation 31.42 seconds). Rustfmt
 check passed for changed Rust modules. Existing plugin proposals, permission
 prompts, command IDs and plugin API are unchanged. No full T4 run or UAT
 package was started.
+
+### Menu and command-palette overlay rendering extraction
+
+The main-menu dropdown, command-palette overlay, command-row presentation,
+dynamic shortcut display and display-cell truncation now live in
+`menu_overlays.rs`. Menu selection and command dispatch remain in the
+existing workflow/registry modules; the root still composes these renderers
+when drawing the application frame.
+
+`main.rs` is 37,546 lines and `menu_overlays.rs` is 429 lines.
+Serial terminal cargo check passed in 7.52 seconds. Five focused command
+palette unit tests passed (3.99 seconds), and the menu-row/shortcut/Unicode
+truncation test passed (1/1, 0.70 seconds; test binary compilation 34.93
+seconds).
+
+Two production PTY checks failed after the menu extraction, with causes not
+established. `full_screen_terminal_opens_menu_resizes_and_exits_in_a_real_pty`
+failed at a later Reference-pane idle-Escape restoration assertion (18.63
+seconds); `edit_menu_is_visible_and_selection_commands_dispatch_from_writing_mode_in_a_pty`
+failed when its Select Paragraph action did not dispatch (22.41 seconds).
+The latter test is an author-added, uncommitted case in the pre-existing
+modified `pty_smoke.rs`; it was not changed or staged. Menu rendering and
+dispatch code were moved without intended behavior changes, but these failures
+remain open for focused diagnosis. No full T4 run or UAT package was started.
