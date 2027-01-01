@@ -1,5 +1,267 @@
 use super::*;
 
+pub(super) fn handle_dialog_key(
+    s: &mut AppState,
+    k: crossterm::event::KeyEvent,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    if s.challenge_draft_picker.is_some() {
+        match k.code {
+            KeyCode::Esc => {
+                s.challenge_draft_picker = None;
+                s.message = "Recovered drafts left unchanged".into();
+            }
+            KeyCode::Up | KeyCode::Down => {
+                if let Some(picker) = s.challenge_draft_picker.as_mut() {
+                    if picker.confirming_discard {
+                        picker.confirming_discard = false;
+                    } else if !picker.drafts.is_empty() {
+                        picker.selected = if k.code == KeyCode::Up {
+                            picker.selected.saturating_sub(1)
+                        } else {
+                            (picker.selected + 1).min(picker.drafts.len() - 1)
+                        };
+                    }
+                }
+            }
+            KeyCode::Char('s' | 'S')
+                if !s
+                    .challenge_draft_picker
+                    .as_ref()
+                    .is_some_and(|p| p.confirming_discard) =>
+            {
+                s.start_challenge_draft_save()?;
+            }
+            KeyCode::Char('a' | 'A')
+                if !s
+                    .challenge_draft_picker
+                    .as_ref()
+                    .is_some_and(|p| p.confirming_discard) =>
+            {
+                let draft = s
+                    .challenge_draft_picker
+                    .as_ref()
+                    .and_then(|picker| picker.drafts.get(picker.selected))
+                    .cloned();
+                if let Some(draft) = draft {
+                    s.append_challenge_draft_to_scene(&draft)?;
+                    if draft.destination_scene.is_some() {
+                        s.challenge_draft_picker = None;
+                    }
+                }
+            }
+            KeyCode::Char('d' | 'D') => {
+                if let Some(picker) = s.challenge_draft_picker.as_mut() {
+                    picker.confirming_discard = true;
+                }
+            }
+            KeyCode::Char('y' | 'Y')
+                if s.challenge_draft_picker
+                    .as_ref()
+                    .is_some_and(|p| p.confirming_discard) =>
+            {
+                let id = s
+                    .challenge_draft_picker
+                    .as_ref()
+                    .and_then(|picker| picker.drafts.get(picker.selected))
+                    .map(|draft| draft.challenge_id.clone());
+                if let Some(id) = id {
+                    remove_challenge_draft(s.app.project_root(), &id)?;
+                    if let Some(picker) = s.challenge_draft_picker.as_mut() {
+                        picker.drafts.remove(picker.selected);
+                        picker.confirming_discard = false;
+                        if picker.selected >= picker.drafts.len() {
+                            picker.selected = picker.drafts.len().saturating_sub(1);
+                        }
+                        if picker.drafts.is_empty() {
+                            s.challenge_draft_picker = None;
+                            s.message = "Recovered challenge draft discarded".into();
+                        }
+                    }
+                }
+            }
+            KeyCode::Char('n' | 'N')
+                if s.challenge_draft_picker
+                    .as_ref()
+                    .is_some_and(|p| p.confirming_discard) =>
+            {
+                if let Some(picker) = s.challenge_draft_picker.as_mut() {
+                    picker.confirming_discard = false;
+                }
+            }
+            _ => {}
+        }
+        return Ok(true);
+    }
+    if s.challenge_draft_save.is_some() {
+        let editing_title = s
+            .challenge_draft_save
+            .as_ref()
+            .is_some_and(|d| d.editing_title);
+        match k.code {
+            KeyCode::Esc => {
+                s.challenge_draft_save = None;
+                s.open_challenge_draft_picker()?;
+            }
+            KeyCode::Tab | KeyCode::BackTab => {
+                if let Some(dialog) = s.challenge_draft_save.as_mut() {
+                    dialog.editing_title = !dialog.editing_title;
+                }
+            }
+            KeyCode::Up | KeyCode::Down if !editing_title => {
+                if let Some(dialog) = s.challenge_draft_save.as_mut()
+                    && !dialog.chapters.is_empty()
+                {
+                    dialog.selected_chapter = if k.code == KeyCode::Up {
+                        dialog.selected_chapter.saturating_sub(1)
+                    } else {
+                        (dialog.selected_chapter + 1).min(dialog.chapters.len() - 1)
+                    };
+                }
+            }
+            KeyCode::Enter if editing_title => s.save_challenge_draft_as_scene()?,
+            KeyCode::Enter => {
+                if let Some(dialog) = s.challenge_draft_save.as_mut() {
+                    dialog.editing_title = true;
+                }
+            }
+            _ if editing_title => {
+                if let Some(dialog) = s.challenge_draft_save.as_mut() {
+                    let _ = edit_single_line(
+                        &mut dialog.title,
+                        &mut dialog.title_cursor,
+                        &mut dialog.title_selection_anchor,
+                        k,
+                        &mut s.clipboard,
+                    );
+                }
+            }
+            _ => {}
+        }
+        return Ok(true);
+    }
+    if s.challenge_setup.is_some() {
+        match k.code {
+            KeyCode::Esc => {
+                s.challenge_setup = None;
+                s.message = "Write or Die setup cancelled · no challenge started".into();
+            }
+            KeyCode::Tab | KeyCode::BackTab => {
+                if let Some(dialog) = s.challenge_setup.as_mut() {
+                    dialog.focus = if k.code == KeyCode::BackTab
+                        || k.modifiers.contains(KeyModifiers::SHIFT)
+                    {
+                        (dialog.focus + 8) % 9
+                    } else {
+                        (dialog.focus + 1) % 9
+                    };
+                }
+            }
+            KeyCode::Up | KeyCode::Down | KeyCode::Char(' ')
+                if s.challenge_setup
+                    .as_ref()
+                    .is_some_and(|dialog| matches!(dialog.focus, 2 | 6)) =>
+            {
+                if let Some(dialog) = s.challenge_setup.as_mut() {
+                    if dialog.focus == 2 {
+                        dialog.mode = if dialog.mode == "pressure" {
+                            "kamikaze"
+                        } else {
+                            "pressure"
+                        }
+                        .into();
+                    } else {
+                        let count = dialog.destinations.len() + 1;
+                        if count > 1 {
+                            let current = dialog
+                                .destination
+                                .and_then(|id| {
+                                    dialog
+                                        .destinations
+                                        .iter()
+                                        .position(|(candidate, _)| *candidate == id)
+                                })
+                                .map(|index| index + 1)
+                                .unwrap_or(0);
+                            let selected = if k.code == KeyCode::Up {
+                                (current + count - 1) % count
+                            } else {
+                                (current + 1) % count
+                            };
+                            dialog.destination = selected.checked_sub(1).and_then(|index| {
+                                dialog.destinations.get(index).map(|(id, _)| *id)
+                            });
+                        }
+                    }
+                }
+            }
+            KeyCode::Backspace => {
+                if let Some(dialog) = s.challenge_setup.as_mut() {
+                    match dialog.focus {
+                        0 => {
+                            dialog.target_words.pop();
+                        }
+                        1 => {
+                            dialog.duration_minutes.pop();
+                        }
+                        3 => {
+                            dialog.inactivity_seconds.pop();
+                        }
+                        4 => {
+                            dialog.grace_pauses.pop();
+                        }
+                        5 => {
+                            dialog.deletion_words.pop();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            KeyCode::Char('a') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                if let Some(dialog) = s.challenge_setup.as_mut() {
+                    match dialog.focus {
+                        0 => dialog.target_words.clear(),
+                        1 => dialog.duration_minutes.clear(),
+                        3 => dialog.inactivity_seconds.clear(),
+                        4 => dialog.grace_pauses.clear(),
+                        5 => dialog.deletion_words.clear(),
+                        _ => {}
+                    }
+                }
+            }
+            KeyCode::Enter => match s.challenge_setup.as_ref().map(|dialog| dialog.focus) {
+                Some(7) => s.finish_challenge_setup()?,
+                Some(8) => {
+                    s.challenge_setup = None;
+                    s.message = "Write or Die setup cancelled · no challenge started".into();
+                }
+                Some(2 | 6) => {}
+                _ => {
+                    if let Some(dialog) = s.challenge_setup.as_mut() {
+                        dialog.focus = (dialog.focus + 1) % 9;
+                    }
+                }
+            },
+            KeyCode::Char(character) if !k.modifiers.contains(KeyModifiers::CONTROL) => {
+                if let Some(dialog) = s.challenge_setup.as_mut() {
+                    match dialog.focus {
+                        0 if character.is_ascii_digit() => dialog.target_words.push(character),
+                        1 if character.is_ascii_digit() => dialog.duration_minutes.push(character),
+                        3 if character.is_ascii_digit() => {
+                            dialog.inactivity_seconds.push(character)
+                        }
+                        4 if character.is_ascii_digit() => dialog.grace_pauses.push(character),
+                        5 if character.is_ascii_digit() => dialog.deletion_words.push(character),
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 impl AppState {
     pub(super) fn open_challenge_setup(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.active_challenge.is_some() {

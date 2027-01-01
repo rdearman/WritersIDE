@@ -1469,6 +1469,20 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Write or Die dialogue routing extraction
+
+Input handling for challenge setup, recovered-draft selection and recovered-
+draft save dialogs now lives in `writing_challenge.rs` beside the challenge
+state and lifecycle operations. The main event loop delegates only while one
+of those challenge dialogs is active; keyboard behavior and challenge
+semantics are unchanged.
+
+`main.rs` is 42,052 lines; `writing_challenge.rs` is 1,136 lines. Serial
+terminal `cargo check` passed in 3.02 seconds. Challenge completion/exit and
+recovered-draft append tests passed (1.20 and 0.79 seconds); test compilation
+took 27.44 seconds. Formatting check passed. No full T4 run or UAT package
+was started.
+
 ### Reference annotation renderer extraction
 
 The pure conversion from reference text and stored annotation byte ranges to
