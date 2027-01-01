@@ -3343,7 +3343,7 @@ full T4 run or UAT package was started.
 ### Current decomposition checkpoint
 
 The terminal root was 16,502 lines before the subsequent menu-context and
-editor-history extractions; it is now 16,370 lines. `terminal_runtime.rs`
+editor-history extractions; it was 16,370 lines before the application-startup extraction; it is now 16,194 lines. `terminal_runtime.rs`
 (1,124 lines),
 `command_input_workflow.rs` (1,113 lines), `menu_workflow.rs` (1,438 lines),
 `editor_preferences.rs` (485 lines), `outline_dialog_rendering.rs` (211
@@ -3386,3 +3386,15 @@ test passed (1/1, 0.02 s), and the end-to-end state test
 `passage_narrowing_edits_only_the_selection_and_survives_reopen` passed (1/1,
 0.82 s). The test-only helper remains available under its original name.
 Formatting passed. No full T4 run or UAT package was started.
+
+### Application startup and project recovery orchestration
+
+`application_startup.rs` now owns startup project selection, staged-project
+recovery, session restoration, startup notices, terminal setup and handoff to
+the event loop. `main.rs` retains the small diagnostics wrapper and delegates
+to that startup boundary. This keeps the composition root from owning the
+project-resumption workflow while leaving terminal lifecycle primitives in
+`terminal_runtime.rs`. Serial `cargo check -p writers-ide-terminal` passed in
+5.50 s; `full_screen_terminal_opens_menu_resizes_and_exits_in_a_real_pty`
+passed (1/1, 20.23 s) after a 26.78 s PTY test-target build. Formatting passed.
+No full T4 run or UAT package was started.
