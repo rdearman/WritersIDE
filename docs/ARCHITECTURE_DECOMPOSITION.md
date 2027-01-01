@@ -1626,3 +1626,17 @@ Serial terminal cargo check passed (0.36 seconds incremental). The existing
 integration test `tests::analytics::analytics_continuity_exposes_explicit_results_and_stable_navigation_targets`
 passed 1/1; test compilation took 2m23s and execution took 1.17s. No full T4
 run or UAT package was started.
+
+### Issue and research coverage analytics extraction
+
+Issue status/scene association and research citation coverage rows now live in
+`analytics_coverage_reports.rs`. The report source remains the existing
+application API and the output retains explicit denominators and scene IDs for
+drill-down.
+
+`main.rs` is 44,739 lines and `analytics_coverage_reports.rs` is 130 lines.
+Serial terminal cargo check passed in 19.48 seconds. Existing regressions
+`tests::analytics::analytics_issue_report_counts_statuses_and_identifies_linked_scenes`
+and `tests::analytics::analytics_research_coverage_counts_only_explicit_citations_and_lists_scenes`
+passed 1/1 each; test compilation took 2m28s and executions took 0.62s each.
+No full T4 run or UAT package was started.
