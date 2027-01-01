@@ -35,6 +35,7 @@ OWNER_HINTS = {
     "file_browser": "FileBrowserState (dialog lifecycle owner)",
     "file_browser_location": "FileBrowserLocationState",
     "recent_projects": "RecentProjectsState",
+    "kill_ring_state": "KillRingState",
     "grammar_worker": "GrammarBackgroundWorker (task lifecycle owner)",
     "plugin_host": "PluginHost (plugin subsystem owner)",
 }

@@ -860,8 +860,12 @@ fn text_expansion_is_configurable_undoable_contextual_and_not_applied_to_paste()
 #[test]
 fn kill_ring_persists_and_yank_pop_is_undoable() {
     let root = tempfile::tempdir().unwrap();
-    let project = WriterApp::create_project(root.path().join("Kill Ring"), "Kill Ring").unwrap();
+    let mut project =
+        WriterApp::create_project(root.path().join("Kill Ring"), "Kill Ring").unwrap();
+    let chapter = project.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = project.create_scene(chapter, "Scene", 0).unwrap();
     let mut state = AppState::new(project, default_bindings());
+    state.open_scene(scene).unwrap();
     state.remember_kill("first passage".into()).unwrap();
     state.remember_kill("second passage".into()).unwrap();
     state.editor.replace_active(vec!["Before: ".into()]);
@@ -877,7 +881,10 @@ fn kill_ring_persists_and_yank_pop_is_undoable() {
         WriterApp::open_project(state.app.project_root()).unwrap(),
         default_bindings(),
     );
-    assert_eq!(reopened.kill_ring, ["second passage", "first passage"]);
+    assert_eq!(
+        reopened.kill_ring_state.entries(),
+        ["second passage", "first passage"]
+    );
 }
 
 #[test]
@@ -1362,9 +1369,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         editor_preferences: EditorPreferences::default(),
         bookmarks: BTreeMap::new(),
         ephemeral_marks: BTreeMap::new(),
-        kill_ring: Vec::new(),
-        kill_ring_index: 0,
-        last_yank: None,
+        kill_ring_state: KillRingState::default(),
         macro_preview: None,
         multi_replace_preview: None,
         snippet_preview: None,
@@ -4441,9 +4446,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         editor_preferences: EditorPreferences::default(),
         bookmarks: BTreeMap::new(),
         ephemeral_marks: BTreeMap::new(),
-        kill_ring: Vec::new(),
-        kill_ring_index: 0,
-        last_yank: None,
+        kill_ring_state: KillRingState::default(),
         macro_preview: None,
         multi_replace_preview: None,
         snippet_preview: None,
@@ -4609,9 +4612,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         editor_preferences: EditorPreferences::default(),
         bookmarks: BTreeMap::new(),
         ephemeral_marks: BTreeMap::new(),
-        kill_ring: Vec::new(),
-        kill_ring_index: 0,
-        last_yank: None,
+        kill_ring_state: KillRingState::default(),
         macro_preview: None,
         multi_replace_preview: None,
         snippet_preview: None,

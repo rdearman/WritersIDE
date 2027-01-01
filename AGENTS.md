@@ -193,6 +193,9 @@ indicate a credible data-integrity risk. Do not weaken tests.
   Project switches and tutorial transitions must carry it through the state
   owner; do not temporarily remove the raw path from `AppState` or reintroduce
   a field there.
+- Keep retained kill-ring entries, selected entry and identity-checked last-yank
+  record together in `KillRingState`. Persist entries through the existing
+  editor-tools format; transient yank coordinates must stay in the owner.
 - Keep external-plugin transaction Undo/Redo records inside the story-app
   `PluginTransactionState` owner. `WriterApp` coordinates plugin use cases but
   must not regain separate raw transaction-history fields.

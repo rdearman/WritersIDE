@@ -210,6 +210,8 @@ mod grammar_dialog;
 mod help_rendering;
 mod key_sequence;
 mod keybinding_dialog;
+mod kill_ring_state;
+use kill_ring_state::{KillRingState, LastYank};
 mod keybinding_render;
 mod keymap;
 #[cfg(test)]
@@ -1214,9 +1216,7 @@ struct AppState {
     editor_preferences: EditorPreferences,
     bookmarks: BTreeMap<String, EditorBookmark>,
     ephemeral_marks: BTreeMap<String, EditorBookmark>,
-    kill_ring: Vec<String>,
-    kill_ring_index: usize,
-    last_yank: Option<LastYank>,
+    kill_ring_state: KillRingState,
     macro_preview: Option<MacroPreview>,
     multi_replace_preview: Option<MultiReplacePreview>,
     snippet_preview: Option<SnippetPreview>,
@@ -2474,13 +2474,6 @@ struct UserSnippetsFile {
 struct RecordedCommand {
     command_id: String,
     invocation: String,
-}
-
-#[derive(Clone, Debug)]
-struct LastYank {
-    buffer_id: String,
-    range: std::ops::Range<usize>,
-    text: String,
 }
 
 #[derive(Clone, Debug)]
@@ -5528,9 +5521,7 @@ impl AppState {
             editor_preferences,
             bookmarks: tools.bookmarks,
             ephemeral_marks: BTreeMap::new(),
-            kill_ring: tools.kill_ring,
-            kill_ring_index: 0,
-            last_yank: None,
+            kill_ring_state: KillRingState::from_entries(tools.kill_ring),
             macro_preview: None,
             multi_replace_preview: None,
             snippet_preview: None,
@@ -5585,7 +5576,7 @@ impl AppState {
             command_macros: self.command_macros.clone(),
             recording_command_macro: self.recording_command_macro.clone(),
             bookmarks: self.bookmarks.clone(),
-            kill_ring: self.kill_ring.clone(),
+            kill_ring: self.kill_ring_state.entries().to_vec(),
         })?;
         let mut temporary = tempfile::NamedTempFile::new_in(&directory)?;
         use std::io::Write;

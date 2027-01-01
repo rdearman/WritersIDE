@@ -1099,7 +1099,9 @@ fn yank_pop_cannot_cross_document_buffer_identity() {
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
     state.paste_text("source");
-    state.kill_ring = vec!["second".into(), "first".into()];
+    state
+        .kill_ring_state
+        .replace_entries(vec!["second".into(), "first".into()]);
     state
         .editor
         .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Other text".into()]);

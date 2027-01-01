@@ -203,7 +203,7 @@ impl AppState {
             self.message = "Focused document buffer is unavailable".into();
             return;
         };
-        self.last_yank = None;
+        self.kill_ring_state.clear_last_yank();
         self.record_macro_op(story_core::EditMacroOp::Backspace);
         if let Some(challenge) = &mut self.active_challenge {
             challenge.last_activity = Instant::now();
@@ -293,7 +293,7 @@ impl AppState {
             self.message = "Focused document buffer is unavailable".into();
             return;
         };
-        self.last_yank = None;
+        self.kill_ring_state.clear_last_yank();
         self.record_macro_op(story_core::EditMacroOp::DeleteForward);
         if let Some(challenge) = &mut self.active_challenge {
             challenge.last_activity = Instant::now();
@@ -418,23 +418,21 @@ impl AppState {
             return;
         };
         let range_end = editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1);
-        self.last_yank = Some(LastYank {
-            buffer_id,
-            range: range_start..range_end,
-            text: normalized,
-        });
-        self.kill_ring_index = self
-            .kill_ring
+        let selected_kill = self
+            .kill_ring_state
+            .entries()
             .iter()
-            .position(|entry| {
-                self.last_yank
-                    .as_ref()
-                    .is_some_and(|last| entry == &last.text)
-            })
+            .position(|entry| entry == &normalized)
             .unwrap_or(0);
+        self.kill_ring_state.set_last_yank(LastYank::new(
+            buffer_id,
+            range_start..range_end,
+            normalized,
+        ));
+        self.kill_ring_state.set_selected(selected_kill);
     }
     pub(crate) fn enter(&mut self) {
-        self.last_yank = None;
+        self.kill_ring_state.clear_last_yank();
         self.record_macro_op(story_core::EditMacroOp::Insert("\n".into()));
         if let Some(challenge) = &mut self.active_challenge {
             challenge.last_activity = Instant::now();
@@ -754,7 +752,7 @@ impl AppState {
             .editor
             .get_buffer(&buffer_id)
             .is_some_and(|buffer| buffer.dirty);
-        self.last_yank = None;
+        self.kill_ring_state.clear_last_yank();
         let insertion = if ch == '\t' && self.editor_preferences.indentation == "spaces" {
             " ".repeat(self.editor_preferences.indent_width)
         } else {

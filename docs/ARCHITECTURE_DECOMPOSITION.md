@@ -3825,3 +3825,18 @@ assertion also failed by itself (expected step 5, remained at step 4 with
 recorded as an unrelated outstanding defect, not waived. The architecture
 guard rejects a raw `recent_projects_path` field, and the AppState access
 inventory records the new owner.
+
+### Kill-ring and yank-pop ownership
+
+The kill-ring collection, current ring position and last-yank source range are
+now cohesive private state in `KillRingState`. Clipboard workflows use typed
+operations for remembering/selecting entries, cycling, and clearing or
+recording the identity-bound yank. The existing `.writers-ide/editor-tools`
+serialization still stores only the ring entries; transient document identity
+and source range remain session-only. Unit coverage checks bounded
+deduplication, cycling and grouped yank identity. The terminal filter
+`cargo test -p writers-ide-terminal kill_ring -- --test-threads=1` passed all
+three tests, and `cargo test -p writers-ide-terminal yank_pop --
+--test-threads=1` passed both yank-pop and cross-buffer identity tests.
+`KillRingState` now replaces three raw AppState fields; the generated access
+inventory and architecture guard record and protect that boundary.

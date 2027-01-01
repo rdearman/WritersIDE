@@ -324,7 +324,7 @@ impl AppState {
             buffer.redo_stack.clear();
             buffer.dirty = false;
             self.editor_selection = None;
-            self.last_yank = None;
+            self.kill_ring_state.clear_last_yank();
         } else if !same_live_document && !already_shown_in_pane {
             self.cursor = (0, 0);
             self.scroll = 0;

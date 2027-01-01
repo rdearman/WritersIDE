@@ -700,7 +700,8 @@ impl AppState {
             state.message = format!("Cleared temporary mark {name}");
         } else if cmd == "kill-ring-list" {
             state.message = state
-                .kill_ring
+                .kill_ring_state
+                .entries()
                 .iter()
                 .enumerate()
                 .map(|(index, text)| format!("{}: {}", index + 1, text.replace('\n', " ↵ ")))

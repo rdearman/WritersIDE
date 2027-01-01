@@ -820,7 +820,7 @@ impl AppState {
         self.ensure_editor_cursor_visible();
     }
     pub(crate) fn move_editor_cursors(&mut self, motion: CursorMotion, selecting: bool) {
-        self.last_yank = None;
+        self.kill_ring_state.clear_last_yank();
         if !selecting
             && let Some(context) = self
                 .pane_states
@@ -1195,7 +1195,7 @@ impl AppState {
             .display_to_source(target_display, story_document::ProjectionBias::Before)
             .unwrap_or(source_offset);
         if let Some(target) = editor_position_from_byte(&source, target_source) {
-            self.last_yank = None;
+            self.kill_ring_state.clear_last_yank();
             self.move_cursor(target.0, target.1, selecting);
         }
     }
