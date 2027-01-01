@@ -824,3 +824,17 @@ module. `find_panel_` unit tests passed 7/7 and the real-PTY editable-field
 workflow passed in 10.74 s after the handler move. This reduces one direct UI
 subsystem from the root while leaving the broader Find/Replace search and
 replacement algorithms as a later extraction.
+
+### Find and Replace search workflow extraction
+
+The Find panel's scoped query execution, continuous-document search, result
+navigation, and symbol-definition search now live in
+`find_replace_workflow.rs` as `AppState` use cases. The panel module owns
+input/state, and the workflow module owns query execution; root command
+routing continues to invoke the same methods. This boundary remains coupled to
+`AppState` and is a staged extraction rather than a separate search service.
+
+Verification: terminal `cargo check` passed in 18.35 s. Focused Find-panel
+search-signature navigation passed 1/1. Production PTY repeated-match
+navigation and continuous-document search/navigation passed 2/2 (4.64 s and
+5.89 s). No full-suite run was performed.
