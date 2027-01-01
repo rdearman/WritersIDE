@@ -1,5 +1,6 @@
 //! Composition of registered workspace panes and active overlays.
 
+use super::pane_rendering::revision_diff_view;
 use super::*;
 
 pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {

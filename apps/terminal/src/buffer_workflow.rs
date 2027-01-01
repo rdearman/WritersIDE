@@ -3,11 +3,12 @@
 //! UI command dispatch remains in `main`; these workflows own choice building
 //! and the state transitions for switching a pane between loaded documents.
 
+use crate::pane_rendering::workspace_source_key;
 use crate::{
     AppState, BufferChoice, OutlineRow, PaneOwnership, SceneId, TimelineItem, Workspace,
     character_workspace_rows_for_pane, is_editable_buffer_key, is_manuscript_outliner,
     outline_rows, selected_scene_for_workspace, timeline_item_selection_key, timeline_items,
-    workspace_reference_text, workspace_source_key,
+    workspace_reference_text,
 };
 use std::path::Path;
 

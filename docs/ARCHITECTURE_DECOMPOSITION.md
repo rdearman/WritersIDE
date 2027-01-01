@@ -1427,3 +1427,22 @@ does not create an alternate timeline data source.
 1/1. Production PTY `production_pty_story_clock_edits_calendar_chronology_and_reopens`
 passed 1/1 in 110.98 seconds, excluding its 54.77-second test binary build.
 No full T4 run or UAT package was started.
+
+### Per-pane rendering extraction
+
+Search, Scene Cards, Outline preview, Scene Metadata, generic registered-list
+and revision-difference pane rendering now live in `pane_rendering.rs`, which
+already owned the non-focused pane layout and projections. The revision diff
+presentation model was moved with its renderer. The workspace compositor
+imports the revision renderer through the pane module, and the buffer workflow
+uses the pane module's workspace-key helper. Terminal event routing and the
+shared pane/buffer ownership model remain unchanged.
+
+`main.rs` is 49,317 lines and `pane_rendering.rs` is 831 lines. Serial
+`cargo check --locked --offline -p writers-ide-terminal` passed. The focused
+TestBackend regression `tests::pane_identity::inactive_revision_pane_keeps_its_selected_snapshot_and_difference_visible`
+passed 1/1. The production PTY workflow
+`production_pty_independent_pane_buffers_external_reference_and_focus_workflow`
+passed 1/1 in 209.49 seconds (test execution; binary build took 1m07s). This
+slow production case is retained and recorded rather than rerun. No full T4
+run or UAT package was started.

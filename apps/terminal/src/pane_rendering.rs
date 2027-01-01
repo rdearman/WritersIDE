@@ -4,16 +4,7 @@
 //! together. The active pane continues through its ordinary workspace handler.
 
 use super::pane_layout;
-use super::{
-    AppState, Workspace, analytics_workspace_items, book_type_label, character_reference_text,
-    continuous_editor_view, draw_analytics_browser, draw_character_relationship_matrix_for_pane,
-    draw_character_scenes_pane, draw_character_workspace_pane, draw_inactive_revision_pane,
-    draw_outline_preview, draw_reading_pane, draw_registered_list_pane, draw_scene_cards_pane,
-    draw_scene_metadata_pane, draw_search_pane, editor_pane_title, external_reference_render_lines,
-    inactive_editor_render_lines, is_character_workspace_pane, is_scene_metadata_pane, pane_frame,
-    pane_text_buffer, plot_grid_rows, revision_items, series_books_at,
-    timeline_workspace_rows_for_state, workspace_reference_text,
-};
+use super::*;
 use ratatui::{
     layout::Rect,
     text::Line,
@@ -544,4 +535,297 @@ pub(super) fn draw_registered_inactive_pane(
             )),
         pane_area,
     );
+}
+
+// Active and inactive per-pane content projections.
+pub(super) fn draw_search_pane(
+    frame: &mut ratatui::Frame<'_>,
+    state: &AppState,
+    pane: &PaneState,
+    area: Rect,
+    number: u8,
+) {
+    let block = pane_frame(number, Workspace::Search.pane_title(), false);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    draw_search_workspace(frame, state, pane, inner);
+}
+
+pub(super) fn draw_scene_cards_pane(
+    frame: &mut ratatui::Frame<'_>,
+    state: &AppState,
+    pane: &PaneState,
+    area: Rect,
+    number: u8,
+) {
+    let block = pane_frame(number, Workspace::Cards.pane_title(), false);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    draw_scene_cards_workspace(frame, state, pane, inner);
+}
+
+pub(super) fn draw_outline_preview(
+    f: &mut ratatui::Frame<'_>,
+    state: &AppState,
+    pane: &PaneState,
+    area: Rect,
+    number: u8,
+) {
+    let outer = pane_frame(number, &format!("Outline · {}", pane.title), false);
+    let inner = outer.inner(area);
+    f.render_widget(outer, area);
+    let (direction, ratio) = if pane_direction(inner.width as usize) == Direction::Vertical {
+        (Direction::Vertical, state.vertical_split_ratio)
+    } else {
+        (Direction::Horizontal, state.horizontal_split_ratio)
+    };
+    let body = Layout::default()
+        .direction(direction)
+        .constraints([
+            Constraint::Percentage(ratio),
+            Constraint::Percentage(100 - ratio),
+        ])
+        .split(inner);
+    let rows = outline_workspace_items_for_pane(state, pane);
+    let visible_height = body[0].height.saturating_sub(1) as usize;
+    let mut scroll = pane
+        .scroll
+        .min(rows.len().saturating_sub(visible_height.max(1)));
+    if pane.selected < scroll {
+        scroll = pane.selected;
+    } else if pane.selected >= scroll.saturating_add(visible_height) && visible_height > 0 {
+        scroll = pane
+            .selected
+            .saturating_add(1)
+            .saturating_sub(visible_height);
+    }
+    let lines = if rows.is_empty() {
+        vec![
+            Line::from("No outline items yet."),
+            Line::from("Insert · create a scene"),
+            Line::from("Alt+Insert · create a chapter"),
+            Line::from("Alt+Shift+Insert · create a section"),
+            Line::from("Outline menu · more structure and planning options"),
+        ]
+    } else {
+        rows.iter()
+            .enumerate()
+            .skip(scroll)
+            .map(|(index, row)| {
+                let prefix = if index == pane.selected { "▸ " } else { "  " };
+                if index == pane.selected {
+                    Line::from(Span::styled(
+                        format!("{prefix}{row}"),
+                        Style::default()
+                            .fg(Color::Black)
+                            .bg(Color::Yellow)
+                            .add_modifier(Modifier::BOLD),
+                    ))
+                } else {
+                    Line::from(format!("{prefix}{row}"))
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    f.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .block(Block::default().title("Outline").borders(Borders::TOP)),
+        body[0],
+    );
+    draw_selected_outline_item_panel(f, state, pane, body[1]);
+}
+
+pub(super) fn is_scene_metadata_pane(pane: &PaneState) -> bool {
+    pane.source_key == "workspace:scene-metadata-linked"
+}
+
+pub(super) fn workspace_source_key(workspace: Workspace) -> String {
+    match workspace {
+        Workspace::Characters => "workspace:characters".into(),
+        _ => format!("workspace:{workspace:?}"),
+    }
+}
+
+pub(super) fn is_character_workspace_pane(pane: &PaneState) -> bool {
+    pane.workspace == Workspace::Characters
+        && pane.source_key.eq_ignore_ascii_case("workspace:characters")
+}
+
+pub(super) fn draw_scene_metadata_pane(
+    frame: &mut ratatui::Frame<'_>,
+    state: &AppState,
+    pane: &PaneState,
+    area: Rect,
+    number: u8,
+    focused: bool,
+) {
+    let outer = pane_frame(number, &pane.title, focused);
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+    draw_selected_outline_item_panel(frame, state, pane, inner);
+}
+
+pub(super) fn draw_registered_list_pane(
+    frame: &mut ratatui::Frame<'_>,
+    pane: &PaneState,
+    area: Rect,
+    number: u8,
+    title: &str,
+    rows: Vec<String>,
+) {
+    draw_registered_list_pane_selected(frame, area, number, title, rows, pane.selected);
+}
+
+fn draw_registered_list_pane_selected(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    number: u8,
+    title: &str,
+    rows: Vec<String>,
+    selected: usize,
+) {
+    let outer = pane_frame(number, title, false);
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+    let items = rows.into_iter().map(ListItem::new).collect::<Vec<_>>();
+    // An inactive workspace may legitimately have no entries (for example,
+    // a newly opened Research pane). Avoid underflow and render an empty list
+    // without inventing a selected item.
+    let selected = (!items.is_empty()).then_some(selected.min(items.len().saturating_sub(1)));
+    let mut list_state = ListState::default().with_selected(selected);
+    frame.render_stateful_widget(
+        List::new(items)
+            .highlight_symbol("▸ ")
+            .highlight_style(Style::default().add_modifier(Modifier::BOLD))
+            .block(Block::default().borders(Borders::NONE)),
+        inner,
+        &mut list_state,
+    );
+}
+
+pub(super) fn draw_inactive_revision_pane(
+    frame: &mut ratatui::Frame<'_>,
+    state: &AppState,
+    pane: &PaneState,
+    area: Rect,
+    number: u8,
+    rows: &[String],
+) {
+    let outer = pane_frame(number, Workspace::Revisions.pane_title(), false);
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+    let Some(diff_view) = revision_diff_view(state, pane) else {
+        let items = rows.iter().cloned().map(ListItem::new).collect::<Vec<_>>();
+        let selected = (!items.is_empty()).then_some(pane.revision_index.min(items.len() - 1));
+        frame.render_stateful_widget(
+            List::new(items)
+                .highlight_symbol("▸ ")
+                .highlight_style(Style::default().add_modifier(Modifier::BOLD)),
+            inner,
+            &mut ListState::default().with_selected(selected),
+        );
+        return;
+    };
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Percentage(40), Constraint::Percentage(60)])
+        .split(inner);
+    let items = rows.iter().cloned().map(ListItem::new).collect::<Vec<_>>();
+    let selected = (!items.is_empty()).then_some(pane.revision_index.min(items.len() - 1));
+    frame.render_stateful_widget(
+        List::new(items)
+            .highlight_symbol("▸ ")
+            .highlight_style(Style::default().add_modifier(Modifier::BOLD))
+            .block(Block::default().title("Snapshots")),
+        sections[0],
+        &mut ListState::default().with_selected(selected),
+    );
+    frame.render_widget(
+        Paragraph::new(diff_view.lines)
+            .scroll((pane.scroll.min(u16::MAX as usize) as u16, 0))
+            .wrap(Wrap { trim: false })
+            .block(
+                Block::default()
+                    .title(diff_view.title)
+                    .borders(Borders::ALL),
+            ),
+        sections[1],
+    );
+}
+
+pub(super) struct RevisionDiffView {
+    pub(super) lines: Vec<Line<'static>>,
+    pub(super) title: String,
+}
+
+/// Build revision output from the pane that owns the review state. Focused
+/// and unfocused Revision panes share this projection, so focus cannot change
+/// which snapshot, scene, or hunk is displayed.
+pub(super) fn revision_diff_view(state: &AppState, pane: &PaneState) -> Option<RevisionDiffView> {
+    let snapshot_id = pane.revision_diff?;
+    let Some(scene_id) = pane.revision_scene else {
+        return Some(RevisionDiffView {
+            lines: vec![Line::from("Choose a revision to inspect its difference.")],
+            title: "Revision difference".into(),
+        });
+    };
+    let Ok(diff) = state.app.diff_snapshot(scene_id, snapshot_id) else {
+        return Some(RevisionDiffView {
+            lines: vec![Line::from("Unable to load snapshot diff")],
+            title: "Revision difference".into(),
+        });
+    };
+    let hunks = revision_hunks(&diff);
+    let selected_hunk = pane.revision_hunk.min(hunks.len().saturating_sub(1));
+    let lines = diff
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let marker = match line.kind {
+                story_storage::SnapshotLineKind::Equal => ' ',
+                story_storage::SnapshotLineKind::Added => '+',
+                story_storage::SnapshotLineKind::Removed => '-',
+            };
+            let in_hunk = hunks
+                .get(selected_hunk)
+                .is_some_and(|hunk| hunk.diff_lines.contains(&index));
+            let style = if in_hunk {
+                Style::default().fg(Color::Black).bg(Color::Yellow)
+            } else {
+                match line.kind {
+                    story_storage::SnapshotLineKind::Equal => Style::default(),
+                    story_storage::SnapshotLineKind::Added => Style::default().fg(Color::Green),
+                    story_storage::SnapshotLineKind::Removed => Style::default().fg(Color::Red),
+                }
+            };
+            Line::from(Span::styled(
+                format!("{marker}{}", line.text.trim_end()),
+                style,
+            ))
+        })
+        .collect::<Vec<_>>();
+    let label = state
+        .app
+        .list_snapshots(scene_id)
+        .ok()
+        .and_then(|snapshots| {
+            snapshots
+                .into_iter()
+                .find(|snapshot| snapshot.id == snapshot_id)
+                .map(|snapshot| snapshot.label)
+        })
+        .unwrap_or_else(|| snapshot_id.to_string());
+    let title = if state.scene_buffer_is_dirty(scene_id) {
+        format!("Saved version only · save draft to restore · {label}")
+    } else if hunks.is_empty() {
+        format!("{label} · no changes · Esc close")
+    } else {
+        format!(
+            "{label} · hunk {}/{} · [ ] select · r restore hunk · R restore document · Esc close",
+            selected_hunk + 1,
+            hunks.len()
+        )
+    };
+    Some(RevisionDiffView { lines, title })
 }
