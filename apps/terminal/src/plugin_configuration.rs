@@ -3,12 +3,13 @@
 //! Preference editing remains within the plugin host's validated settings API.
 
 use crate::{
-    AppState, PendingPluginInvocation, PluginCommandChoice, PluginParameterDialog,
+    AppState, HelpPanel, PendingPluginInvocation, PluginCommandChoice, PluginParameterDialog,
     PluginShortcutDialog, command_for_effective_shortcut, format_key_event,
     is_reserved_command_shortcut, parse_shortcut, same_keycode,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::collections::BTreeSet;
+use story_plugin_host::PluginHost;
 
 impl AppState {
     pub(super) fn open_plugin_configuration(&mut self, plugin_id: &str) {
@@ -646,5 +647,43 @@ impl AppState {
         self.plugin_parameter_dialog = Some(dialog);
         self.refresh_plugin_parameter_panel();
         Ok(())
+    }
+    pub(super) fn open_local_ai_model_dialog(&mut self) {
+        let current = self
+            .plugin_host
+            .as_ref()
+            .and_then(PluginHost::local_ai_model)
+            .map(str::to_owned);
+        self.plugin_parameter_dialog = Some(PluginParameterDialog {
+            choice: PluginCommandChoice {
+                plugin_id: String::new(),
+                command_id: String::new(),
+                label: "WIDE local AI model".into(),
+                context: String::new(),
+                menu: None,
+                parameters: vec![story_plugin_host::PluginParameter {
+                    id: "model".into(),
+                    label: "Local Ollama model".into(),
+                    kind: story_plugin_host::ParameterKind::Text,
+                    required: false,
+                    default: None,
+                    choices: Vec::new(),
+                }],
+                requires: Vec::new(),
+                terminal_access: false,
+                shortcuts: Vec::new(),
+            },
+            values: vec![current.map_or(serde_json::Value::Null, serde_json::Value::String)],
+            selected: 0,
+            edit_buffer: None,
+            configure: true,
+            local_ai_model: true,
+        });
+        self.help_panel = Some(HelpPanel {
+            title: "Local AI Model".into(),
+            lines: Vec::new(),
+            scroll: 0,
+        });
+        self.refresh_plugin_parameter_panel();
     }
 }
