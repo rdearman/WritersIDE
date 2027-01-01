@@ -2548,3 +2548,17 @@ test-target compilation 2m10s, serial Cargo build). This covers project save,
 Save As, external conflicts, dirty documents, scratch, assemblies, recovery,
 discard, close and quit paths. Formatting passed after the move. No full T4
 run or UAT package was started.
+
+### Onboarding and tutorial lifecycle
+
+Welcome flow, tutorial progress recording, resume/context restoration, and
+completion/exit transitions now live in `tutorial_workflow.rs`. The tutorial
+content definitions and pure navigation projections remain in their existing
+modules. The terminal root continues routing the same commands to these
+`AppState` methods.
+
+Focused tests `tutorial_welcome_offers_two_tracks_skip_and_resume` and
+`help_menu_resumes_active_tutorial_without_losing_edits` passed (1/1 each;
+second test 1.53 seconds). The terminal test target compiled serially in 1m43s.
+Formatting and compilation are checked for the extracted module. No full T4
+run or UAT package was started.
