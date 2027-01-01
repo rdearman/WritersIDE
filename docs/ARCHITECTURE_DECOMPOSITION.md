@@ -924,6 +924,22 @@ into a new folder passed 1/1 each (7.96 s and 14.45 s). No full T4 run or UAT
 package was started. The formatting measurement is a current bounded sample;
 it does not establish the cause of the historical rustfmt OOM.
 
+### Series management workflow extraction
+
+Series root/book projection, the multi-step series action form, event/entity
+selection handling, and applying the completed series actions now live in
+`series_workflow.rs`. The module delegates project membership and series data
+to the existing `story-series` store; no new persistence representation was
+introduced. Other series navigation and removal dispatch remains in `main.rs`,
+so the series UI boundary is not yet complete.
+
+The new module is 703 lines and `main.rs` is 55,569 lines. Terminal
+`cargo check --locked --offline -p writers-ide-terminal` passed. The existing
+`story-series` unit suite passed 8/8 with one test thread. There is no existing
+production terminal PTY test for the series management workflow; service
+coverage therefore does not establish author-facing acceptance. No full T4
+run was started.
+
 ### Semantic table editing extraction
 
 Markdown table parsing, cursor-to-cell/table context resolution, table-row
