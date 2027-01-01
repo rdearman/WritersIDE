@@ -1483,6 +1483,24 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Report-builder model extraction
+
+Report-builder labels, filter and scope option construction, scope labels, and
+dimension/measure cycling now live in `analytics_report_model.rs`. The module
+is shared by command dispatch and the report dialog; widget rendering remains
+in `analytics_report_dialog.rs`, while report evaluation/export stays in the
+existing analysis and output modules. The terminal root now imports these
+operations rather than defining their implementation.
+
+Serial `cargo check -p writers-ide-terminal` passed in 13.46 seconds (one
+unused-import warning was removed before the focused test compile). The
+existing saved-report workflow regression
+`saved_custom_report_supports_multiple_filters_and_drills_down_by_scene_identity`
+passed (1/1, 0.76 seconds; test-binary compilation 1m02s). Formatting and
+diff checks passed. The previously recorded menu and PTY failures remain
+unresolved and are unrelated to this report-model extraction. No T4 run or UAT
+package was started.
+
 ### Menu popup geometry extraction
 
 Popup placement now resides in `menu_render.rs`, next to persistent menu-strip
