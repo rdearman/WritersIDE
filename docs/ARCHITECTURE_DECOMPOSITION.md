@@ -3561,10 +3561,20 @@ façade and storage service and does not duplicate durable project settings.
 `cargo check -p story-app` passed (2.24 s), and the relocation/reopen/validation
 test `unicode_hygiene_policy_is_project_local_validated_and_survives_relocation`
 passed (1/1, 2.50 s). The app root is now 19,790 lines; the two extracted
-modules are 174 and 98 lines. No full T4 or UAT package was started.
+modules were 174 and 98 lines at that checkpoint. No full T4 or UAT package
+was started.
+
+Project-local proofreading configuration and proofreading use cases now reside
+in `crates/story-app/src/proofreading_preferences.rs`. The `WriterApp` API is
+unchanged; validation, default creation, atomic persistence and configured
+proofreading moved together. `cargo check -p story-app` passed (2.07 s), and
+`diagnostics_config_is_project_local_typed_and_used_by_application` passed
+(1/1, 1.23 s). The root is now 19,709 lines with the new 89-line module. This
+extracts a cohesive use-case boundary, but the façade still owns many unrelated
+operations and remains a major decomposition target.
 
 The generated field inventory is checked in at
-`docs/APP_STATE_ACCESS_INVENTORY.csv` (144 rows plus header). It is a static
+`docs/APP_STATE_ACCESS_INVENTORY.csv` (136 AppState rows plus header). It is a static
 reader/writer candidate map, not a reason to change every listed field
 independently. The ongoing migration groups fields by lifecycle owner and
 reduces cross-subsystem access at those seams.
