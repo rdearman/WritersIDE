@@ -2342,3 +2342,129 @@ pub(super) fn structural_node_is_descendant(
     }
     false
 }
+
+pub(super) fn handle_outline_clipboard_key(
+    state: &mut AppState,
+    k: KeyEvent,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    if state.workspace == Workspace::Outline
+        && state.menu.is_none()
+        && state.command_palette.is_none()
+        && state.mode.is_none()
+        && state.help_panel.is_none()
+        && k.modifiers == KeyModifiers::CONTROL
+        && matches!(k.code, KeyCode::Char('c' | 'v'))
+    {
+        if k.code == KeyCode::Char('c') {
+            match state.outline_items_for_clipboard_copy() {
+                Ok(items) if !items.is_empty() => {
+                    let count = items.len();
+                    state.outline_clipboard = Some(items);
+                    state.message = if count == 1 {
+                        "Outline subtree copied · Ctrl+V pastes a new independent copy".into()
+                    } else {
+                        format!("Copied {count} selected outline subtrees · Ctrl+V pastes copies")
+                    };
+                }
+                Ok(_) => {
+                    state.outline_clipboard = None;
+                    state.message =
+                        "Select a Section, Chapter or Scene to copy its outline subtree".into();
+                }
+                Err(error) => state.message = format!("Outline selection was not copied: {error}"),
+            }
+            return Ok(true);
+        }
+        let Some(sources) = state.outline_clipboard.clone() else {
+            state.message = "Copy a Section, Chapter or Scene in the Outline before pasting".into();
+            return Ok(true);
+        };
+        let nodes = match state.app.list_structural_nodes() {
+            Ok(nodes) => nodes,
+            Err(error) => {
+                state.message = format!("Copied outline items could not be checked: {error}");
+                return Ok(true);
+            }
+        };
+        let mut validated_titles = Vec::with_capacity(sources.len());
+        for source in &sources {
+            let title = match source {
+                OutlineClipboardItem::Structural(id) => nodes
+                    .iter()
+                    .find(|node| node.id == *id)
+                    .map(|node| node.title.clone()),
+                OutlineClipboardItem::Scene(id) => {
+                    state.app.get_scene(*id).ok().map(|scene| scene.scene.title)
+                }
+            };
+            let Some(title) = title else {
+                state.message = "A copied outline item was removed · nothing was pasted".into();
+                return Ok(true);
+            };
+            validated_titles.push(title);
+        }
+        let identities = sources
+            .iter()
+            .map(|source| match source {
+                OutlineClipboardItem::Structural(id) => {
+                    story_storage::OutlineItemIdentity::Structural(*id)
+                }
+                OutlineClipboardItem::Scene(id) => story_storage::OutlineItemIdentity::Scene(*id),
+            })
+            .collect::<Vec<_>>();
+        if let Err(error) = state.save_all_dirty_buffers() {
+            state.message = format!(
+                "Outline paste cancelled because pending manuscript edits could not be saved: {error}"
+            );
+            return Ok(true);
+        }
+        let copied = match state.app.duplicate_outline_items(&identities) {
+            Ok(copied) => copied,
+            Err(error) => {
+                state.refresh()?;
+                state.message = format!("Outline paste did not complete: {error}");
+                return Ok(true);
+            }
+        };
+        let duplicates = copied
+            .into_iter()
+            .zip(validated_titles)
+            .map(|(copy, title)| {
+                let copy = match copy {
+                    story_storage::OutlineItemIdentity::Structural(id) => {
+                        OutlineClipboardItem::Structural(id)
+                    }
+                    story_storage::OutlineItemIdentity::Scene(id) => {
+                        OutlineClipboardItem::Scene(id)
+                    }
+                };
+                (copy, title)
+            })
+            .collect::<Vec<_>>();
+        state.refresh()?;
+        let copied_ids = duplicates.iter().map(|(item, _)| *item).collect::<Vec<_>>();
+        let rows = outline_rows(state);
+        if let Some(index) = rows.iter().position(|row| match row {
+            OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } => {
+                copied_ids.contains(&OutlineClipboardItem::Structural(*id))
+            }
+            OutlineRow::Scene(id) => copied_ids.contains(&OutlineClipboardItem::Scene(*id)),
+            _ => false,
+        }) {
+            state.selected = index;
+        }
+        state.message = if duplicates.len() == 1 {
+            format!(
+                "Pasted ‘{}’ with a fresh identity · copied subtree selected",
+                duplicates[0].1
+            )
+        } else {
+            format!(
+                "Pasted {} selected subtrees with fresh identities · first copy selected",
+                duplicates.len()
+            )
+        };
+        return Ok(true);
+    }
+    Ok(false)
+}

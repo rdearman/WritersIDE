@@ -258,6 +258,8 @@ use plugin_proposal_rendering::{
 use plugin_proposal_rendering::{plugin_ai_result_panel, plugin_execution_status};
 mod plugin_proposals;
 #[cfg(test)]
+use plugin_proposals::load_proposal_review_rows;
+#[cfg(test)]
 use plugin_proposals::{plugin_character_from_proposal, resolve_local_ai_model};
 mod plugin_runtime;
 use plugin_invocation::prepare_external_plugin_invocation;
@@ -19719,123 +19721,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     {
         return Ok(false);
     }
-    if s.workspace == Workspace::Outline
-        && s.menu.is_none()
-        && s.command_palette.is_none()
-        && s.mode.is_none()
-        && s.help_panel.is_none()
-        && k.modifiers == KeyModifiers::CONTROL
-        && matches!(k.code, KeyCode::Char('c' | 'v'))
-    {
-        if k.code == KeyCode::Char('c') {
-            match s.outline_items_for_clipboard_copy() {
-                Ok(items) if !items.is_empty() => {
-                    let count = items.len();
-                    s.outline_clipboard = Some(items);
-                    s.message = if count == 1 {
-                        "Outline subtree copied · Ctrl+V pastes a new independent copy".into()
-                    } else {
-                        format!("Copied {count} selected outline subtrees · Ctrl+V pastes copies")
-                    };
-                }
-                Ok(_) => {
-                    s.outline_clipboard = None;
-                    s.message =
-                        "Select a Section, Chapter or Scene to copy its outline subtree".into();
-                }
-                Err(error) => s.message = format!("Outline selection was not copied: {error}"),
-            }
-            return Ok(false);
-        }
-        let Some(sources) = s.outline_clipboard.clone() else {
-            s.message = "Copy a Section, Chapter or Scene in the Outline before pasting".into();
-            return Ok(false);
-        };
-        let nodes = match s.app.list_structural_nodes() {
-            Ok(nodes) => nodes,
-            Err(error) => {
-                s.message = format!("Copied outline items could not be checked: {error}");
-                return Ok(false);
-            }
-        };
-        let mut validated_titles = Vec::with_capacity(sources.len());
-        for source in &sources {
-            let title = match source {
-                OutlineClipboardItem::Structural(id) => nodes
-                    .iter()
-                    .find(|node| node.id == *id)
-                    .map(|node| node.title.clone()),
-                OutlineClipboardItem::Scene(id) => {
-                    s.app.get_scene(*id).ok().map(|scene| scene.scene.title)
-                }
-            };
-            let Some(title) = title else {
-                s.message = "A copied outline item was removed · nothing was pasted".into();
-                return Ok(false);
-            };
-            validated_titles.push(title);
-        }
-        let identities = sources
-            .iter()
-            .map(|source| match source {
-                OutlineClipboardItem::Structural(id) => {
-                    story_storage::OutlineItemIdentity::Structural(*id)
-                }
-                OutlineClipboardItem::Scene(id) => story_storage::OutlineItemIdentity::Scene(*id),
-            })
-            .collect::<Vec<_>>();
-        if let Err(error) = s.save_all_dirty_buffers() {
-            s.message = format!(
-                "Outline paste cancelled because pending manuscript edits could not be saved: {error}"
-            );
-            return Ok(false);
-        }
-        let copied = match s.app.duplicate_outline_items(&identities) {
-            Ok(copied) => copied,
-            Err(error) => {
-                s.refresh()?;
-                s.message = format!("Outline paste did not complete: {error}");
-                return Ok(false);
-            }
-        };
-        let duplicates = copied
-            .into_iter()
-            .zip(validated_titles)
-            .map(|(copy, title)| {
-                let copy = match copy {
-                    story_storage::OutlineItemIdentity::Structural(id) => {
-                        OutlineClipboardItem::Structural(id)
-                    }
-                    story_storage::OutlineItemIdentity::Scene(id) => {
-                        OutlineClipboardItem::Scene(id)
-                    }
-                };
-                (copy, title)
-            })
-            .collect::<Vec<_>>();
-        s.refresh()?;
-        let copied_ids = duplicates.iter().map(|(item, _)| *item).collect::<Vec<_>>();
-        let rows = outline_rows(s);
-        if let Some(index) = rows.iter().position(|row| match row {
-            OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } => {
-                copied_ids.contains(&OutlineClipboardItem::Structural(*id))
-            }
-            OutlineRow::Scene(id) => copied_ids.contains(&OutlineClipboardItem::Scene(*id)),
-            _ => false,
-        }) {
-            s.selected = index;
-        }
-        s.message = if duplicates.len() == 1 {
-            format!(
-                "Pasted ‘{}’ with a fresh identity · copied subtree selected",
-                duplicates[0].1
-            )
-        } else {
-            format!(
-                "Pasted {} selected subtrees with fresh identities · first copy selected",
-                duplicates.len()
-            )
-        };
+    if outline_operations::handle_outline_clipboard_key(s, k)? {
         return Ok(false);
     }
     // The multiline synopsis/metadata editor is an active text field with its

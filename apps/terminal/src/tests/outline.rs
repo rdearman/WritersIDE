@@ -3616,6 +3616,68 @@ fn outline_clipboard_uses_cursor_item_when_no_bulk_selection_exists() {
 }
 
 #[test]
+fn outline_ctrl_c_v_copies_a_subtree_through_the_terminal_key_route() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+    let section = app.create_section("Part One", 0).unwrap();
+    let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Subtree prose and identity.")
+        .unwrap();
+
+    let mut state = AppState::new(app, default_bindings());
+    state.switch(Workspace::Outline);
+    state.refresh().unwrap();
+    state.selected = outline_rows(&state)
+        .iter()
+        .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
+        .unwrap();
+
+    handle(
+        &mut state,
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+    )
+    .unwrap();
+    assert!(state.message.contains("Outline subtree copied"));
+    handle(
+        &mut state,
+        KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL),
+    )
+    .unwrap();
+    assert_eq!(
+        state.message,
+        "Pasted ‘Part One’ with a fresh identity · copied subtree selected"
+    );
+
+    let duplicate = match outline_rows(&state).get(state.selected) {
+        Some(OutlineRow::Section { id, .. }) => *id,
+        row => panic!("pasted Section was not selected: {row:?}"),
+    };
+    assert_ne!(duplicate, section);
+    let nodes = state.app.list_structural_nodes().unwrap();
+    let duplicate_chapter = nodes
+        .iter()
+        .find(|node| node.parent_id == Some(duplicate) && node.title == "Chapter One")
+        .unwrap();
+    let duplicate_scene = state
+        .app
+        .list_scenes(false)
+        .unwrap()
+        .into_iter()
+        .find(|scene| scene.chapter_id == Some(duplicate_chapter.id))
+        .unwrap();
+    assert_eq!(
+        state
+            .app
+            .load_scene_text(duplicate_scene.scene.id)
+            .unwrap()
+            .0,
+        "Subtree prose and identity."
+    );
+}
+
+#[test]
 fn scene_cards_panes_keep_chapter_selection_and_rendering_after_restore() {
     fn assert_selected_card(
         terminal: &ratatui::Terminal<ratatui::backend::TestBackend>,

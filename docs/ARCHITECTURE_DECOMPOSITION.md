@@ -2885,6 +2885,22 @@ Formatting and diff checks passed; a serial terminal compilation passed in
 package was started. At this checkpoint `main.rs` is 25,100 lines / 1,048,239
 bytes and `plugin_proposals.rs` is 883 lines / 39,843 bytes.
 
+### Outline clipboard key workflow
+
+Outline Ctrl+C/Ctrl+V subtree copying and duplication now lives in
+`outline_operations.rs`. The root key dispatcher delegates the focused
+Outline event before global clipboard dispatch; manuscript clipboard routing
+is unchanged. The extraction adds a production key-route regression that
+creates a Section/Chapter/Scene tree, sends Ctrl+C and Ctrl+V, then verifies
+the selected copy has fresh identities and the copied Scene prose is present.
+
+Focused test `outline_ctrl_c_v_copies_a_subtree_through_the_terminal_key_route`
+passed (1/1; 0.70 s execution; serial test-target compilation 46.88 s).
+Formatting, diff checks and serial terminal compilation passed (19.24 s). No
+full T4 run or UAT package was started. At this checkpoint `main.rs` is
+24,986 lines / 1,043,491 bytes and
+`outline_operations.rs` is 2,470 lines / 101,647 bytes.
+
 ### External editorial review commands
 
 Review merge, conflict resolution, DOCX tracked-change inspection and review
