@@ -543,6 +543,8 @@ impl LanguageToolGrammarProvider {
         url.set_fragment(None);
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
             .build()
             .map_err(|error| format!("could not initialise LanguageTool client: {error}"))?;
         Ok(Self {
@@ -649,7 +651,11 @@ impl GrammarProvider for LanguageToolGrammarProvider {
             .post(self.check_url.clone())
             .form(&parameters)
             .send()
-            .map_err(|error| format!("local LanguageTool request failed: {error}"))?
+            .map_err(|error| format!("local LanguageTool request failed: {error}"))?;
+        if response.status().is_redirection() {
+            return Err("local LanguageTool redirect refused to protect manuscript privacy".into());
+        }
+        let response = response
             .error_for_status()
             .map_err(|error| format!("local LanguageTool returned an error: {error}"))?
             .json::<LanguageToolResponse>()
@@ -1409,6 +1415,50 @@ mod proofread_tests {
             "{body}"
         );
         assert!(body.contains("language=en-GB"), "{body}");
+    }
+
+    #[test]
+    fn local_languagetool_redirect_does_not_forward_manuscript_to_another_endpoint() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let destination = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        destination.set_nonblocking(true).unwrap();
+        let destination_url = format!("http://{}", destination.local_addr().unwrap());
+        let redirector = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let redirect_address = redirector.local_addr().unwrap();
+        let redirect_server = std::thread::spawn(move || {
+            let (mut stream, _) = redirector.accept().unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0u8; 1024];
+            loop {
+                let count = stream.read(&mut chunk).unwrap();
+                assert!(count > 0);
+                request.extend_from_slice(&chunk[..count]);
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            assert!(String::from_utf8_lossy(&request).contains("SENTINEL+PRIVATE+MANUSCRIPT"));
+            write!(
+                stream,
+                "HTTP/1.1 302 Found\r\nLocation: {destination_url}/collect\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+        });
+
+        let provider =
+            LanguageToolGrammarProvider::new(&format!("http://{redirect_address}")).unwrap();
+        let result = provider.check(
+            "SENTINEL PRIVATE MANUSCRIPT",
+            "en-GB",
+            &GrammarProofreadingConfig::default(),
+        );
+        assert!(result.unwrap_err().contains("redirect refused"));
+        redirect_server.join().unwrap();
+        assert!(
+            matches!(destination.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
+        );
     }
 
     #[test]
