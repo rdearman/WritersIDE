@@ -1533,3 +1533,20 @@ regressions `tests::analytics::plotline_coverage_reports_explicit_denominators_o
 and `tests::analytics::analytics_location_transitions_separate_scene_changes_and_unknown_boundaries`
 passed 1/1 each; the test binary recompiled in 1m53s and the two tests
 executed in under one second. No full T4 run or UAT package was started.
+
+### Reference-pane content projections
+
+The Reference Library's text projections now live in `reference_pane.rs` beside
+its renderer. The extracted responsibilities include Outline, Scene Cards,
+Timeline, search, manuscript, character, compile-diagnostic and compile-result
+reference text; previewable compile-output lookup and validation; source-range
+parsing; and reference-key helpers. Buffer ownership and annotations remain in
+the existing pane/application state, while source data continues to come from
+`story_app`, `story_document` and the existing Timeline/Character projections.
+
+`main.rs` is 46,352 lines and `reference_pane.rs` is 501 lines. Serial
+terminal cargo check passed in 8.22 seconds. Existing integration regressions
+`tests::publication_import::compile_results_reference_shows_run_target_diagnostics_and_source`
+and `tests::outline::empty_outline_reference_explains_first_structural_actions`
+passed 1/1 each; test compilation took 1m43s and execution took 1.03s and
+0.77s respectively. No full T4 run or UAT package was started.
