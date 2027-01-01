@@ -2855,6 +2855,22 @@ No full T4 run or UAT package was started. After this extraction,
 `main.rs` is 25,402 lines / 1,063,241 bytes and `buffer_workflow.rs` is 726
 lines / 31,310 bytes.
 
+### Outline creation and structural command routing
+
+The legacy Section/Chapter/Scene creation, movement, rename and status
+commands now route through `outline_structure_workflow.rs`, alongside the
+existing structural creation and duplication flows. Narrative entity,
+chronology and research/reference handlers remain separate adapters and are
+invoked before the outline adapter; this keeps the command families from
+being nested inside one another.
+
+Focused test `outline_commands_create_move_rename_and_preserve_scene_content`
+passed (1/1; 0.68 s execution; serial test-target compilation 1m17s).
+Formatting, diff checks and serial terminal compilation passed (24.35 s).
+No full T4 run or UAT package was started. At this checkpoint `main.rs` is
+25,323 lines / 1,059,276 bytes and `outline_structure_workflow.rs` is 657
+lines / 28,189 bytes.
+
 ## Current measured checkpoint
 
 The historical resource snapshot below was taken at pushed revision

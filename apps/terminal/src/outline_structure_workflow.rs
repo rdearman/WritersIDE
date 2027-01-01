@@ -560,3 +560,98 @@ impl AppState {
         Ok(())
     }
 }
+
+impl AppState {
+    /// Dispatches legacy commands that create or reorganise outline structure.
+    pub(super) fn handle_outline_legacy_command(
+        &mut self,
+        cmd: &str,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let state = self;
+        if let Some(title) = cmd.strip_prefix("section ") {
+            let title = title.trim();
+            if title.is_empty() {
+                state.message = "Section not created · enter a title or press Esc to cancel".into();
+                return Ok(true);
+            }
+            state.create_section_at_selection(title)?;
+        } else if let Some(title) = cmd.strip_prefix("chapter ") {
+            let title = title.trim();
+            if title.is_empty() {
+                state.message = "Chapter not created · enter a title or press Esc to cancel".into();
+                return Ok(true);
+            }
+            if is_manuscript_outliner(state.workspace) {
+                state.create_empty_chapter_at_selection(title)?;
+                return Ok(true);
+            }
+            let position = state.app.next_structural_node_position(None)?;
+            let id = state.app.create_chapter(None, title, position)?;
+            state.refresh()?;
+            state.workspace = Workspace::Outline;
+            state.selected = outline_rows(state)
+                .iter()
+                .position(
+                    |row| matches!(row, OutlineRow::Chapter { id: row_id, .. } if *row_id == id),
+                )
+                .unwrap_or(0);
+            state.message = format!("Created chapter “{title}”");
+        } else if let Some(rest) = cmd.strip_prefix("subchapter ") {
+            let (parent, title) = rest
+                .split_once(' ')
+                .ok_or("use subchapter <section-uuid> <title>")?;
+            let parent = story_core::NodeId(parent.parse()?);
+            let position = state.app.next_structural_node_position(Some(parent))?;
+            let id = state
+                .app
+                .create_chapter(Some(parent), title.trim(), position)?;
+            state.message = format!("Created chapter {id}");
+        } else if let Some(rest) = cmd.strip_prefix("scene ") {
+            let (chapter, title) = rest
+                .split_once(' ')
+                .ok_or("use scene <chapter-uuid> <title>")?;
+            let chapter = story_core::NodeId(chapter.parse()?);
+            let position = state
+                .app
+                .list_scenes(false)?
+                .iter()
+                .filter(|scene| scene.chapter_id == Some(chapter))
+                .count() as u32;
+            let id = state.app.create_scene(chapter, title.trim(), position)?;
+            state.refresh()?;
+            state.message = format!("Created scene {id}");
+        } else if let Some(rest) = cmd.strip_prefix("move ") {
+            let mut parts = rest.split_whitespace();
+            let scene = SceneId(parts.next().ok_or("missing scene UUID")?.parse()?);
+            let chapter = story_core::NodeId(parts.next().ok_or("missing chapter UUID")?.parse()?);
+            let position = parts
+                .next()
+                .ok_or("missing destination position")?
+                .parse()?;
+            state.app.move_scene(scene, chapter, position)?;
+            state.refresh()?;
+            state.message = format!("Moved scene {scene}");
+        } else if let Some(rest) = cmd.strip_prefix("rename ") {
+            let (id, title) = rest
+                .split_once(' ')
+                .ok_or("use rename <scene-uuid> <title>")?;
+            let mut scene = state.app.get_scene(SceneId(id.parse()?))?.scene;
+            scene.title = title.trim().into();
+            state.app.update_scene_metadata(&scene)?;
+            state.refresh()?;
+            state.message = format!("Renamed scene {}", scene.id);
+        } else if let Some(rest) = cmd.strip_prefix("scene-status ") {
+            let (id, status) = rest
+                .split_once(' ')
+                .ok_or("use scene-status <scene-uuid> <status>")?;
+            let mut scene = state.app.get_scene(SceneId(id.parse()?))?.scene;
+            scene.status = parse_terminal_status(status.trim())?;
+            state.app.update_scene_metadata(&scene)?;
+            state.refresh()?;
+            state.message = format!("Updated status for {}", scene.id);
+        } else {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+}
