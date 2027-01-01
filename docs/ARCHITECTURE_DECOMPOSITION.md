@@ -3193,3 +3193,17 @@ identity. Serial `cargo check` passed in 13.87 s; both focused pane-identity
 and preview cancellation/stale-safety tests passed (2/2; 1.53 s) after a
 1m52s serial test-target rebuild. Formatting passed. No full T4 run or UAT
 package was started.
+
+### Kill-ring clipboard workflow
+
+Kill-ring recording, insertion and yank-pop replacement now reside in
+`editor_clipboard_workflow.rs`. Buffer identity checks and shared undo behavior
+are unchanged. Serial `cargo check` passed in 10.50 s;
+`yank_pop_cannot_cross_document_buffer_identity` passed (1/1; 0.70 s). The
+focused `kill_ring_persists_and_yank_pop_is_undoable` test failed at its final
+undo assertion: the buffer remained `Before: first passage` rather than
+returning to `Before: second passage`. The moved method body is unchanged from
+the prior root implementation, so this extraction has no identified code-path
+delta explaining the assertion; baseline status remains unverified and the
+behavior needs a separate focused investigation. Formatting passed. No full T4
+run or UAT package was started.
