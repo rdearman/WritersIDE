@@ -6783,20 +6783,28 @@ fn help_is_reachable_from_dirty_quit_dialogue_via_f10_menu_and_returns_to_dialog
 #[test]
 fn backup_transition_prompts_describe_the_requested_project_action() {
     assert!(
-        backup_transition_progress_prompt(PendingBackupTransition::OpenProject)
-            .contains("project-switch backup")
+        backup_policy::transition_progress_prompt(
+            backup_policy::PendingBackupTransition::OpenProject
+        )
+        .contains("project-switch backup")
     );
     assert!(
-        backup_transition_failure_prompt(PendingBackupTransition::OpenProject)
-            .contains("Open Anyway")
+        backup_policy::transition_failure_prompt(
+            backup_policy::PendingBackupTransition::OpenProject
+        )
+        .contains("Open Anyway")
     );
     assert!(
-        backup_transition_failure_prompt(PendingBackupTransition::OpenProject)
-            .contains("Cancel Open")
+        backup_policy::transition_failure_prompt(
+            backup_policy::PendingBackupTransition::OpenProject
+        )
+        .contains("Cancel Open")
     );
     assert!(
-        backup_transition_failure_prompt(PendingBackupTransition::CloseProject)
-            .contains("Close Anyway")
+        backup_policy::transition_failure_prompt(
+            backup_policy::PendingBackupTransition::CloseProject
+        )
+        .contains("Close Anyway")
     );
 }
 

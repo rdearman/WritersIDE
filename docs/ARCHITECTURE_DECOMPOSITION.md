@@ -541,3 +541,22 @@ passed in 26.74 s, including save, discard and Save As confirmation paths. No
 full T4 or UAT package was run. The existing session module remains a sizeable
 cohesive subsystem; its `super::*` import is recorded as coupling to narrow in
 follow-up boundary work.
+
+### Spelling and proofreading workflow extraction
+
+The spelling/proofreading `AppState` workflow methods (finding selection,
+source follow, re-anchoring after edits, spell-check startup, document and
+occurrence navigation, suggestions and dictionary actions) now reside in
+`apps/terminal/src/proofreading_workflow.rs`. These methods share the existing
+pane-owned review state and document services; no command or data model was
+duplicated. Existing test call sites were updated to use the relocated
+session/backup methods and policy names without changing their assertions.
+
+Formatting and terminal compilation passed. The focused unit test
+`spelling_review_keeps_focus_rebases_findings_and_rejects_stale_text` passed,
+and production PTY test
+`spell_check_from_review_can_correct_and_reopen_the_open_document` passed in
+21.51 s. No full T4 or UAT package was run. The new file is a focused module
+within the existing application state architecture; its broad parent import
+remains an explicit follow-up coupling issue rather than a claimed final
+interface boundary.
