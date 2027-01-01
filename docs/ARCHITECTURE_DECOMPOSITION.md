@@ -1014,3 +1014,19 @@ Verification: terminal `cargo check --locked --offline -p
 writers-ide-terminal` passed. Command-palette selection/dispatch unit coverage
 passed 1/1, and the production PTY date/time insertion through the menu with
 persistence passed 1/1 (7.55 s). No full T4 run was started.
+
+### Plugin configuration and shortcut dialogues
+
+Plugin configuration schema editing, per-plugin shortcut assignment/conflict
+checks, parameter collection and the final parameter-dialog confirmation now
+live in `plugin_configuration.rs`. The module imports plugin-dialog state,
+keyboard parsing and reserved-shortcut policy explicitly. Persisted settings
+still go through `story-plugin-host`; this extraction does not create a second
+configuration store or shortcut registry. Plugin manager navigation and
+permission panels remain in `main.rs`, while proposal application is owned by
+`plugin_proposals.rs`.
+
+Verification: terminal `cargo check --locked --offline -p
+writers-ide-terminal` passed. The focused production-state unit workflow for
+opening the plugin manager, editing plugin parameters and assigning a
+non-reserved shortcut passed 1/1. No full T4 run was started.
