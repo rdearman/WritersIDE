@@ -1030,3 +1030,18 @@ Verification: terminal `cargo check --locked --offline -p
 writers-ide-terminal` passed. The focused production-state unit workflow for
 opening the plugin manager, editing plugin parameters and assigning a
 non-reserved shortcut passed 1/1. No full T4 run was started.
+
+### Plugin command discovery and execution setup
+
+Contextual plugin command projection, menu placement, shortcut resolution,
+parameter collection, and invocation setup now live in `plugin_commands.rs`.
+Actual process execution still goes through the permission-aware host and
+existing external-process supervision; this module does not create another
+plugin runtime. Plugin settings are owned by `plugin_configuration.rs`, and
+proposal review/application is owned by `plugin_proposals.rs`.
+
+Verification: terminal `cargo check --locked --offline -p
+writers-ide-terminal` passed. The 14 focused plugin unit tests passed, including
+command permissions, local AI consent, and stale-buffer rejection. The
+production PTY workflow running an external plugin and restoring the authoring
+terminal passed 1/1 (34.28 s). No full T4 run was started.
