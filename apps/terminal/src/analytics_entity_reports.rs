@@ -810,3 +810,52 @@ pub(super) fn analytics_location_transition_rows(app: &WriterApp) -> Vec<String>
     }
     rows
 }
+
+pub(super) fn plot_grid_rows(s: &AppState) -> Vec<String> {
+    let data = match s.app.analytics_dataset() {
+        Ok(data) => data,
+        Err(_) => return vec!["Unable to load plot data".into()],
+    };
+    let mut plotlines = BTreeMap::<String, String>::new();
+    for scene in &data {
+        for plot in &scene.plotlines {
+            plotlines.insert(plot.id.to_string(), plot.name.clone());
+        }
+    }
+    let plotlines = plotlines.into_iter().collect::<Vec<_>>();
+    let nodes = s
+        .app
+        .list_structural_nodes()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|n| (n.id.to_string(), n.title))
+        .collect::<BTreeMap<_, _>>();
+    let mut rows = vec![format!(
+        "Scene / Plotline | {}",
+        plotlines
+            .iter()
+            .map(|(_, name)| name.as_str())
+            .collect::<Vec<_>>()
+            .join(" | ")
+    )];
+    for scene in data {
+        let chapter = scene
+            .chapter_id
+            .as_ref()
+            .and_then(|id| nodes.get(id))
+            .map(String::as_str)
+            .unwrap_or("Unplaced");
+        let active = scene
+            .plotlines
+            .iter()
+            .map(|p| p.id.to_string())
+            .collect::<std::collections::BTreeSet<_>>();
+        let cells = plotlines
+            .iter()
+            .map(|(id, _)| if active.contains(id) { "●" } else { "·" })
+            .collect::<Vec<_>>()
+            .join("   ");
+        rows.push(format!("{chapter} / {} | {cells}", scene.title));
+    }
+    rows
+}

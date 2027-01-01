@@ -1483,6 +1483,20 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Plot-grid projection extraction
+
+The scene-by-plotline matrix row projection has moved to
+`analytics_entity_reports.rs`, alongside character, location and plotline
+coverage projections. It still consumes the application analytics dataset
+and uses the same stable plotline/scene identities and ordering.
+
+`main.rs` is 40,407 lines and `analytics_entity_reports.rs` is 861 lines.
+Serial terminal `cargo check` passed in 6.90 seconds. The production-facing
+dirty-buffer author workflow that also opens the plot grid passed (0.73
+seconds), and plotline denominator/overlap analysis passed (0.00 seconds);
+test compilation took 37.19 seconds. Formatting check passed. No full T4 run
+or UAT package was started.
+
 ### Command history persistence extraction
 
 Project-scoped command history path handling, validation and atomic save now

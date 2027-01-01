@@ -48,7 +48,7 @@ use analytics_entity_reports::{
     analytics_character_timeline_rows, analytics_location_coverage_rows,
     analytics_location_transition_rows, analytics_parallel_character_event_rows,
     analytics_plotline_container_progress_rows, analytics_plotline_coverage_rows,
-    analytics_plotline_timeline_lane_rows,
+    analytics_plotline_timeline_lane_rows, plot_grid_rows,
 };
 use analytics_linguistic_reports::{
     analytics_chapter_readability_rows, analytics_document_readability_rows,
@@ -34505,55 +34505,6 @@ fn write_json_atomically(
     temporary.persist(path)?;
     fs::File::open(parent)?.sync_all()?;
     Ok(())
-}
-
-fn plot_grid_rows(s: &AppState) -> Vec<String> {
-    let data = match s.app.analytics_dataset() {
-        Ok(data) => data,
-        Err(_) => return vec!["Unable to load plot data".into()],
-    };
-    let mut plotlines = BTreeMap::<String, String>::new();
-    for scene in &data {
-        for plot in &scene.plotlines {
-            plotlines.insert(plot.id.to_string(), plot.name.clone());
-        }
-    }
-    let plotlines = plotlines.into_iter().collect::<Vec<_>>();
-    let nodes = s
-        .app
-        .list_structural_nodes()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|n| (n.id.to_string(), n.title))
-        .collect::<BTreeMap<_, _>>();
-    let mut rows = vec![format!(
-        "Scene / Plotline | {}",
-        plotlines
-            .iter()
-            .map(|(_, name)| name.as_str())
-            .collect::<Vec<_>>()
-            .join(" | ")
-    )];
-    for scene in data {
-        let chapter = scene
-            .chapter_id
-            .as_ref()
-            .and_then(|id| nodes.get(id))
-            .map(String::as_str)
-            .unwrap_or("Unplaced");
-        let active = scene
-            .plotlines
-            .iter()
-            .map(|p| p.id.to_string())
-            .collect::<std::collections::BTreeSet<_>>();
-        let cells = plotlines
-            .iter()
-            .map(|(id, _)| if active.contains(id) { "●" } else { "·" })
-            .collect::<Vec<_>>()
-            .join("   ");
-        rows.push(format!("{chapter} / {} | {cells}", scene.title));
-    }
-    rows
 }
 
 fn open_find_panel(s: &mut AppState, replacing: bool) {
