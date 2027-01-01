@@ -2073,3 +2073,29 @@ terminal `cargo check` passed in 7.46 seconds. Focused challenge tests passed
 passed 1/1 in 14.79 seconds (PTY target compilation 51.41 seconds). Rustfmt
 check passed for the two changed Rust files. No full T4 run or UAT package was
 started.
+
+### Plugin proposal presentation extraction
+
+Plugin proposal and local-AI result/status rendering now resides in the
+dedicated `plugin_proposal_rendering.rs` module. Proposal validation,
+staleness checks and application remain in `plugin_proposals.rs`; the
+terminal root imports the same presentation functions used by existing
+dispatch paths. This separates review presentation from mutation logic without
+changing plugin IDs, proposals, permissions, messages or Undo behavior.
+
+`main.rs` is 39,445 lines, `plugin_proposals.rs` is 663 lines and the new
+`plugin_proposal_rendering.rs` is 486 lines. Serial terminal `cargo check`
+passed in 7.40 seconds. Focused plugin unit tests passed 14/14 in 6.34 seconds
+(test compilation 29.58 seconds). The production PTY
+`production_pty_runs_external_plugin_and_restores_authoring_terminal`
+passed 1/1 in 48.40 seconds (target compilation 36.86 seconds).
+
+A second attempted PTY,
+`production_pty_previews_and_applies_undoable_plugin_buffer_insertion`,
+failed before reaching plugin insertion, at the Characters-menu search
+assertion in `apps/terminal/tests/pty_smoke.py` (160.63 seconds). The Rust PTY
+test file has pre-existing user modifications and was neither changed nor
+staged in this increment. The failure's cause remains unverified and is
+recorded as an unresolved author-workflow regression; it is not evidence
+against the extracted plugin rendering. No full T4 run or UAT package was
+started.

@@ -605,3 +605,59 @@ impl AppState {
         Ok(())
     }
 }
+
+pub(super) fn plugin_character_from_proposal(
+    name: &str,
+    fields: &std::collections::BTreeMap<String, serde_json::Value>,
+) -> Result<story_core::Character, Box<dyn std::error::Error>> {
+    let text = |key: &str, default: &str| -> Result<String, Box<dyn std::error::Error>> {
+        match fields.get(key) {
+            None => Ok(default.to_owned()),
+            Some(value) => value
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| format!("plugin Character field '{key}' must be text").into()),
+        }
+    };
+    let aliases = fields
+        .get("aliases")
+        .map(|value| serde_json::from_value::<Vec<String>>(value.clone()))
+        .transpose()?
+        .unwrap_or_default();
+    let primary_plotline_id = match fields.get("primary_plotline_id") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(value) => {
+            let id = value
+                .as_str()
+                .ok_or("primary_plotline_id must be a UUID or null")?;
+            Some(story_core::PlotlineId(uuid::Uuid::parse_str(id)?))
+        }
+    };
+    Ok(story_core::Character {
+        id: story_core::CharacterId::new(),
+        full_name: name.trim().to_owned(),
+        preferred_name: text("preferred_name", name)?.trim().to_owned(),
+        aliases,
+        description: text("description", "")?,
+        background: text("background", "")?,
+        goals: text("goals", "")?,
+        motivations: text("motivations", "")?,
+        secrets: text("secrets", "")?,
+        internal_conflict: text("internal_conflict", "")?,
+        external_conflict: text("external_conflict", "")?,
+        status: text("status", "active")?,
+        role: text("role", "supporting")?,
+        public_mask: text("public_mask", "")?,
+        vulnerability: text("vulnerability", "")?,
+        moral_boundary: text("moral_boundary", "")?,
+        notes: text("notes", "")?,
+        primary_plotline_id,
+    })
+}
+
+pub(super) fn resolve_local_ai_model<'a>(
+    configured: Option<&'a str>,
+    requested: &'a str,
+) -> String {
+    configured.unwrap_or(requested).to_owned()
+}
