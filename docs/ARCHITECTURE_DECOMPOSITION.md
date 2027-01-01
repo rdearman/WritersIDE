@@ -2967,3 +2967,16 @@ event. These current measurements show no formatter memory blow-up at this
 source size; they do not identify what consumed 42 GiB in the historical OOM.
 Continue measuring builds and tests at coherent checkpoints rather than
 assuming file length alone caused it.
+
+### Backup status interaction
+
+The Backup Status view's application-facing workflow now resides in
+`backup_workflow.rs`; destination defaults and persisted-state interpretation
+remain owned by `backup_policy.rs`. The focused test
+`backup_status_view_reports_no_successful_backup_without_claiming_one`
+passed (1/1; 0.68 s execution). Terminal formatting check passed, and serial
+`cargo check -p writers-ide-terminal` passed in 17.18 s. The first test
+invocation used an over-specific exact filter and ran zero tests; the corrected
+filter was then used for the recorded pass. No full T4 run or UAT package was
+started. Current source sizes are `main.rs` 24,512 lines and
+`backup_workflow.rs` 84 lines.

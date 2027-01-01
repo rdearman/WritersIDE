@@ -6852,6 +6852,27 @@ fn automatic_backup_preferences_are_discoverable_configurable_and_persisted() {
 }
 
 #[test]
+fn backup_status_view_reports_no_successful_backup_without_claiming_one() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.open_backup_status().unwrap();
+
+    let panel = state
+        .help_panel
+        .as_ref()
+        .expect("backup status view opened");
+    assert_eq!(panel.title, "Backup Status");
+    assert!(
+        panel
+            .lines
+            .iter()
+            .any(|line| { line.contains("No successful automatic backup is recorded") })
+    );
+    assert!(state.message.contains("Backup Status"));
+}
+
+#[test]
 fn continuous_selected_text_matches_projection_for_unicode_and_empty_sources() {
     let texts = [
         "café\nfirst".to_owned(),
