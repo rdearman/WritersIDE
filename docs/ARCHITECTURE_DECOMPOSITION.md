@@ -2653,6 +2653,18 @@ passed (1/1 each; 0.70 and 0.76 seconds; serial test-target compilation
 1m21s). Formatting and non-test compilation are checked. No full T4 run or UAT
 package was started.
 
+Tutorial-owned modal key policy now routes through `tutorial_workflow.rs` as
+well. The extracted handler returns whether tutorial policy consumed the key;
+keys that represent the lesson's expected author action continue through the
+existing application dispatcher. This preserves key priority without copying
+command behavior into the tutorial module.
+
+Focused tests `active_tutorial_allows_arrow_navigation_to_help_resume_command`
+and `tutorial_modal_uses_enter_for_progress_and_never_leaks_f6_to_workspace`
+passed (1/1 each; 1.37 and 1.59 seconds; serial test-target compilation
+2m16s). Formatting and non-test compilation are checked. No full T4 run or UAT
+package was started.
+
 ## Current measured checkpoint
 
 At pushed revision `86dbc6a8`, the terminal root is 30,732 lines / 1,304,551

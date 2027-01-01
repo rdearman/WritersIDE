@@ -565,3 +565,87 @@ impl AppState {
         self.help_panel = None;
     }
 }
+
+pub(super) fn handle_tutorial_key(
+    s: &mut AppState,
+    k: KeyEvent,
+) -> Result<Option<bool>, Box<dyn std::error::Error>> {
+    let tutorial_has_focus = s
+        .help_panel
+        .as_ref()
+        .is_some_and(|panel| panel.title.starts_with("Tutorial ·"));
+    if tutorial_has_focus && s.file_browser.is_none() && s.find_panel.is_none() {
+        match k.code {
+            KeyCode::F(4) => {
+                s.advance_tutorial(-1)?;
+                return Ok(Some(false));
+            }
+            KeyCode::Char('p') if k.modifiers == KeyModifiers::ALT => {
+                s.advance_tutorial(-1)?;
+                return Ok(Some(false));
+            }
+            KeyCode::F(5) => {
+                s.retry_tutorial_step()?;
+                return Ok(Some(false));
+            }
+            KeyCode::Char('r') if k.modifiers == KeyModifiers::ALT => {
+                s.retry_tutorial_step()?;
+                return Ok(Some(false));
+            }
+            KeyCode::F(7) => {
+                s.advance_tutorial(2)?;
+                return Ok(Some(false));
+            }
+            KeyCode::Char('s') if k.modifiers == KeyModifiers::ALT => {
+                s.advance_tutorial(2)?;
+                return Ok(Some(false));
+            }
+            KeyCode::F(8) => {
+                s.exit_tutorial()?;
+                return Ok(Some(false));
+            }
+            KeyCode::Char('q') if k.modifiers == KeyModifiers::ALT => {
+                s.exit_tutorial()?;
+                return Ok(Some(false));
+            }
+            _ => {}
+        }
+    }
+    let tutorial_non_function_control =
+        matches!(k.code, KeyCode::Char('p' | 'r' | 's' | 'q')) && k.modifiers == KeyModifiers::ALT;
+    if tutorial_has_focus
+        && tutorial_lesson_complete(s)
+        && !matches!(
+            k.code,
+            KeyCode::Enter | KeyCode::Esc | KeyCode::F(4 | 5 | 7 | 8)
+        )
+        && !tutorial_non_function_control
+    {
+        s.message = "Lesson complete · press Enter to continue".into();
+        return Ok(Some(false));
+    }
+    if tutorial_has_focus && k.code == KeyCode::Enter {
+        if tutorial_next_action(s).is_none() {
+            s.advance_tutorial(1)?;
+            return Ok(Some(false));
+        }
+        if !tutorial_key_is_expected(s, k) {
+            s.message = format!("Next: {}", tutorial_expected_action_hint(s));
+            return Ok(Some(false));
+        }
+    } else if tutorial_has_focus
+        && k.code != KeyCode::Esc
+        && !matches!(k.code, KeyCode::F(4 | 5 | 7 | 8))
+        && !tutorial_non_function_control
+        && !tutorial_key_is_expected(s, k)
+    {
+        s.message = format!("Next: {}", tutorial_expected_action_hint(s));
+        return Ok(Some(false));
+    }
+    if tutorial_has_focus && s.menu.is_none() && k.code == KeyCode::Esc {
+        s.help_panel = None;
+        s.message = "Tutorial paused · Help > Resume Tutorial returns to this step".into();
+        return Ok(Some(false));
+    }
+    Ok(None)
+}
