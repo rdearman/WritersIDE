@@ -2614,3 +2614,26 @@ still owns terminal polling and invokes this handler.
 Focused test `manuscript_mouse_position_is_resolved_for_any_focused_pane`
 passed (1/1, 0.73 seconds; serial test-target compilation 2m06s). Formatting
 and non-test compilation are checked. No full T4 run or UAT package was started.
+
+## Current measured checkpoint
+
+At pushed revision `86dbc6a8`, the terminal root is 30,732 lines / 1,304,551
+bytes. The former 50,813-line embedded test module remains decomposed into
+subsystem test files. The largest remaining root regions are the `AppState`
+implementation (14,809 lines), key dispatcher `handle` (5,863 lines), and
+terminal event loop `run` (1,050 lines). These remain explicit architectural
+work; moving them wholesale into one replacement file is not the objective.
+
+Measured on the current host with the existing workspace state and serial
+Cargo builds:
+
+| Operation | Wall time | Peak RSS | Result |
+| --- | ---: | ---: | --- |
+| Terminal `cargo fmt -- --check` | 2.57 s | 150,324 KiB | Passed |
+| Incremental `cargo check -p writers-ide-terminal` | 17.38 s | 537,552 KiB | Passed |
+
+The original OOM attribution is still not proven by process evidence from the
+event. These current measurements show no formatter memory blow-up at this
+source size; they do not identify what consumed 42 GiB in the historical OOM.
+Continue measuring builds and tests at coherent checkpoints rather than
+assuming file length alone caused it.
