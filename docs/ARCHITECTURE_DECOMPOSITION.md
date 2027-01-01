@@ -3057,3 +3057,20 @@ adjacent-scene merge and persistence (1/1; 17.61 s). The test-target rebuild
 took 42.99 s; serial `cargo check` passed in 28.06 s, and the formatter check
 passed. No full T4 run or UAT package was started. `main.rs` is 22,328 lines
 and `manuscript_structure_edit_workflow.rs` is 180 lines.
+
+### Outline branch navigation
+
+Section, Chapter, Scene and Book branch expansion/collapse behavior and
+left/right outline navigation now reside in the existing
+`outline_movement_workflow.rs`. Unit tests for Chapter and Book-root collapse
+and restoration passed (3/3; 2.35 s); the PTY test for moving a Scene into a
+collapsed branch passed (1/1). A broader `collapse` filter also ran
+`book_root_outline_workflow_inserts_moves_and_collapses_containers_through_the_pty`,
+which failed twice at the persisted `Part Two` structural position assertion
+(expected 2, observed 0), before that test sends collapse/expand keys. This is
+recorded as a separate reproducible hierarchy-ordering failure; it is not
+evidence of a collapse-navigation failure, and baseline status has not been
+established. Serial test-target rebuild took 1m55s; terminal `cargo check`
+passed in 11.06 s and the formatter check passed. No full T4 run or UAT
+package was started. `main.rs` is 22,027 lines and
+`outline_movement_workflow.rs` is 763 lines.
