@@ -1483,6 +1483,20 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Command history persistence extraction
+
+Project-scoped command history path handling, validation and atomic save now
+live in `command_palette.rs` beside palette ranking and invocation behavior.
+The existing managed-directory checks, regular-file checks, version handling
+and twelve-entry cap remain unchanged.
+
+`main.rs` is 40,456 lines and `command_palette.rs` is 325 lines. Serial
+terminal `cargo check` passed in 5.32 seconds without warnings. The
+recent-command ordering and persistence workflow passed (0.79 seconds; test
+compilation 25.74 seconds). A separate automatic-exit-snapshot workflow also
+passed (0.86 seconds) as an adjacent application-state check. Formatting
+check passed. No full T4 run or UAT package was started.
+
 ### Pane activity lifecycle and editor location extraction
 
 Editor bookmark capture/restore, previous/next location navigation,

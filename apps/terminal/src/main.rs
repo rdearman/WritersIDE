@@ -260,6 +260,7 @@ use character_workspace_projection::{
     character_workspace_detail_for_pane, relationship_matrix_pair_indices,
 };
 use command_palette::{command_palette_invocation, handle_command_palette_key};
+use command_palette::{load_command_history, save_command_history};
 use command_registry::{
     CommandAction, CommandSpec, MENU_CATEGORIES, MENU_CATEGORY_COMMAND_IDS, MENU_COMMON_COMMANDS,
     NAVIGATE_MENU_INDEX, OUTLINE_MENU_INDEX, PLUGIN_MENU_INDEX, PUBLISH_MENU_INDEX,
@@ -34504,65 +34505,6 @@ fn write_json_atomically(
     temporary.persist(path)?;
     fs::File::open(parent)?.sync_all()?;
     Ok(())
-}
-
-fn command_history_path(project_root: &Path) -> PathBuf {
-    project_root
-        .join(".writers-ide")
-        .join("command-history.json")
-}
-
-fn load_command_history(project_root: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    let project_root = project_root.canonicalize()?;
-    let directory = project_root.join(".writers-ide");
-    if fs::symlink_metadata(&directory).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-    {
-        return Ok(Vec::new());
-    }
-    ensure_project_managed_directory(&project_root, &directory)?;
-    let path = command_history_path(&project_root);
-    let metadata = match fs::symlink_metadata(&path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error.into()),
-    };
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err("command history must be a regular project file".into());
-    }
-    let history: CommandHistoryFile = serde_json::from_slice(&fs::read(path)?)?;
-    if history.version != 1 {
-        return Err(format!("unsupported command history version {}", history.version).into());
-    }
-    let mut commands = Vec::new();
-    for id in history.commands {
-        if command_by_id(&id).is_some()
-            && id != "command.palette-open"
-            && id != "menu.main"
-            && !id.starts_with("menu.")
-            && !commands.contains(&id)
-            && commands.len() < 12
-        {
-            commands.push(id);
-        }
-    }
-    Ok(commands)
-}
-
-fn save_command_history(
-    project_root: &Path,
-    commands: &[String],
-) -> Result<(), Box<dyn std::error::Error>> {
-    let project_root = project_root.canonicalize()?;
-    let directory = project_root.join(".writers-ide");
-    ensure_project_managed_directory(&project_root, &directory)?;
-    let history = CommandHistoryFile {
-        version: 1,
-        commands: commands.to_vec(),
-    };
-    write_json_atomically(
-        &command_history_path(&project_root),
-        &serde_json::to_value(history)?,
-    )
 }
 
 fn plot_grid_rows(s: &AppState) -> Vec<String> {

@@ -262,3 +262,64 @@ pub(super) fn switch_view_palette_target(command_id: &str) -> Option<Workspace> 
         _ => None,
     }
 }
+
+pub(super) fn command_history_path(project_root: &Path) -> PathBuf {
+    project_root
+        .join(".writers-ide")
+        .join("command-history.json")
+}
+
+pub(super) fn load_command_history(
+    project_root: &Path,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let project_root = project_root.canonicalize()?;
+    let directory = project_root.join(".writers-ide");
+    if fs::symlink_metadata(&directory).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+    {
+        return Ok(Vec::new());
+    }
+    ensure_project_managed_directory(&project_root, &directory)?;
+    let path = command_history_path(&project_root);
+    let metadata = match fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("command history must be a regular project file".into());
+    }
+    let history: CommandHistoryFile = serde_json::from_slice(&fs::read(path)?)?;
+    if history.version != 1 {
+        return Err(format!("unsupported command history version {}", history.version).into());
+    }
+    let mut commands = Vec::new();
+    for id in history.commands {
+        if command_by_id(&id).is_some()
+            && id != "command.palette-open"
+            && id != "menu.main"
+            && !id.starts_with("menu.")
+            && !commands.contains(&id)
+            && commands.len() < 12
+        {
+            commands.push(id);
+        }
+    }
+    Ok(commands)
+}
+
+pub(super) fn save_command_history(
+    project_root: &Path,
+    commands: &[String],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let project_root = project_root.canonicalize()?;
+    let directory = project_root.join(".writers-ide");
+    ensure_project_managed_directory(&project_root, &directory)?;
+    let history = CommandHistoryFile {
+        version: 1,
+        commands: commands.to_vec(),
+    };
+    write_json_atomically(
+        &command_history_path(&project_root),
+        &serde_json::to_value(history)?,
+    )
+}
