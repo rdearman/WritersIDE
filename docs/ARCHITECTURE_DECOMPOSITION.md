@@ -2347,3 +2347,19 @@ passed (1/1, 0.01 seconds; test-binary compilation 40.62 seconds). Production
 PTY `selected_text_thesaurus_can_replace_and_reopen_manuscript_text_in_a_real_pty`
 passed (1/1, 36.72 seconds; target compilation 1m05s). Formatting and scoped
 diff checks passed. No full T4 or UAT package was started.
+
+### Recent-project picker rendering extraction
+
+The recent-project picker overlay now lives in
+`project_transition_rendering.rs`, separated from project-switch/import
+transitions and from the root composition module. The renderer consumes the
+existing picker state and shared display truncation helper; its layout,
+availability indication, keyboard guidance and selection behavior are
+unchanged.
+
+Serial `cargo check -p writers-ide-terminal` passed in 8.04 seconds. The
+production PTY workflow
+`recent_projects_opens_the_selected_book_from_the_production_menu_pty` passed
+(1/1, 6.04 seconds; test-binary compilation 29.65 seconds). Formatting and
+scoped diff checks passed. This extraction does not independently test every
+project-transition path; no full T4 run or UAT package was started.
