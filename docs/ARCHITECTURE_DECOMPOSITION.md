@@ -2827,6 +2827,20 @@ or UAT package was started.
 After this extraction, `main.rs` is 25,864 lines / 1,084,630 bytes and
 `reference_workflow.rs` is 437 lines / 17,924 bytes.
 
+### Project Git snapshot and recovery commands
+
+Project Git snapshot policy, snapshot/history, remote setup, backup/retrieve,
+diff and project/scene restoration command routing now lives in
+`project_git_workflow.rs`. It continues to use the existing Git and recovery
+services, including their safety checks.
+
+Focused test `git_archived_scene_restore_command_reuses_original_identity`
+passed (1/1; 1.31 s execution; serial test-target compilation 1m56s).
+Formatting, diff checks and serial terminal compilation passed (25.18 s). No
+full T4 run or UAT package was started. After this extraction, `main.rs` is
+25,611 lines / 1,072,633 bytes and `project_git_workflow.rs` is 266 lines /
+11,434 bytes.
+
 ## Current measured checkpoint
 
 The historical resource snapshot below was taken at pushed revision
