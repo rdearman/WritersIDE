@@ -3283,3 +3283,40 @@ insertion uses the subsystem-owned `DateTimeInsertion` type. Serial
 regional date-format tests passed (1/1 each; 0.69 s and under 0.01 s) after a
 1m33s serial test-target rebuild. Formatting passed. No full T4 run or UAT
 package was started.
+
+### Terminal runtime lifecycle
+
+Raw-mode ownership, terminal setup/restoration, redraw invalidation, and the
+signal-aware event loop now reside in `terminal_runtime.rs`. The composition
+root still prepares the project and `AppState`, then invokes the runtime
+boundary; author event handling and rendering retain their existing behavior.
+The runtime owns the raw-mode guard and exposes only the lifecycle operations
+needed by startup and plugin execution. Serial `cargo check` passed in 9.29 s;
+the production PTY workflow `full_screen_terminal_opens_menu_resizes_and_exits_in_a_real_pty`
+passed (1/1; 19.88 s) after a 37.55 s test-target build. No full T4 run or UAT
+package was started.
+
+### Prompt command submission
+
+The `AppState::command` prompt-submission state machine now resides in
+`command_input_workflow.rs`; it owns confirmation, staged input, validation,
+and dispatch for command-driven dialogs while retaining the existing app
+services and command routes. Menu and key input still reach the same method.
+Serial `cargo check` passed in 22.16 s; the existing command-palette alias and
+argument-prompt workflow passed (1/1; 0.74 s) after a 2m33s serial test-target
+rebuild. Formatting passed. No full T4 run or UAT package was started.
+
+### Current decomposition checkpoint
+
+The terminal root is now 17,188 lines; `terminal_runtime.rs` (1,124 lines),
+`command_input_workflow.rs` (1,113 lines), `menu_workflow.rs` (1,438 lines),
+and `editor_preferences.rs` (420 lines) hold the extracted responsibilities
+described above. `main.rs` is substantially smaller than the initial 141,620
+lines, but it remains an oversized composition and interaction module; the
+architectural objective is not complete. On this checkpoint, package format
+check passed in 2.54 s at 143,472 KiB peak RSS. The latest actual incremental
+terminal checks passed in 9.29 s and 22.16 s; an additional cached no-op check
+was 0.00 s / 1,664 KiB and is not a compile measurement. Focused PTY and unit
+workflow evidence is recorded above. The serial test-target rebuild for the
+prompt-workflow extraction took 2m33s; its peak RSS was not captured. No full
+T4 run or UAT package was started.
