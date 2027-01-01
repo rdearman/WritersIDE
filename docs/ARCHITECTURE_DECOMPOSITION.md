@@ -2929,6 +2929,21 @@ No full T4 run or UAT package was started. At this checkpoint `main.rs` is
 24,716 lines / 1,030,817 bytes and `workspace_preferences.rs` is 407 lines /
 17,423 bytes.
 
+### Unicode input-policy dialogue lifecycle
+
+Opening and keyboard handling for the project/document Unicode input-policy
+dialogue now lives in `unicode_workflow.rs`, alongside existing Unicode
+inspection and input-policy logic. The persisted policy model and preference
+service are unchanged.
+
+Focused test `unicode_policy_dialog_saves_language_override_and_applies_explicit_insertion_policy`
+passed (1/1; 0.70 s execution; serial test-target compilation 1m46s). The
+first test build reported two now-unused root imports; those were removed.
+Formatting, diff checks and serial terminal compilation then passed (22.95
+s). No full T4 run or UAT package was started. At this checkpoint `main.rs`
+is 24,588 lines / 1,025,154 bytes and `unicode_workflow.rs` is 824 lines /
+33,970 bytes.
+
 ## Current measured checkpoint
 
 The historical resource snapshot below was taken at pushed revision

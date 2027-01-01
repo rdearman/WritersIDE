@@ -693,3 +693,132 @@ pub(super) fn unicode_review_text(
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+impl AppState {
+    pub(super) fn open_unicode_policy_dialog(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let policy = self.app.unicode_hygiene_policy()?;
+        let project = self.app.get_project()?;
+        let mut languages = BTreeSet::from([project.language_code.clone()]);
+        for scene in self.app.list_scenes(false)? {
+            languages.insert(scene.scene.effective_language_code(&project).to_owned());
+        }
+        for unit in self.app.list_content_units(false)? {
+            languages.insert(unit.effective_language_code(&project).to_owned());
+        }
+        languages.extend(policy.language_overrides.keys().cloned());
+        self.unicode_policy_dialog = Some(UnicodePolicyDialog {
+            policy,
+            languages: languages.into_iter().collect(),
+            stage: UnicodePolicyDialogStage::Scope,
+            selected: 0,
+        });
+        self.menu = None;
+        self.message =
+            "Unicode Input Policy · choose project default or a document language".into();
+        Ok(())
+    }
+    pub(super) fn handle_unicode_policy_dialog_key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(mut dialog) = self.unicode_policy_dialog.take() else {
+            return Ok(());
+        };
+        let choices = match &dialog.stage {
+            UnicodePolicyDialogStage::Scope => 1 + dialog.languages.len(),
+            UnicodePolicyDialogStage::Policy { language: Some(_) } => 4,
+            UnicodePolicyDialogStage::Policy { language: None } => 3,
+        };
+        match key.code {
+            KeyCode::Esc => match dialog.stage {
+                UnicodePolicyDialogStage::Scope => {
+                    self.message = "Unicode input policy unchanged".into();
+                    return Ok(());
+                }
+                UnicodePolicyDialogStage::Policy { .. } => {
+                    dialog.stage = UnicodePolicyDialogStage::Scope;
+                    dialog.selected = 0;
+                    self.unicode_policy_dialog = Some(dialog);
+                    return Ok(());
+                }
+            },
+            KeyCode::Up | KeyCode::BackTab => {
+                dialog.selected = dialog.selected.saturating_sub(1);
+                self.unicode_policy_dialog = Some(dialog);
+                return Ok(());
+            }
+            KeyCode::Down | KeyCode::Tab => {
+                dialog.selected = (dialog.selected + 1).min(choices.saturating_sub(1));
+                self.unicode_policy_dialog = Some(dialog);
+                return Ok(());
+            }
+            KeyCode::Enter | KeyCode::Char(' ') => {}
+            _ => {
+                self.unicode_policy_dialog = Some(dialog);
+                return Ok(());
+            }
+        }
+
+        match dialog.stage {
+            UnicodePolicyDialogStage::Scope => {
+                let language = dialog
+                    .selected
+                    .checked_sub(1)
+                    .and_then(|index| dialog.languages.get(index).cloned());
+                let current = language
+                    .as_ref()
+                    .and_then(|language| dialog.policy.language_overrides.get(language).copied());
+                dialog.selected = current.map_or_else(
+                    || {
+                        if language.is_some() {
+                            3
+                        } else {
+                            unicode_policy_choice_index(dialog.policy.default)
+                        }
+                    },
+                    unicode_policy_choice_index,
+                );
+                dialog.stage = UnicodePolicyDialogStage::Policy { language };
+                self.unicode_policy_dialog = Some(dialog);
+            }
+            UnicodePolicyDialogStage::Policy { language } => {
+                let policy_choice_count = if language.is_some() { 4 } else { 3 };
+                if dialog.selected >= policy_choice_count {
+                    if let Some(language) = language.as_ref() {
+                        dialog.policy.language_overrides.remove(language);
+                    }
+                } else {
+                    let selected_policy = unicode_policy_from_choice(dialog.selected);
+                    if let Some(language) = language.as_ref() {
+                        dialog
+                            .policy
+                            .language_overrides
+                            .insert(language.clone(), selected_policy);
+                    } else {
+                        dialog.policy.default = selected_policy;
+                    }
+                }
+                match self.app.set_unicode_hygiene_policy(&dialog.policy) {
+                    Ok(()) => {
+                        let scope = match language.as_ref() {
+                            Some(language) => format!("{language} override"),
+                            None => "project default".into(),
+                        };
+                        self.message = format!(
+                            "Unicode input policy saved · {scope}: {}",
+                            if dialog.selected >= policy_choice_count {
+                                "inherit project default"
+                            } else {
+                                unicode_policy_label(unicode_policy_from_choice(dialog.selected))
+                            }
+                        );
+                    }
+                    Err(error) => {
+                        self.message = format!("Could not save Unicode input policy: {error}");
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
