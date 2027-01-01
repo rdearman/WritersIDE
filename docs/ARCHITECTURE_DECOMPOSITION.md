@@ -3018,3 +3018,16 @@ test `find_navigates_to_unopened_crlf_scene_at_the_correct_position` passed
 `find_enter_advances_through_matches_in_the_production_pty` passed (1/1; 4.71
 s). The serial test-target rebuild took 2m16s, `cargo check` passed in 16.72 s,
 and the formatter check passed. No full T4 run or UAT package was started.
+
+### Outliner removal and recovery lifecycle
+
+The Outliner removal, removed-item browsing and restore state transitions for
+Scenes, structural nodes and prose Content Units now reside in
+`outline_removal_workflow.rs`. Existing storage/recovery operations and
+destructive-action rendering remain in their respective layers. The three
+focused section removal tests passed (3/3; 2.47 s), the removed-outline view
+and peer-pane test passed (1/1; 0.75 s), and the real PTY populated Chapter
+deletion/recovery workflow passed (1/1; 8.01 s). The serial test-target
+rebuild took 1m48s, serial `cargo check` passed in 15.41 s, and the formatter
+check passed. No full T4 run or UAT package was started. `main.rs` is 23,165
+lines and `outline_removal_workflow.rs` is 773 lines.
