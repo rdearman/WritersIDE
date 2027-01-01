@@ -1304,3 +1304,52 @@ and keybinding method bodies match their previous implementations (apart from
 visibility/signature formatting), so these failures are recorded for focused
 follow-up rather than attributed to the extraction. No full T4 run was
 started.
+
+### Workspace composition and overlay rendering extraction
+
+`draw_workspace` and its multiline-editor context label now live in
+`apps/terminal/src/workspace_rendering.rs`. The module owns the cohesive
+composition step that calculates workspace geometry, renders registered
+workspaces and overlays, and updates corresponding terminal view state. The
+root imports this entry point and retains application initialization and the
+event loop. The move preserves the function body and existing command paths.
+
+This is a rendering responsibility boundary, not a fully independent
+projection yet: the module still imports the parent module broadly and
+mutates `AppState`. The next improvement should narrow render inputs and
+state-update outputs so rendering can be tested without the whole application
+aggregate. This does not mean the terminal composition root is already small
+or all subsystems have independent ownership.
+
+At this checkpoint `main.rs` is 51,536 lines and
+`workspace_rendering.rs` is 1,202 lines. A targeted `rustfmt --check` for
+those files passed in 2.37 seconds at 160,452 KiB maximum RSS, with no swaps.
+The incremental terminal `cargo check` and real-PTY full-screen menu, resize
+and exit workflow passed in this increment; the PTY took 24.72 seconds. No
+full T4 run or UAT package was started. These measurements show the current
+formatter path is bounded but do not establish the cause of every historical
+OOM event.
+
+### Copilot audit triage carried into the decomposition backlog
+
+The supplied `docs/WIDE_Audit.md` is an untracked author-provided audit and was
+read but not edited or staged. Current repository evidence and the existing
+security/process implementation notes above show WIDE-02 (local HTTP redirects)
+corrected and WIDE-03 (internal snapshot hooks and filters) mitigated. WIDE-05
+has a shared bounded runner for production Git and selected conversion/print
+paths; its documented non-Unix descendant cleanup and remaining external
+command coverage are still limitations. These are implementation observations,
+not human acceptance claims.
+
+Remaining findings retain their audit priority for later work: WIDE-01
+(loopback browser API caller authentication, medium; independent security
+change), WIDE-04 (bounded browser connection concurrency and request limits,
+medium; separate server work), WIDE-06 (plugin state parent-symlink and
+sandbox executable validation, medium; plugin-host work), WIDE-07 (CI action
+and toolchain pinning, medium; release provenance work), WIDE-08 (release
+observability, medium; not a prerequisite for this decomposition increment),
+and WIDE-10 (large-project performance benchmarks, medium; requires a
+representative synthetic corpus and defined budgets). WIDE-09 is addressed by
+the ongoing decomposition, but remains open until responsibilities and test
+boundaries—not just line counts—are separated and integrated behavior is
+qualified. No unrelated audit remediation is folded into this rendering move.
