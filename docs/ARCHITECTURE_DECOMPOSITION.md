@@ -851,3 +851,19 @@ Verification: terminal `cargo check` passed in 8.34 s. The focused replacement
 preview unit group passed 6/6, scoped-replace identity/undo passed 1/1, and the
 production PTY workflow for reviewing, skipping, and applying individual
 matches passed in 9.88 s. Full T4 remains unrun.
+
+### Grammar provider and rule settings dialogue extraction
+
+The grammar provider/rule settings models, application interaction handlers,
+and their terminal overlay renderers now live together in
+`grammar_dialog.rs`. This gives settings persistence and the visible dialogue
+one owner; grammar analysis and spelling review remain in the domain/provider
+and proofreading workflow components respectively. Existing author-facing
+Review-menu access and controls are unchanged.
+
+Verification: production terminal check passed. Provider settings persistence
+and LanguageTool rule-ID dialogue unit tests passed (2/2). The production PTY
+workflow opening and editing provider settings from Review passed in 10.46 s.
+The first test compile identified test-visible state fields that needed
+parent-module visibility; that internal visibility was corrected, with no
+behavior change. No full T4 run was started.
