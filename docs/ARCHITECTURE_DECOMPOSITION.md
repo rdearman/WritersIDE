@@ -1483,6 +1483,20 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Pane activity lifecycle and editor location extraction
+
+Editor bookmark capture/restore, previous/next location navigation,
+temporary activity-pane retirement and origin restoration now live in
+`pane_management.rs`. This puts pane lifecycle policy next to pane identity
+and layout operations instead of in the central state implementation.
+
+`main.rs` is 40,514 lines and `pane_management.rs` is 2,616 lines. Serial
+terminal `cargo check` passed in 15.51 seconds. Origin-specific temporary
+pane cleanup, Escape return-to-author-pane, and character-alias navigation
+back to an editor position passed (0.84, 0.83 and 0.90 seconds); test
+compilation took 43.21 seconds. Formatting check passed. No full T4 run or
+UAT package was started.
+
 ### Unicode inspection workflow extraction
 
 Unicode scope selection, inspection-document assembly, finding navigation,

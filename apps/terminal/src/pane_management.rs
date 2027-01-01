@@ -1,6 +1,448 @@
 use super::*;
 
 impl AppState {
+    pub(super) fn remember_editor_location(&mut self) {
+        if self.focused_pane_buffer_is_dirty() {
+            return;
+        }
+        let Some(bookmark) = self.editor_bookmark_at_cursor() else {
+            return;
+        };
+        self.location_history.push(bookmark);
+        self.forward_location_history.clear();
+    }
+    pub(super) fn editor_bookmark_at_cursor(&self) -> Option<EditorBookmark> {
+        let scene_id = self.focused_scene_id()?;
+        let buffer = self.focused_registered_buffer()?;
+        let offset = editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1);
+        let text = buffer.join("\n");
+        let line_end = text[offset..]
+            .find('\n')
+            .map_or(text.len(), |position| offset + position);
+        Some(EditorBookmark {
+            scene_id,
+            offset,
+            quote: text[offset..line_end].to_owned(),
+        })
+    }
+    pub(super) fn resolve_editor_bookmark(
+        &mut self,
+        location: &EditorBookmark,
+        direction: &str,
+    ) -> Result<Option<ResolvedEditorBookmark>, Box<dyn std::error::Error>> {
+        let (text, _) = self.app.load_scene_text(location.scene_id)?;
+        let text = text.replace("\r\n", "\n");
+        let offset = if location.quote.is_empty() {
+            if location.offset > text.len() || !text.is_char_boundary(location.offset) {
+                self.message = format!(
+                    "{direction} position no longer exists in the source scene; content was left unchanged"
+                );
+                return Ok(None);
+            }
+            Some(location.offset)
+        } else {
+            text.get(location.offset..location.offset.saturating_add(location.quote.len()))
+                .filter(|candidate| *candidate == location.quote)
+                .map(|_| location.offset)
+                .or_else(|| {
+                    let mut occurrences = text.match_indices(&location.quote);
+                    let first = occurrences.next()?.0;
+                    occurrences.next().is_none().then_some(first)
+                })
+                .or_else(|| {
+                    self.message = format!(
+                        "{direction} passage is missing or ambiguous; source was left unchanged"
+                    );
+                    None
+                })
+        };
+        let Some(offset) = offset else {
+            return Ok(None);
+        };
+        let Some(cursor) = editor_position_from_byte(&text, offset) else {
+            self.message = format!(
+                "{direction} position is not a valid editor boundary; source was left unchanged"
+            );
+            return Ok(None);
+        };
+        Ok(Some(ResolvedEditorBookmark {
+            scene_id: location.scene_id,
+            cursor,
+        }))
+    }
+    pub(super) fn return_to_previous_location(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(location) = self.location_history.last().cloned() else {
+            self.message = "No previous manuscript position".into();
+            return Ok(());
+        };
+        if self.focused_pane_buffer_is_dirty() {
+            self.message =
+                "Save the current manuscript before returning to the previous position".into();
+            return Ok(());
+        }
+        let Some(resolved) = self.resolve_editor_bookmark(&location, "Previous")? else {
+            return Ok(());
+        };
+        let current = self.editor_bookmark_at_cursor();
+        self.open_scene(resolved.scene_id)?;
+        self.cursor = resolved.cursor;
+        self.location_history.pop();
+        if let Some(current) = current {
+            self.forward_location_history.push(current);
+        }
+        self.message = "Returned to the previous manuscript position".into();
+        Ok(())
+    }
+    pub(super) fn return_to_next_location(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(location) = self.forward_location_history.last().cloned() else {
+            self.message = "No next manuscript position".into();
+            return Ok(());
+        };
+        if self.focused_pane_buffer_is_dirty() {
+            self.message =
+                "Save the current manuscript before returning to the next position".into();
+            return Ok(());
+        }
+        let Some(resolved) = self.resolve_editor_bookmark(&location, "Next")? else {
+            return Ok(());
+        };
+        let current = self.editor_bookmark_at_cursor();
+        self.open_scene(resolved.scene_id)?;
+        self.cursor = resolved.cursor;
+        self.forward_location_history.pop();
+        if let Some(current) = current {
+            self.location_history.push(current);
+        }
+        self.message = "Returned to the next manuscript position".into();
+        Ok(())
+    }
+    pub(super) fn editor_mention_ranges(
+        &mut self,
+    ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error>> {
+        if self.focused_pane_buffer_is_dirty() {
+            return Ok(Vec::new());
+        }
+        let Some(scene) = self.focused_scene_id() else {
+            return Ok(Vec::new());
+        };
+        let mentions = self.app.list_scene_mentions(scene)?;
+        if mentions.is_empty() {
+            return Ok(Vec::new());
+        }
+        let buffer_id = format!("scene:{scene}");
+        let buffer = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("mention source buffer is not loaded")?;
+        if !buffer
+            .mention_source_cache
+            .as_ref()
+            .is_some_and(|cache| cache.hash == buffer.saved_hash)
+        {
+            let (text, hash) = self.app.load_scene_text(scene)?;
+            if hash != buffer.saved_hash {
+                return Err("scene changed on disk; reload before displaying mentions".into());
+            }
+            let crlf_starts: Vec<_> = text.match_indices("\r\n").map(|(index, _)| index).collect();
+            self.editor
+                .get_buffer_mut(&buffer_id)
+                .ok_or("mention source buffer is not loaded")?
+                .mention_source_cache = Some(pane_registry::MentionSourceCache {
+                hash,
+                text: text.into(),
+                crlf_starts: crlf_starts.into(),
+            });
+        }
+        let cache = self
+            .editor
+            .get_buffer(&buffer_id)
+            .and_then(|buffer| buffer.mention_source_cache.as_ref())
+            .ok_or("mention source cache is unavailable")?;
+        let editor_offset = |offset: usize| {
+            if !cache.text.is_char_boundary(offset)
+                || offset > cache.text.len()
+                || (offset > 0
+                    && cache.text.as_bytes().get(offset - 1) == Some(&b'\r')
+                    && cache.text.as_bytes().get(offset) == Some(&b'\n'))
+            {
+                return None;
+            }
+            let count = cache
+                .crlf_starts
+                .partition_point(|start| *start + 1 < offset);
+            Some(offset - count)
+        };
+        Ok(mentions
+            .into_iter()
+            .filter(|mention| matches!(mention.state.as_str(), "detected" | "confirmed"))
+            .filter_map(|mention| {
+                let start = usize::try_from(mention.start_byte).ok()?;
+                let end = usize::try_from(mention.end_byte).ok()?;
+                if cache.text.get(start..end)? != mention.quote {
+                    return None;
+                }
+                Some((
+                    u64::try_from(editor_offset(start)?).ok()?,
+                    u64::try_from(editor_offset(end)?).ok()?,
+                ))
+            })
+            .collect())
+    }
+    /// Retire only application-owned panes whose activity has ended. Author
+    /// panes are never candidates, and dirty manuscript buffers remain
+    /// registered independently of their temporary pane.
+    pub(super) fn retire_temporary_panes_except(
+        &mut self,
+        keep_activity: Option<&str>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let retiring = self
+            .pane_states
+            .panes
+            .iter()
+            .filter_map(|pane| match &pane.ownership {
+                PaneOwnership::Author => None,
+                PaneOwnership::ApplicationTemporary { activity_id, .. }
+                    if keep_activity != Some(activity_id.as_str()) =>
+                {
+                    Some(pane.pane_id)
+                }
+                PaneOwnership::ApplicationTemporary { .. } => None,
+            })
+            .collect::<Vec<_>>();
+        self.retire_temporary_pane_ids(retiring)
+    }
+
+    /// End application-owned activities that were opened from a pane which is
+    /// being closed. Author-created panes are never affected by this cleanup.
+    pub(super) fn retire_temporary_panes_for_origin(
+        &mut self,
+        origin_pane_id: u64,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let associated = self
+            .pane_states
+            .panes
+            .iter()
+            .filter_map(|pane| match &pane.ownership {
+                PaneOwnership::ApplicationTemporary {
+                    origin_pane_id: Some(origin),
+                    ..
+                } if *origin == origin_pane_id => Some(pane.pane_id),
+                PaneOwnership::Author | PaneOwnership::ApplicationTemporary { .. } => None,
+            })
+            .collect::<Vec<_>>();
+        // A dirty unbacked buffer cannot be retired automatically. Detach it
+        // from the closing origin and preserve it as an author-owned pane.
+        let mut retiring = Vec::with_capacity(associated.len());
+        for pane_id in associated {
+            let Some(pane) = self.pane_states.get(pane_id) else {
+                continue;
+            };
+            let dirty_unbacked = self
+                .editor
+                .get_buffer(&pane.source_key)
+                .is_some_and(|buffer| {
+                    buffer.dirty
+                        && !pane.source_key.starts_with("scene:")
+                        && !pane.source_key.starts_with("content-unit:")
+                });
+            if dirty_unbacked {
+                if let Some(pane) = self.pane_states.get_mut(pane_id) {
+                    pane.ownership = PaneOwnership::Author;
+                }
+            } else {
+                retiring.push(pane_id);
+            }
+        }
+        self.retire_temporary_pane_ids(retiring)
+    }
+
+    /// Escape ends the activity shown in the focused application-owned pane.
+    /// Lifecycle is resolved here, once, before view-specific key routing;
+    /// author-owned panes are never candidates. If the activity contains an
+    /// unbacked dirty buffer, retain it as an author pane rather than losing
+    /// the only visible route to that text.
+    pub(super) fn dismiss_focused_temporary_activity(
+        &mut self,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let pane_id = self.pane_states.focused_id();
+        let Some(pane) = self.pane_states.get(pane_id) else {
+            return Ok(false);
+        };
+        let PaneOwnership::ApplicationTemporary { origin_pane_id, .. } = &pane.ownership else {
+            return Ok(false);
+        };
+        let origin_pane_id = *origin_pane_id;
+        let source_key = pane.source_key.clone();
+        let spelling_source_key = pane.spelling.as_ref().and_then(|review| {
+            review
+                .scene_id
+                .map(|scene| format!("scene:{scene}"))
+                .or_else(|| {
+                    review
+                        .content_unit_id
+                        .map(|unit| format!("content-unit:{unit}"))
+                })
+        });
+        let dirty_unbacked = self.editor.get_buffer(&source_key).is_some_and(|buffer| {
+            buffer.dirty
+                && !source_key.starts_with("scene:")
+                && !source_key.starts_with("content-unit:")
+        });
+        if dirty_unbacked {
+            if let Some(pane) = self.pane_states.get_mut(pane_id) {
+                pane.ownership = PaneOwnership::Author;
+            }
+            self.message = "Activity closed safely · unsaved text kept open in this pane".into();
+            return Ok(true);
+        }
+
+        self.retire_temporary_pane_ids(vec![pane_id])?;
+        if let Some(source_key) = spelling_source_key {
+            // Spell Check marks a range in the shared document buffer while
+            // this temporary activity is open. Dismissing the activity must
+            // remove that marker from every pane displaying the same source.
+            for pane in &mut self.pane_states.panes {
+                if pane.source_key == source_key {
+                    pane.proofreading_highlight = None;
+                }
+            }
+        }
+        if let Some(origin) = origin_pane_id
+            && self.pane_states.get(origin).is_some()
+            && self.pane_states.focused_id() != origin
+            && !self.focus_manual_pane(origin)
+        {
+            self.message = "Activity closed · return pane could not be focused".into();
+        } else {
+            self.message = "Activity closed · author panes and manuscript buffers retained".into();
+        }
+        Ok(true)
+    }
+
+    pub(super) fn retire_temporary_pane_ids(
+        &mut self,
+        mut retiring: Vec<u64>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if retiring.is_empty() {
+            return Ok(());
+        }
+        self.ensure_manual_pane_layout()?;
+        // Scratch and other non-manuscript buffers have no backing document
+        // loader, so keep their pane visible rather than strand unsaved text.
+        retiring.retain(|pane_id| {
+            let Some(pane) = self.pane_states.get(*pane_id) else {
+                return false;
+            };
+            let buffer = self.editor.get_buffer(&pane.source_key);
+            let dirty_unbacked_buffer = buffer.is_some_and(|buffer| {
+                buffer.dirty
+                    && !pane.source_key.starts_with("scene:")
+                    && !pane.source_key.starts_with("content-unit:")
+            });
+            !dirty_unbacked_buffer
+        });
+        if retiring.is_empty() {
+            return Ok(());
+        }
+        let mut removed_focused = false;
+        for pane_id in retiring {
+            removed_focused |= self.pane_states.focused_id() == pane_id;
+            if self.pane_states.get(pane_id).is_some()
+                && self
+                    .pane_layout
+                    .as_ref()
+                    .is_some_and(|layout| layout.panes().contains(&pane_id))
+            {
+                let needs_restore = self.pane_layout.as_ref().is_some_and(|layout| {
+                    self.restore_pane_layout.as_ref().is_some_and(|restore| {
+                        layout.pane_count() < restore.pane_count()
+                            && layout.panes().contains(&pane_id)
+                            && restore.panes().contains(&pane_id)
+                    })
+                });
+                if needs_restore {
+                    self.pane_layout = self.restore_pane_layout.take();
+                    self.pane_states.restore_maximized_scroll_positions();
+                }
+                let visible_count = self
+                    .pane_layout
+                    .as_ref()
+                    .map_or(0, pane_layout::PaneLayout::pane_count);
+                if visible_count > 1 {
+                    let layout = self.pane_layout.as_mut().expect("layout checked above");
+                    let focused_id = self.pane_states.focused_id();
+                    if focused_id == pane_id {
+                        removed_focused = true;
+                    }
+                    let next_focus = layout.close(pane_id, focused_id)?;
+                    self.pane_states.focus(next_focus)?;
+                    self.pane_states.remove_id(pane_id);
+                } else {
+                    self.reset_temporary_pane_to_outline(pane_id);
+                }
+            } else if self.pane_states.panes.len() > 1 {
+                removed_focused |= self.pane_states.focused_id() == pane_id;
+                self.pane_states.remove_id(pane_id);
+            } else {
+                self.reset_temporary_pane_to_outline(pane_id);
+            }
+        }
+        if removed_focused {
+            if let Some(layout) = self.pane_layout.as_ref() {
+                let target = layout
+                    .panes()
+                    .into_iter()
+                    .find(|pane_id| self.pane_states.get(*pane_id).is_some());
+                if let Some(pane_id) = target {
+                    self.pane_states.focus(pane_id)?;
+                    if self.focus_manual_pane(pane_id) {
+                        return Ok(());
+                    }
+                    self.message =
+                        "A surviving pane could not be focused after activity cleanup".into();
+                }
+            } else if let Some(focused) = self
+                .pane_states
+                .preferred_other_pane_id
+                .filter(|pane_id| self.pane_states.get(*pane_id).is_some())
+                .or_else(|| self.pane_states.panes.iter().map(|pane| pane.pane_id).min())
+            {
+                self.pane_states.focus(focused)?;
+                if !self.focus_manual_pane(focused) {
+                    self.message =
+                        "A surviving pane could not be focused after activity cleanup".into();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn reset_temporary_pane_to_outline(&mut self, pane_id: u64) {
+        if let Some(pane) = self.pane_states.get_mut(pane_id) {
+            pane.workspace = Workspace::Outline;
+            pane.selected = 0;
+            pane.selection_key = None;
+            pane.source_key = format!("author-manuscript-outline:{pane_id}");
+            pane.scene_id = None;
+            pane.title = "Manuscript Outline".into();
+            pane.content.clear();
+            pane.scroll = 0;
+            pane.follow_context = false;
+            pane.shared_scene = false;
+            pane.proofreading = None;
+            pane.spelling = None;
+            pane.unicode = None;
+            pane.thesaurus = None;
+            pane.cursor = (0, 0);
+            pane.selection_anchor = None;
+            pane.text_selection_anchor = None;
+            pane.editor_selection = None;
+            pane.narrowed_passage = None;
+            pane.extra_cursors.clear();
+            pane.ownership = PaneOwnership::Author;
+        }
+    }
+
     pub(super) fn focused_registered_pane(&self) -> Option<&PaneState> {
         self.pane_states.get(self.pane_states.focused_id())
     }
