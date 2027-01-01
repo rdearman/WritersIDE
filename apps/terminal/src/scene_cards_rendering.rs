@@ -2,6 +2,40 @@
 
 use super::*;
 
+pub(super) fn format_scene_card(app: &WriterApp, record: &story_storage::SceneRecord) -> String {
+    let statuses = app.list_manuscript_statuses().unwrap_or_default();
+    let status = manuscript_status_label(record.scene.status, &statuses);
+    let pov = record
+        .scene
+        .pov_character
+        .and_then(|id| {
+            app.get_character(id).ok().map(|character| {
+                if character.preferred_name.trim().is_empty() {
+                    character.full_name
+                } else {
+                    character.preferred_name
+                }
+            })
+        })
+        .unwrap_or_else(|| "—".into());
+    format!(
+        "Scene: {}\nStatus: {}\nWords: {}{}\nPOV: {}\n\nSynopsis\n{}\n\nPurpose\n{}\n\nGoal\n{}\n\nOutcome\n{}",
+        record.scene.title,
+        status,
+        record.actual_words,
+        record
+            .scene
+            .target_words
+            .map(|target| format!(" / {target} target"))
+            .unwrap_or_default(),
+        pov,
+        record.scene.synopsis,
+        record.scene.purpose,
+        record.scene.goal,
+        record.scene.outcome,
+    )
+}
+
 fn draw_scene_card_collection(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,

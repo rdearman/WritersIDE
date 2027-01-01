@@ -17,6 +17,31 @@ use std::collections::{BTreeMap, BTreeSet};
 use story_core::SceneId;
 use unicode_width::UnicodeWidthStr;
 
+pub(super) fn format_character_reference(character: &story_core::Character) -> String {
+    let mut lines = vec![format!("# {}", character.full_name)];
+    if character.preferred_name != character.full_name {
+        lines.push(format!("Preferred name: {}", character.preferred_name));
+    }
+    if !character.aliases.is_empty() {
+        lines.push(format!("Aliases: {}", character.aliases.join(", ")));
+    }
+    for (label, value) in [
+        ("Status", character.status.as_str()),
+        ("Description", character.description.as_str()),
+        ("Background", character.background.as_str()),
+        ("Goals", character.goals.as_str()),
+        ("Motivations", character.motivations.as_str()),
+        ("Secrets", character.secrets.as_str()),
+        ("Internal conflict", character.internal_conflict.as_str()),
+        ("External conflict", character.external_conflict.as_str()),
+    ] {
+        if !value.trim().is_empty() {
+            lines.push(format!("\n## {label}\n{value}"));
+        }
+    }
+    lines.join("\n")
+}
+
 pub(super) fn character_matrix_rows(s: &AppState) -> Vec<String> {
     let characters = s.app.list_characters().unwrap_or_default();
     if characters.is_empty() {

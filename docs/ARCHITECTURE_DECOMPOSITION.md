@@ -2520,3 +2520,17 @@ passed (1/1, 0.94 seconds; test-target compilation 1m17s). Production PTY
 passed (1/1, 179.71 seconds). The PTY is unusually slow and should not be
 repeated for routine changes that do not affect pane focus behavior. Formatting
 and scoped diff checks passed. No full T4 run or UAT package was started.
+
+### Character and scene-card reference projections
+
+Character dossier-to-reference text now lives with the character workspace
+projection, and scene-card reference text lives with Scene Cards rendering.
+Existing session lifecycle and pane-management callers use these owning
+modules; the service lookups and displayed fields are unchanged. This moves
+workspace presentation out of the composition root without creating another
+shared presentation layer.
+
+Focused test `scene_card_reference_follows_context_until_pinned_and_restores_mode`
+passed (1/1, 0.76 seconds). The terminal test target compiled serially in 1m28s.
+No production PTY or full T4 run was needed for this non-interactive projection
+move; no UAT package was started.

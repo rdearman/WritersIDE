@@ -150,6 +150,7 @@ mod backup_policy;
 mod buffer_workflow;
 mod character_detail_workflow;
 mod character_workspace_projection;
+use character_workspace_projection::format_character_reference;
 mod command_dispatch;
 mod command_palette;
 mod command_registry;
@@ -274,6 +275,7 @@ mod reference_pane;
 mod reference_workflow;
 mod revision_history;
 mod scene_cards_rendering;
+use scene_cards_rendering::format_scene_card;
 mod selection_dialogs;
 mod series_dialog_rendering;
 mod series_workflow;
@@ -27275,65 +27277,6 @@ fn format_conflict_review(
         output.push('\n');
     }
     output
-}
-
-fn format_character_reference(character: &story_core::Character) -> String {
-    let mut lines = vec![format!("# {}", character.full_name)];
-    if character.preferred_name != character.full_name {
-        lines.push(format!("Preferred name: {}", character.preferred_name));
-    }
-    if !character.aliases.is_empty() {
-        lines.push(format!("Aliases: {}", character.aliases.join(", ")));
-    }
-    for (label, value) in [
-        ("Status", character.status.as_str()),
-        ("Description", character.description.as_str()),
-        ("Background", character.background.as_str()),
-        ("Goals", character.goals.as_str()),
-        ("Motivations", character.motivations.as_str()),
-        ("Secrets", character.secrets.as_str()),
-        ("Internal conflict", character.internal_conflict.as_str()),
-        ("External conflict", character.external_conflict.as_str()),
-    ] {
-        if !value.trim().is_empty() {
-            lines.push(format!("\n## {label}\n{value}"));
-        }
-    }
-    lines.join("\n")
-}
-
-fn format_scene_card(app: &WriterApp, record: &story_storage::SceneRecord) -> String {
-    let statuses = app.list_manuscript_statuses().unwrap_or_default();
-    let status = manuscript_status_label(record.scene.status, &statuses);
-    let pov = record
-        .scene
-        .pov_character
-        .and_then(|id| {
-            app.get_character(id).ok().map(|character| {
-                if character.preferred_name.trim().is_empty() {
-                    character.full_name
-                } else {
-                    character.preferred_name
-                }
-            })
-        })
-        .unwrap_or_else(|| "—".into());
-    format!(
-        "Scene: {}\nStatus: {}\nWords: {}{}\nPOV: {}\n\nSynopsis\n{}\n\nPurpose\n{}\n\nGoal\n{}\n\nOutcome\n{}",
-        record.scene.title,
-        status,
-        record.actual_words,
-        record
-            .scene
-            .target_words
-            .map(|target| format!(" / {target} target"))
-            .unwrap_or_default(),
-        pov,
-        record.scene.synopsis,
-        record.scene.purpose,
-        record.scene.goal,
-        record.scene.outcome,
-    )
 }
 
 fn format_planning_board_markdown(
