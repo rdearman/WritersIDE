@@ -2718,6 +2718,20 @@ passed (1/1 each; 0.70 and 0.75 seconds; serial test-target compilation
 2m50s). Formatting and non-test compilation are checked. No full T4 run or UAT
 package was started.
 
+### Narrative-entity command workflow
+
+The character, relationship, location, plotline-association and story-issue
+branches of the legacy palette dispatcher now live in
+`narrative_entity_command_workflow.rs`. The adapter returns whether it handled
+the command, while retaining the existing `AppState` services and workspace
+transitions. This shortens the compatibility dispatcher without creating a
+second entity command implementation.
+
+Focused test `character_cast_supports_role_custom_category_and_alias_search_groups`
+passed (1/1; 0.93 s test execution; serial target build 55.45 s). The extraction
+has not yet received a production PTY check; no full T4 run or UAT package was
+started.
+
 ## Current measured checkpoint
 
 At pushed revision `86dbc6a8`, the terminal root is 30,732 lines / 1,304,551
