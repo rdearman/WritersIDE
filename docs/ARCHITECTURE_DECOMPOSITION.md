@@ -3419,16 +3419,16 @@ consumers cannot mutate the picker collection or owned fields directly.
 Routing, rendering, diagnostic reporting and test fixtures now use that typed
 boundary. This is intentionally a small ownership slice: pane
 registry, layout geometry and buffer identity remain owned by their existing
-types and were not mirrored into the new state. Serial `cargo check` passed in
-9.28 s. The layout picker workflow passed (1/1, 0.73 s); all six diagnostics
-unit tests passed (0.68 s). Prefix state tests passed (4/4), and the startup
-prefix PTY case passed. The layout picker test also verifies the rendered
-overlay title and a saved layout name. The nested screen PTY case most recently
-failed before the WIDE workflow because the sandbox denied binding its screen
-socket; an earlier run of that case passed. This is recorded as an
-environment-limited test, not as a clean repeated pass. The pane-prefix state
-tests and production diagnostic PTY passed in the earlier run. No full T4 run
-or UAT package was started.
+types and were not mirrored into the new state. The terminal check passed
+(9.28 s before removing a test-only accessor; cached check after that change
+was 0.32 s). The layout picker workflow passed (1/1, 0.81 s) and verifies the
+rendered overlay title and a saved layout name; all six diagnostics unit tests
+passed (0.68 s). Prefix state tests passed (4/4), and the startup prefix PTY
+case passed. The nested screen PTY case most recently failed before the WIDE
+workflow because the sandbox denied binding its screen socket; an earlier run
+of that case passed. This is recorded as an environment-limited test, not as a
+clean repeated pass. The pane-prefix state tests and production diagnostic PTY
+passed in the earlier run. No full T4 run or UAT package was started.
 
 ### AppState ownership boundary — active architectural work
 
