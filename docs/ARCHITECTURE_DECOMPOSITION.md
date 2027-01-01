@@ -3144,3 +3144,13 @@ existing undo path. `cargo check -p writers-ide-terminal` passed in 5.80 s;
 both focused identity and persistence tests passed (2/2, 1.48 s) after a
 serial test-target rebuild (1m54s). Formatting passed. No full T4 run or UAT
 package was started.
+
+### Snapshot restoration workflow
+
+Request and confirmation handling for restoring changed snapshot hunks or a
+whole scene now resides in `revision_history.rs` with snapshot diff and hunk
+mapping. The existing application restore service still owns the persisted
+mutation and snapshot safeguards. The focused buffer-refresh regression passed
+(1/1; 0.81 s), as did the production PTY whole-document restore confirmation
+workflow (1/1; 8.95 s). Serial `cargo check` passed in 20.02 s, and formatting
+passed. No full T4 run or UAT package was started.
