@@ -3220,3 +3220,14 @@ application services. Serial `cargo check` passed in 8.83 s; eight focused
 refresh-related unit regressions passed (8/8; 6.24 s) after a 2m24s serial
 test-target rebuild. Formatting passed. No full T4 run or UAT package was
 started.
+
+### Live manuscript word-count policy
+
+Current project/session word totals, scene and content-unit live counts, and
+per-scene counting policy selection now reside in `writing_statistics.rs`.
+These helpers continue to read registered buffer identities and delegate word
+semantics to `story_core`. Serial `cargo check` passed in 8.70 s; the project
+word-count policy workflow and focused pane identity/live-count tests passed
+(1/1 each; 0.68 and 0.75 s) after a 2m23s serial test-target rebuild. The
+first filter matched zero tests and is not counted as verification. Formatting
+passed. No full T4 run or UAT package was started.
