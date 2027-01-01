@@ -8936,6 +8936,9 @@ impl AppState {
         if self.dispatch_legacy_series_command(cmd)? {
             return Ok(());
         }
+        if self.dispatch_grammar_settings_command(cmd)? {
+            return Ok(());
+        }
         if cmd == "analytics-export" {
             if self.workspace != Workspace::Analytics {
                 self.switch(Workspace::Analytics);
@@ -11269,145 +11272,6 @@ impl AppState {
             } else {
                 rows.join(" | ")
             };
-        } else if cmd == "grammar-rules" {
-            self.open_grammar_rules_dialog()?;
-            return Ok(());
-        } else if cmd == "grammar-settings" || cmd.starts_with("grammar-settings ") {
-            let mut config = self.app.proofreading_config()?;
-            let mut parts = cmd.split_whitespace().skip(1);
-            let Some(category) = parts.next() else {
-                self.open_grammar_provider_dialog()?;
-                return Ok(());
-            };
-            let category = category.to_owned();
-            let Some(action) = parts.next() else {
-                return Err("usage: grammar-settings CATEGORY on|off|severity LEVEL | grammar-settings exclude add|remove TERM".into());
-            };
-            if category == "engine" {
-                config.grammar.provider = match action {
-                    "harper" => story_analysis::GrammarProviderKind::Harper,
-                    "languagetool" => story_analysis::GrammarProviderKind::LanguageTool,
-                    _ => return Err("use grammar-settings engine harper|languagetool".into()),
-                };
-                self.app.save_proofreading_config(&config)?;
-                self.message = match config.grammar.provider {
-                    story_analysis::GrammarProviderKind::Harper => {
-                        "Grammar provider set to embedded Harper".into()
-                    }
-                    story_analysis::GrammarProviderKind::LanguageTool => format!(
-                        "Grammar provider set to local LanguageTool at {} · manuscript text stays on this computer",
-                        config.grammar.language_tool_endpoint
-                    ),
-                };
-            } else if category == "endpoint" {
-                let endpoint = action;
-                story_analysis::LanguageToolGrammarProvider::new(endpoint)?;
-                config.grammar.language_tool_endpoint = endpoint.to_owned();
-                self.app.save_proofreading_config(&config)?;
-                self.message = format!("Local LanguageTool endpoint saved: {endpoint}");
-            } else if category == "rule" {
-                let rule = action.to_owned();
-                let enabled = match parts.next() {
-                    Some("on") => true,
-                    Some("off") => false,
-                    _ => return Err("use grammar-settings rule RULE_ID on|off".into()),
-                };
-                if config.grammar.provider == story_analysis::GrammarProviderKind::Harper
-                    && !story_analysis::harper_rule_names().contains(&rule)
-                {
-                    return Err(format!("unknown Harper rule: {rule}").into());
-                }
-                config.grammar.rule_overrides.insert(rule.clone(), enabled);
-                self.app.save_proofreading_config(&config)?;
-                self.message = format!(
-                    "Harper rule {rule} {}",
-                    if enabled { "enabled" } else { "disabled" }
-                );
-            } else if category == "background" {
-                config.grammar.background_enabled = match action {
-                    "on" => true,
-                    "off" => false,
-                    _ => return Err("use grammar-settings background on|off".into()),
-                };
-                self.app.save_proofreading_config(&config)?;
-                self.message = format!(
-                    "Background grammar checks {} · run after a scene is saved",
-                    if config.grammar.background_enabled {
-                        "on"
-                    } else {
-                        "off"
-                    }
-                );
-            } else if category == "compile" {
-                config.grammar.compile_enabled = match action {
-                    "on" => true,
-                    "off" => false,
-                    _ => return Err("use grammar-settings compile on|off".into()),
-                };
-                self.app.save_proofreading_config(&config)?;
-                self.message = format!(
-                    "Compile-time grammar checks {}",
-                    if config.grammar.compile_enabled {
-                        "on"
-                    } else {
-                        "off"
-                    }
-                );
-            } else if category == "exclude" {
-                let operation = action;
-                let term = parts.collect::<Vec<_>>().join(" ");
-                if term.trim().is_empty() {
-                    return Err("excluded term cannot be empty".into());
-                }
-                match operation {
-                    "add" => {
-                        config.grammar.excluded_terms.insert(term.clone());
-                    }
-                    "remove" => {
-                        config
-                            .grammar
-                            .excluded_terms
-                            .retain(|existing| !existing.eq_ignore_ascii_case(&term));
-                    }
-                    _ => return Err("operation must be add or remove".into()),
-                }
-                self.app.save_proofreading_config(&config)?;
-                self.message = format!("Proofreading exclusion {}: {term}", operation);
-            } else {
-                let setting = config
-                    .grammar
-                    .categories
-                    .get_mut(&category)
-                    .ok_or_else(|| format!("unknown grammar category: {category}"))?;
-                match action {
-                    "on" => setting.enabled = true,
-                    "off" => setting.enabled = false,
-                    "severity" => {
-                        let level = parts.next().ok_or(
-                            "provide severity: error, warning, information, suggestion, or off",
-                        )?;
-                        if !matches!(
-                            level,
-                            "error" | "warning" | "information" | "suggestion" | "off"
-                        ) {
-                            return Err("invalid severity".into());
-                        }
-                        setting.severity = level.to_owned();
-                        if level == "off" {
-                            setting.enabled = false;
-                        }
-                    }
-                    _ => return Err("action must be on, off, or severity".into()),
-                }
-                let enabled = setting.enabled;
-                let severity = setting.severity.clone();
-                self.app.save_proofreading_config(&config)?;
-                self.message = format!(
-                    "Grammar category {category}: {} ({}) · saved",
-                    if enabled { "on" } else { "off" },
-                    severity
-                );
-            }
         } else if cmd == "grammar-check" || cmd.starts_with("grammar-check ") {
             let scope = cmd.split_whitespace().nth(1).unwrap_or("current");
             let chapter_id = scope

@@ -3110,3 +3110,14 @@ and the real PTY first-pane read-only workflow passed (1/1; 19.18 s). The
 serial test-target rebuild took 1m15s; serial `cargo check` passed in 18.24 s
 and formatting passed. No full T4 run or UAT package was started. `main.rs` is
 21,644 lines and `file_browser_workflow.rs` is 637 lines.
+
+### Grammar settings command lifecycle
+
+Grammar rule listing and provider/category configuration command handling now
+reside in `proofreading_workflow.rs` beside the provider and review lifecycle.
+The shared command registry and visible Review-menu route are unchanged. The
+project-persistence settings test passed (1/1; 10.34 s), and the production
+Review-menu grammar-settings PTY workflow passed (1/1; 12.12 s). The serial
+test-target rebuild took 2m15s; serial `cargo check` passed in 21.38 s and the
+formatter check passed. No full T4 run or UAT package was started. `main.rs`
+is 21,508 lines and `proofreading_workflow.rs` is 1,752 lines.
