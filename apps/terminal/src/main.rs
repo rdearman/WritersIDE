@@ -1821,15 +1821,6 @@ enum FileBrowserPurpose {
 }
 
 #[derive(Clone, Debug)]
-struct PictureReplacementTarget {
-    buffer_id: String,
-    range: std::ops::Range<usize>,
-    original: String,
-    alt_text: String,
-    title: Option<String>,
-}
-
-#[derive(Clone, Debug)]
 struct FileBrowserState {
     save_buffer_id: Option<String>,
     close_buffer_after_save: Option<bool>,
@@ -1837,7 +1828,7 @@ struct FileBrowserState {
     /// the eventual reference open to whichever pane happens to be focused
     /// when the browser closes.
     target_pane_id: Option<u64>,
-    picture_replacement: Option<PictureReplacementTarget>,
+    picture_replacement: Option<picture_edit_workflow::PictureReplacementTarget>,
     restore_archive: Option<PathBuf>,
     purpose: FileBrowserPurpose,
     /// Set only by File → Print. Ordinary Compile/Export always covers the

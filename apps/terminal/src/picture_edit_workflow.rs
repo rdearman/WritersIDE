@@ -2,6 +2,15 @@
 
 use super::*;
 
+#[derive(Clone, Debug)]
+pub(super) struct PictureReplacementTarget {
+    pub(super) buffer_id: String,
+    pub(super) range: std::ops::Range<usize>,
+    pub(super) original: String,
+    pub(super) alt_text: String,
+    pub(super) title: Option<String>,
+}
+
 impl AppState {
     fn picture_alt_edit_target(&self) -> Option<(String, std::ops::Range<usize>)> {
         let buffer = self.focused_registered_buffer()?;

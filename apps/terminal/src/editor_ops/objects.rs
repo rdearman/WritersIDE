@@ -1,5 +1,6 @@
 //! AppState editor operations grouped by author-facing responsibility.
 
+use crate::picture_edit_workflow::PictureReplacementTarget;
 use crate::*;
 
 pub(crate) fn parse_table_dimensions(input: &str) -> Result<(usize, usize), &'static str> {

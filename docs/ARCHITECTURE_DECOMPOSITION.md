@@ -3176,12 +3176,14 @@ package was started.
 ### Semantic picture editing
 
 Cursor-to-image targeting, alternative-text editing and replacement-target
-resolution now reside in `picture_edit_workflow.rs`. The terminal state keeps
-the existing replacement preview type, and all edits continue through the
-shared semantic editor replacement and undo path. Serial `cargo check` passed
-in 6.96 s; the focused alternative-text and single-undo regression passed
-(1/1; 0.71 s) after a 1m33s serial test-target rebuild. Formatting passed. No
-full T4 run or UAT package was started.
+resolution and the replacement-target type now reside in
+`picture_edit_workflow.rs`; the file-browser state stores that subsystem-owned
+type. All edits continue through the shared semantic editor replacement and
+undo path. The initial serial `cargo check` passed in 6.96 s and the focused
+alternative-text regression passed (1/1; 0.71 s). After moving type ownership,
+serial `cargo check` passed in 21.60 s and the same test passed (1/1; 0.76 s)
+after a 2m57s test-target rebuild. Formatting passed. No full T4 run or UAT
+package was started.
 
 ### Snippet expansion
 
