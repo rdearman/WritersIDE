@@ -1481,3 +1481,21 @@ production PTY `production_pty_creates_and_saves_a_new_external_text_document`
 passed 1/1 in 10.97 seconds after a 1m02s test binary build; the Save As
 folder workflow `save_as_new_folder_is_separate_cancellable_and_uses_the_project_title`
 passed 1/1 in 26.25 seconds. No full T4 run or UAT package was started.
+
+### Context help projection and overlay extraction
+
+Contextual help content generation and its overlay renderer now live in
+`help_rendering.rs`. The module reads the existing command registry, effective
+shortcut resolver, current menu and pane/workspace state; it does not define a
+parallel command/help catalogue. Existing application dispatch still creates
+and closes the same `HelpPanel`, while the workspace compositor calls the
+extracted renderer. This is a UI responsibility boundary, not a change to help
+content or navigation behaviour.
+
+`main.rs` is 47,951 lines and `help_rendering.rs` is 367 lines. Serial
+`CARGO_BUILD_JOBS=1 cargo check --locked --offline -p writers-ide-terminal`
+passed in 8.11 seconds. The existing author-visible rendering regression
+`tests::interaction_and_commands::help_overlay_routes_to_menu_without_consuming_plain_slash`
+passed 1/1; test-binary compilation took 58.97 seconds and execution took 0.71
+seconds. Targeted rustfmt check took 2.32 seconds and peaked at 157,940 KiB RSS.
+No full T4 run or UAT package was started.
