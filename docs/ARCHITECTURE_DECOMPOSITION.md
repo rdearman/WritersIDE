@@ -899,6 +899,31 @@ after the new assertion showed the existing top-level command dispatcher
 intercepts that chord; no behavior was changed in response. No full T4 run was
 started.
 
+### File browser, key handling and print workflow extraction
+
+The file browser's project open/save, Save As, project-copy and export setup
+methods now live in `file_browser_workflow.rs`; browser key dispatch is in
+`file_browser_key.rs`; and print-scope capture and printer submission setup are
+in `print_workflow.rs`. The printer process remains behind the existing
+`external_process` service. This keeps filesystem dialogue interaction and
+print orchestration out of the composition root without adding a second
+persistence or process layer.
+
+The extracted handlers still operate on shared `AppState`; this is an
+incremental responsibility boundary, not a claim that file-browser policy is
+fully independent of terminal state. The largest new module is the key handler
+at 1,615 lines and remains a candidate for smaller purpose-specific handlers
+once their state transitions can be separated without changing behavior.
+
+At this checkpoint `main.rs` is 56,250 lines; the three modules are 390, 1,615
+and 180 lines. `rustfmt --check --edition 2024` over those four files passed in
+about 1.2 seconds with 162,440 KiB peak RSS. Serial terminal `cargo check
+--locked --offline -p writers-ide-terminal` passed. Production PTY workflows
+for creating/saving an external text document and cancelling/retrying Save As
+into a new folder passed 1/1 each (7.96 s and 14.45 s). No full T4 run or UAT
+package was started. The formatting measurement is a current bounded sample;
+it does not establish the cause of the historical rustfmt OOM.
+
 ### Semantic table editing extraction
 
 Markdown table parsing, cursor-to-cell/table context resolution, table-row
