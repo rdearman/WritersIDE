@@ -998,3 +998,19 @@ opening the Characters menu (`pty_smoke.py` assertion at line 2603). This is a
 workflow/precondition failure requiring separate investigation; it is not
 counted as plugin acceptance or attributed to this extraction. No full T4 run
 was started.
+
+### Registered command execution extraction
+
+The main `dispatch_registered_with_args` action-effect match now lives in
+`command_dispatch.rs`. Menu/key event routing remains in `main.rs`; the
+extracted module owns the effect selected by the stable `CommandAction`,
+including project lifecycle, editing, outline, publication, pane and review
+commands. It imports the action vocabulary and shared helpers explicitly.
+This remains a broad dispatcher and still coordinates many `AppState` use
+cases, but it is now separable from event decoding and menu rendering; further
+splitting should follow coherent action families and use-case boundaries.
+
+Verification: terminal `cargo check --locked --offline -p
+writers-ide-terminal` passed. Command-palette selection/dispatch unit coverage
+passed 1/1, and the production PTY date/time insertion through the menu with
+persistence passed 1/1 (7.55 s). No full T4 run was started.
