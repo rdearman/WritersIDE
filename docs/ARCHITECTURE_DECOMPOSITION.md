@@ -1025,6 +1025,22 @@ test passed 1/1. The production PTY authoring workflow for creating, editing
 and persisting a character profile passed 1/1 in 60.61 s. This is targeted
 workflow evidence, not human acceptance. No full T4 run was started.
 
+### Outline movement workflow extraction
+
+Outline movement destination resolution, mixed structural sibling movement,
+selection-preserving movement and outline depth actions now live alongside
+creation, duplication and conversion operations in `outline_operations.rs`.
+The existing `WriterApp` structural services remain authoritative for stored
+hierarchy changes; this module owns terminal selection and reveal behavior.
+`main.rs` is 53,022 lines and `outline_operations.rs` is 1,243 lines. The
+outline module is above the preferred size, but its methods share the same
+selection/movement policy and are not split into arbitrary files yet.
+
+Serial terminal check passed. The focused outline creation/movement unit test
+passed 1/1. The production PTY for moving a selected Chapter block across a
+Section boundary with Undo/Redo passed 1/1 in 7.68 s. No full T4 run was
+started.
+
 ### Semantic table editing extraction
 
 Markdown table parsing, cursor-to-cell/table context resolution, table-row
