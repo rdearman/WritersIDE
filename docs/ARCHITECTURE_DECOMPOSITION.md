@@ -380,3 +380,25 @@ unit tests passed, and the production PTY journey
 `production_pty_character_authoring_workflow_is_discoverable_and_persistent`
 passed again on the post-render-extraction source (60.47 s). No full workspace
 regression or UAT package was run.
+
+### Reference Library pane rendering extraction
+
+The Reference Library pane's terminal presentation moved to
+`apps/terminal/src/reference_pane.rs` (126 lines). Its source text, per-pane
+buffer, annotations and selection are still resolved from the canonical
+`AppState` and `WriterApp`; no duplicate buffer or reference model was added.
+The composition root retains workspace routing and calls this renderer for the
+appropriate pane. The module depends on a small explicit set of pane, rendering
+and text-projection helpers.
+
+Formatting and `cargo check --locked --offline -p writers-ide-terminal`
+passed. `reading_render_styles_notes_and_ignores_stale_annotations` passed.
+The production PTY journey
+`production_pty_independent_pane_buffers_external_reference_and_focus_workflow`
+passed, confirming the reference pane remained compatible with the full
+independent-pane/clipboard/save/quit author path. It took 215.94 seconds in
+this environment (including its production PTY interactions); this duration
+is recorded to avoid treating the case as a hang or repeating it unnecessarily.
+No full T4 suite or UAT package was run.
+
+At this checkpoint `main.rs` is 74,148 lines / 3,096,866 bytes.
