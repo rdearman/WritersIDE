@@ -1582,3 +1582,18 @@ cleanup. Existing regressions `tests::analytics::analytics_semantic_media_counts
 and `tests::analytics::analytics_pov_distribution_reports_each_character_and_unassigned_scenes`
 passed 1/1 each; test compilation took 2m08s and the executions took 0.00s and
 1.23s. No full T4 run or UAT package was started.
+
+### Structural progress and word-budget analytics extraction
+
+Chapter progress, scene length and purpose, and hierarchical planned-vs-actual
+word-budget projections now live in `analytics_structure_reports.rs`. These
+functions reuse the current scene datasets, outline hierarchy and budget
+allocation records. They remain report projections; the allocation engine and
+persistence are unchanged.
+
+`main.rs` is 45,085 lines and `analytics_structure_reports.rs` is 411 lines.
+Serial terminal cargo check passed in 21.48 seconds. Existing regressions
+`tests::analytics::analytics_hierarchical_word_budget_counts_descendants_and_modes`
+and `tests::analytics::scene_length_report_uses_live_word_counts_and_handles_empty_manuscripts`
+passed 1/1 each; test compilation took 1m35s and executions took 0.70s and
+0.00s. No full T4 run or UAT package was started.
