@@ -800,3 +800,19 @@ Verification: terminal `cargo check` passed. The spelling-focused unit group
 passed 13/13; proofreading identity/rebase/render tests passed 5/5. Production
 PTY grammar correction and spelling correction/reopen workflows passed 2/2
 (35.44 s combined). No full T4 run was started.
+
+### Pane ownership, activity, and reference lifecycle extraction
+
+The terminal's focus decisions, application-temporary activity retirement,
+linked scene metadata and character references, pane buffer opening, and
+reference-window layout mutations now reside in `pane_management.rs` with the
+existing pane lifecycle operations. This keeps identity and origin-pane
+transitions together. The root still owns menu/command dispatch, while these
+methods continue to mutate the single `AppState`; further narrowing of that
+stateful interface remains necessary and this is not yet an independent pane
+service.
+
+Verification: terminal `cargo check` passed. The focused temporary-pane
+lifecycle and linked Scene Metadata identity tests passed (2/2). The production
+PTY workflow `production_pty_independent_pane_buffers_external_reference_and_focus_workflow`
+passed in 188.79 s. Full T4 was not run.
