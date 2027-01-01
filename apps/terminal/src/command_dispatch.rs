@@ -5,8 +5,10 @@
 
 use crate::diagnostics;
 use crate::{
-    AppState, BulkSceneAssociationField, CommandAction, FileBrowserPurpose, HelpPanel, TableEdit,
-    Workspace, command_by_id, focused_workspace, load_replace_undo, parse_processing_stages,
+    AnalyticsReportDialog, AppState, BulkSceneAssociationField, CommandAction, FileBrowserPurpose,
+    HelpPanel, TableEdit, UnicodeInspectionScope, Workspace, command_by_id, focused_workspace,
+    load_replace_undo, parse_processing_stages, report_filter_choices, report_scope_choices,
+    report_scope_labels,
 };
 use std::time::Instant;
 
@@ -591,6 +593,169 @@ impl AppState {
                 )?;
             }
         }
+        Ok(())
+    }
+    pub(super) fn dispatch_registered_command_id(
+        &mut self,
+        command_id: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.dispatch_registered_command_id_with_args(command_id, None)
+    }
+    pub(super) fn dispatch_registered_command_id_with_args(
+        &mut self,
+        command_id: &str,
+        arguments: Option<&str>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        diagnostics::command(
+            command_id,
+            "command-id",
+            "dispatch_registered_command_id_with_args",
+        );
+        if command_id == "plugin.manager" {
+            self.open_plugin_manager();
+            self.record_recent_command(command_id);
+            return Ok(());
+        }
+        if command_id == "plugin.run-command" {
+            self.open_plugin_command_picker();
+            self.record_recent_command(command_id);
+            return Ok(());
+        }
+        if matches!(
+            command_id,
+            "chronology.story-start"
+                | "chronology.deadline"
+                | "chronology.active-deadline"
+                | "writing.goal-create"
+                | "event.create-timed"
+                | "event.edit-time"
+        ) && arguments.is_none()
+        {
+            self.start_series_form(command_id)?;
+            self.record_recent_command(command_id);
+            return Ok(());
+        }
+        if command_id == "analysis.spellcheck" {
+            let scope = match arguments.unwrap_or("current").trim() {
+                "" | "current" => UnicodeInspectionScope::CurrentDocument,
+                "branch" => UnicodeInspectionScope::SelectedBranch,
+                "manuscript" => UnicodeInspectionScope::EntireManuscript,
+                _ => return Err("Choose spelling scope: current, branch, or manuscript".into()),
+            };
+            self.start_spelling_review(scope)?;
+            self.record_recent_command(command_id);
+            return Ok(());
+        }
+        if command_id == "edit.preferences" && arguments.is_none() {
+            self.open_editor_preferences_dialog();
+            return Ok(());
+        }
+        if command_id == "analysis.report-builder" && arguments.is_none() {
+            self.analytics_report_dialog = Some(AnalyticsReportDialog::Builder {
+                name: String::new(),
+                previous_name: None,
+                dimension: story_analysis::report_builder::ReportDimension::Plotline,
+                cross_tab_by: None,
+                measure: story_analysis::report_builder::ReportMeasure::SceneCount,
+                scope_choices: report_scope_choices(&self.app)?,
+                scope_node_id: None,
+                publication_profile_name: None,
+                scope_index: 0,
+                filters: report_filter_choices(&self.app)?,
+                selected_filters: Vec::new(),
+                filter_index: 0,
+                focus: 0,
+            });
+            self.message =
+                "Report Builder · group, optional cross-tab and filters · Ctrl+S saves and runs"
+                    .into();
+            return Ok(());
+        }
+        if command_id == "analysis.saved-reports" && arguments.is_none() {
+            let reports = self.app.list_analysis_report_definitions()?;
+            if reports.is_empty() {
+                self.message = "No saved reports · use Analysis → Report Builder first".into();
+            } else {
+                self.analytics_report_dialog = Some(AnalyticsReportDialog::Saved {
+                    scope_labels: report_scope_labels(&self.app, &reports)?,
+                    reports,
+                    selected: 0,
+                    confirm_delete: false,
+                });
+            }
+            return Ok(());
+        }
+        if command_id == "scene.create" && arguments.is_none() {
+            return self.start_scene_creation();
+        }
+        if command_id == "scene.move" && arguments.is_none() {
+            return self.start_scene_move();
+        }
+        if command_id == "scene.open" && arguments.is_none() {
+            return self.open_selected_outline_item();
+        }
+        if command_id == "document.open-selected-continuous" && arguments.is_none() {
+            return self.open_selected_continuous_items();
+        }
+        if command_id == "scene.rename" && arguments.is_none() {
+            self.start_scene_rename();
+            return Ok(());
+        }
+        if command_id == "document.delete-selected" && arguments.is_none() {
+            return self.delete_selected_outline_item();
+        }
+        if command_id == "scene.field" && arguments.is_none() {
+            self.open_scene_planning_field_picker();
+            return Ok(());
+        }
+        if self.workspace == Workspace::Cards
+            && matches!(command_id, "outline.move-up" | "outline.move-down")
+        {
+            return self.move_selected_outline_entry(command_id == "outline.move-down");
+        }
+        if command_id == "edit.snippet-insert" && arguments.is_none() {
+            self.open_snippet_chooser();
+            return Ok(());
+        }
+        if command_id == "edit.snippet-list" && arguments.is_none() {
+            self.dispatch_registered(CommandAction::OpenCommandPalette)?;
+            if let Some(palette) = self.command_palette.as_mut() {
+                palette.query = "snippet".into();
+                palette.selected = 0;
+                palette.exclude_command_id = Some("edit.snippet-list");
+            }
+            self.message = "Manage snippets · choose a project or personal snippet command".into();
+            return Ok(());
+        }
+        let command = command_by_id(command_id)
+            .ok_or_else(|| format!("registered command disappeared: {command_id}"))?;
+        if let Some(reason) = self.command_disabled_reason(command) {
+            diagnostics::rejected(reason);
+            self.message = format!("{} unavailable: {reason}", command.label);
+            return Ok(());
+        }
+        if command_id == "analysis.thesaurus" && arguments.is_none() {
+            if let Some(selection) = self.selected_text().filter(|text| !text.trim().is_empty()) {
+                self.execute_legacy_palette_command(&format!("thesaurus {}", selection.trim()))?;
+            } else if let Some(word) = self.word_at_cursor() {
+                self.execute_legacy_palette_command(&format!("thesaurus {word}"))?;
+            } else {
+                self.prompt_for_registered_command(command)?;
+            }
+        } else if command.takes_arguments && arguments.is_none() {
+            self.prompt_for_registered_command(command)?;
+        } else if command.action == CommandAction::LegacyPalette {
+            self.dispatch_registered_with_args(
+                command.action,
+                arguments.or(command.palette_prefix),
+            )?;
+        } else {
+            self.dispatch_registered_with_args(command.action, arguments)?;
+        }
+        if command_id == "view.cards" {
+            self.record_tutorial_action("cards");
+        }
+        self.record_recent_command(command.id);
         Ok(())
     }
 }

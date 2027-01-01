@@ -899,6 +899,23 @@ after the new assertion showed the existing top-level command dispatcher
 intercepts that chord; no behavior was changed in response. No full T4 run was
 started.
 
+### Command-ID routing extraction
+
+The command-ID entry points (including argument-aware dispatch and special
+routes for proofreading, reports, project operations and registered actions)
+now live in `command_dispatch.rs` with the existing action dispatcher. The
+terminal composition root no longer owns these forwarding/selection methods;
+the action registry and behavior remain unchanged. The dispatcher is 761
+lines and `main.rs` is 52,732 lines.
+
+Serial terminal check passed, as did the focused command-palette action
+dispatch unit test (1/1). The production Publish-menu PTY failed before it
+invoked the extracted command route: its script searched for the old menu text
+“Heading and Contents for Selected Item”, while the rendered UI offers
+“Publication Settings for Selected Item…”. This is recorded as a pre-existing
+test/UI label mismatch outside the moved command-ID route. No menu label or
+test was changed, and no full T4 run was started.
+
 ### File browser, key handling and print workflow extraction
 
 The file browser's project open/save, Save As, project-copy and export setup
