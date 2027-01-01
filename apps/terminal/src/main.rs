@@ -221,6 +221,7 @@ use planning_board_interaction::planning_world_to_canvas;
 use planning_board_interaction::{handle_planning_board_mouse, planning_board_bounds};
 mod pane_registry;
 mod pane_rendering;
+use pane_rendering::pane_frame;
 mod plugin_commands;
 #[cfg(test)]
 use plugin_commands::plugin_permission_review_message;
@@ -25562,38 +25563,6 @@ fn outline_word_budget_badge(
         })
         .unwrap_or_else(|| "—".into());
     format!("[{actual} / {target}]")
-}
-
-fn file_browser_region_block(title: &'static str, focused: bool) -> Block<'static> {
-    Block::default()
-        .title(format!(" {title} "))
-        .borders(Borders::ALL)
-        .border_type(if focused {
-            BorderType::Double
-        } else {
-            BorderType::Plain
-        })
-        .border_style(if focused {
-            Style::default().fg(Color::Cyan)
-        } else {
-            Style::default()
-        })
-}
-
-fn pane_frame(number: u8, title: &str, focused: bool) -> Block<'static> {
-    Block::default()
-        .title(format!(" Pane {number} · {title} "))
-        .borders(Borders::ALL)
-        .border_type(if focused {
-            BorderType::Double
-        } else {
-            BorderType::Plain
-        })
-        .border_style(if focused {
-            Style::default().fg(Color::Cyan)
-        } else {
-            Style::default()
-        })
 }
 
 fn draw_search_workspace(

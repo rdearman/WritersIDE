@@ -2505,3 +2505,18 @@ create/select/open (1/1, 1.42 seconds), and proposal status/evidence rows
 (1/1, 0.61 seconds). The shared test target compiled serially in 1m13s.
 Formatting and scoped diff checks passed. No full T4 run or UAT package was
 started.
+
+### Shared pane framing ownership
+
+The focus-sensitive pane border/style builder now belongs to
+`pane_rendering.rs`; file-browser region framing belongs to
+`file_dialog_rendering.rs`. Workspace, editor, reference and character views
+continue using the same double-border focus treatment through the pane
+renderer.
+
+Focused unit `pane_frames_follow_keyboard_focus_and_survive_narrow_viewports`
+passed (1/1, 0.94 seconds; test-target compilation 1m17s). Production PTY
+`production_pty_independent_pane_buffers_external_reference_and_focus_workflow`
+passed (1/1, 179.71 seconds). The PTY is unusually slow and should not be
+repeated for routine changes that do not affect pane focus behavior. Formatting
+and scoped diff checks passed. No full T4 run or UAT package was started.

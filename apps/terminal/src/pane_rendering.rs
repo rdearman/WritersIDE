@@ -831,3 +831,19 @@ pub(super) fn revision_diff_view(state: &AppState, pane: &PaneState) -> Option<R
     };
     Some(RevisionDiffView { lines, title })
 }
+
+pub(super) fn pane_frame(number: u8, title: &str, focused: bool) -> Block<'static> {
+    Block::default()
+        .title(format!(" Pane {number} · {title} "))
+        .borders(Borders::ALL)
+        .border_type(if focused {
+            BorderType::Double
+        } else {
+            BorderType::Plain
+        })
+        .border_style(if focused {
+            Style::default().fg(Color::Cyan)
+        } else {
+            Style::default()
+        })
+}

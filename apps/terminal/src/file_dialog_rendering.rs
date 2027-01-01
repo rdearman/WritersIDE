@@ -2,6 +2,22 @@
 
 use super::*;
 
+pub(super) fn file_browser_region_block(title: &'static str, focused: bool) -> Block<'static> {
+    Block::default()
+        .title(format!(" {title} "))
+        .borders(Borders::ALL)
+        .border_type(if focused {
+            BorderType::Double
+        } else {
+            BorderType::Plain
+        })
+        .border_style(if focused {
+            Style::default().fg(Color::Cyan)
+        } else {
+            Style::default()
+        })
+}
+
 pub(super) fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(browser) = s.file_browser.as_ref() else {
         return;
