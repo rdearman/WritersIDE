@@ -3031,3 +3031,17 @@ deletion/recovery workflow passed (1/1; 8.01 s). The serial test-target
 rebuild took 1m48s, serial `cargo check` passed in 15.41 s, and the formatter
 check passed. No full T4 run or UAT package was started. `main.rs` is 23,165
 lines and `outline_removal_workflow.rs` is 773 lines.
+
+### Manuscript opening and scene selection
+
+Opening selected Outline items, scenes reached from Timeline, chapter prose,
+and assembly drafts now resides in `manuscript_open_workflow.rs`. The module
+uses the existing pane/buffer registration and persistence services; it does
+not create a second document-opening path. Focused test
+`selected_structural_subtrees_open_once_in_manuscript_order` passed (1/1;
+0.72 s), and production PTY test
+`selected_scenes_open_as_continuous_view_through_outline_menu_in_a_real_pty`
+passed (1/1; 10.05 s). The serial test-target rebuild took 2m24s, serial
+`cargo check` passed in 22.54 s, and the formatter check passed. No full T4
+run or UAT package was started. `main.rs` is 22,500 lines and
+`manuscript_open_workflow.rs` is 675 lines.
