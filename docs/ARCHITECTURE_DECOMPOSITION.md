@@ -1721,6 +1721,17 @@ identity preservation and nested-section conversion tests passed (0.78, 0.72
 and 0.70 seconds); test compilation took 27.23 seconds. Formatting check
 passed. No full T4 run or UAT package was started.
 
+### Reading annotations and reference navigation
+
+Reading passage selection, annotation/bookmark listing, terminology listing
+and jumps to saved annotations or bookmarks now reside in
+`reference_workflow.rs`. These operations continue to use the pane-local
+reading document and byte offset. The existing author workflow covering
+annotation display, jump highlighting, bookmarks and bookmark navigation
+passed (1/1; 0.63 s) after a serial test-target rebuild (1m48s); serial
+`cargo check` passed in 5.43 s and formatting passed. No full T4 run or UAT
+package was started.
+
 ### Write or Die dialogue routing extraction
 
 Input handling for challenge setup, recovered-draft selection and recovered-

@@ -218,6 +218,59 @@ impl AppState {
         };
         Ok(())
     }
+    pub(super) fn jump_reading(&mut self, offset: u64) -> Result<(), Box<dyn std::error::Error>> {
+        let byte = usize::try_from(offset)?;
+        let text = self.reading_text();
+        let scroll = text
+            .get(..byte)
+            .ok_or("reading position is outside the text or splits a UTF-8 character")?
+            .matches('\n')
+            .count();
+        self.set_reading_offset(offset);
+        self.set_reading_scroll(scroll);
+        self.set_reading_focus(true);
+        self.switch(Workspace::Reading);
+        Ok(())
+    }
+
+    pub(super) fn create_reading_selection(
+        &mut self,
+        kind: &str,
+        body: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let id = self
+            .focused_reading_document()
+            .ok_or("open a reading document first")?;
+        let start = self
+            .reading_selection_start()
+            .ok_or("press v at the passage start first")?;
+        let reading_offset = self.reading_offset();
+        let a = start.min(reading_offset) as usize;
+        let b = start.max(reading_offset) as usize;
+        if a == b {
+            return Err("move the reading cursor to select a non-empty passage".into());
+        }
+        let text = self.reading_text();
+        let quote = text
+            .get(a..b)
+            .ok_or("selection does not align with UTF-8 text boundaries")?
+            .to_owned();
+        self.app.create_reading_annotation(
+            id,
+            &story_core::ReadingAnnotationDraft {
+                kind: kind.into(),
+                start_byte: a as u64,
+                end_byte: b as u64,
+                quote,
+                body: body.into(),
+                prefix_context: String::new(),
+                suffix_context: String::new(),
+            },
+        )?;
+        self.set_reading_selection_start(None);
+        self.message = format!("{kind} saved for selected passage");
+        Ok(())
+    }
 }
 
 impl AppState {
@@ -429,6 +482,79 @@ impl AppState {
                     self.open_reading_selected()?;
                 }
             }
+        } else if cmd == "annotations" {
+            let id = self
+                .focused_reading_document()
+                .ok_or("open a reading document first")?;
+            self.message = self
+                .app
+                .list_reading_annotations(id)?
+                .into_iter()
+                .enumerate()
+                .map(|(index, annotation)| {
+                    format!(
+                        "{index}: {} [{}] {}",
+                        annotation.kind, annotation.state, annotation.quote
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+        } else if cmd == "bookmarks" {
+            let id = self
+                .focused_reading_document()
+                .ok_or("open a reading document first")?;
+            self.message = self
+                .app
+                .list_reading_bookmarks(id)?
+                .into_iter()
+                .enumerate()
+                .map(|(index, bookmark)| {
+                    format!(
+                        "{index}: {} @{} [{}]",
+                        bookmark.title, bookmark.offset_byte, bookmark.state
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+        } else if let Some(rest) = cmd.strip_prefix("annotation-jump ") {
+            let id = self
+                .focused_reading_document()
+                .ok_or("open a reading document first")?;
+            let index: usize = rest.parse()?;
+            let annotation = self
+                .app
+                .list_reading_annotations(id)?
+                .get(index)
+                .cloned()
+                .ok_or("annotation index is out of range")?;
+            self.jump_reading(annotation.start_byte)?;
+            self.message = format!("Jumped to annotation {index}: {}", annotation.quote);
+        } else if let Some(rest) = cmd.strip_prefix("bookmark-jump ") {
+            let id = self
+                .focused_reading_document()
+                .ok_or("open a reading document first")?;
+            let index: usize = rest.parse()?;
+            let bookmark = self
+                .app
+                .list_reading_bookmarks(id)?
+                .get(index)
+                .cloned()
+                .ok_or("bookmark index is out of range")?;
+            self.jump_reading(bookmark.offset_byte)?;
+            self.message = format!("Jumped to bookmark {index}: {}", bookmark.title);
+        } else if cmd == "terms" {
+            let id = self
+                .focused_reading_document()
+                .ok_or("open a reading document first")?;
+            self.message = self
+                .app
+                .list_reading_terms(id)?
+                .into_iter()
+                .map(|term| format!("{}: {} {}", term.kind, term.name, term.aliases))
+                .collect::<Vec<_>>()
+                .join(" · ");
+        } else if let Some(rest) = cmd.strip_prefix("jump ") {
+            self.jump_reading(rest.parse()?)?;
         } else {
             return Ok(false);
         }
