@@ -1475,9 +1475,9 @@ fn pane_positions_reorder_with_independent_state_and_restore_order() {
         .unwrap();
     state.pane_states.get_mut(3).unwrap().scroll = 2;
     state.pane_states.get_mut(3).unwrap().cursor = (2, 4);
-    state.pane_states.get_mut(1).unwrap().pane_id = 17;
-    state.pane_states.get_mut(2).unwrap().pane_id = 23;
-    state.pane_states.get_mut(3).unwrap().pane_id = 31;
+    state.pane_states.reassign_identity(1, 17).unwrap();
+    state.pane_states.reassign_identity(2, 23).unwrap();
+    state.pane_states.reassign_identity(3, 31).unwrap();
     state
         .pane_layout
         .as_mut()
@@ -1974,8 +1974,8 @@ fn remapped_root_pane_is_not_rendered_as_a_focused_reference() {
         "Pinned reference".into(),
         "PEERREFERENCE".into(),
     );
-    state.pane_states.get_mut(1).unwrap().pane_id = 17;
-    state.pane_states.get_mut(2).unwrap().pane_id = 23;
+    state.pane_states.reassign_identity(1, 17).unwrap();
+    state.pane_states.reassign_identity(2, 23).unwrap();
     state.pane_states.focus(17).unwrap();
     state.editor_focus_mode = true;
     let mut layout = state.pane_layout.take().unwrap();
@@ -2378,7 +2378,7 @@ fn return_to_writing_focuses_editor_by_registered_pane_identity() {
     let scene = app.create_scene(chapter, "Scene", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_states.get_mut(1).unwrap().pane_id = 17;
+    state.pane_states.reassign_identity(1, 17).unwrap();
     state.pane_states.focus(17).unwrap();
 
     let mut layout = pane_layout::PaneLayout::default();
@@ -2463,8 +2463,7 @@ fn pane_number_one_focuses_the_only_registered_pane_without_primary_identity() {
         .unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    let pane = state.pane_states.get_mut(1).unwrap();
-    pane.pane_id = 17;
+    state.pane_states.reassign_identity(1, 17).unwrap();
     state.pane_states.focus(17).unwrap();
     state.pane_layout = None;
 
@@ -2524,13 +2523,12 @@ fn focus_other_pane_resolves_registered_views_without_reserved_pane_ids() {
         .unwrap();
     let mut layout = state.pane_layout.take().unwrap();
     layout.remap_panes(&[(1, 17), (2, 23)]).unwrap();
-    let root = state.pane_states.get_mut(1).unwrap();
-    root.pane_id = 17;
+    state.pane_states.reassign_identity(1, 17).unwrap();
+    let root = state.pane_states.get_mut(17).unwrap();
     root.workspace = Workspace::Editor;
     state.pane_states.focus(17).unwrap();
     state.workspace = Workspace::Editor;
-    let secondary = state.pane_states.get_mut(2).unwrap();
-    secondary.pane_id = 23;
+    state.pane_states.reassign_identity(2, 23).unwrap();
     state.pane_states.focus(17).unwrap();
     state.pane_layout = Some(layout);
     state.focus_other_pane();
@@ -2561,13 +2559,13 @@ fn unavailable_buffer_focus_restores_layout_without_changing_document_or_view() 
         .unwrap();
     let mut layout = state.pane_layout.take().unwrap();
     layout.remap_panes(&[(1, 17), (2, 23)]).unwrap();
-    let retained = state.pane_states.get_mut(1).unwrap();
-    retained.pane_id = 17;
+    state.pane_states.reassign_identity(1, 17).unwrap();
+    let retained = state.pane_states.get_mut(17).unwrap();
     retained.cursor = (0, 3);
     retained.scroll = 4;
     retained.editor_selection = Some((0, 1));
-    let unavailable = state.pane_states.get_mut(2).unwrap();
-    unavailable.pane_id = 23;
+    state.pane_states.reassign_identity(2, 23).unwrap();
+    let unavailable = state.pane_states.get_mut(23).unwrap();
     unavailable.workspace = Workspace::Editor;
     unavailable.source_key = format!("scene:{second}");
     unavailable.scene_id = Some(second);
@@ -2620,7 +2618,7 @@ fn pane_identity_is_preserved_when_reusing_remapped_temporary_view() {
         "Analysis".into(),
         "First analysis".into(),
     );
-    state.pane_states.get_mut(2).unwrap().pane_id = 17;
+    state.pane_states.reassign_identity(2, 17).unwrap();
     state
         .pane_layout
         .as_mut()
@@ -2766,9 +2764,7 @@ fn legacy_reference_views_promote_to_layout_by_stable_pane_identity() {
     let app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.pane_layout = None;
-    let root = state.pane_states.get_mut(1).unwrap();
-    root.pane_id = 17;
-
+    state.pane_states.reassign_identity(1, 17).unwrap();
     let mut outline = PaneState::new(23);
     outline.workspace = Workspace::Outline;
     outline.source_key = "outline:project".into();
@@ -3657,7 +3653,7 @@ fn splitting_a_registered_pane_preserves_its_identity_and_view_state() {
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
-    state.pane_states.get_mut(2).unwrap().pane_id = 17;
+    state.pane_states.reassign_identity(2, 17).unwrap();
     state
         .pane_layout
         .as_mut()
@@ -5952,7 +5948,7 @@ fn named_window_layouts_persist_split_tree_and_reconnect_views_by_source_key() {
     let mut state = AppState::new(app, default_bindings());
     state.pane_layout = None;
     state.open_scene(scene).unwrap();
-    state.pane_states.get_mut(1).unwrap().pane_id = 17;
+    state.pane_states.reassign_identity(1, 17).unwrap();
     state.pane_states.focus(17).unwrap();
 
     let mut layout = pane_layout::PaneLayout::default();

@@ -243,8 +243,8 @@ fn snapshot(state: &AppState) -> serde_json::Value {
         .iter()
         .map(|pane| {
             serde_json::json!({
-                "pane_id": pane.pane_id,
-                "number": state.pane_layout.as_ref().and_then(|layout| layout.number(pane.pane_id)),
+                "pane_id": pane.id(),
+                "number": state.pane_layout.as_ref().and_then(|layout| layout.number(pane.id())),
                 "buffer": identity(&pane.source_key),
                 "workspace": format!("{:?}", pane.workspace),
                 "outline_selection": pane.selected,
@@ -270,7 +270,7 @@ fn snapshot(state: &AppState) -> serde_json::Value {
                 .panes()
                 .iter()
                 .filter(|pane| pane.source_key == id)
-                .map(|pane| pane.pane_id)
+                .map(|pane| pane.id())
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
@@ -387,7 +387,7 @@ pub(super) fn refresh(state: &AppState) {
                     .pane_states
                     .panes()
                     .iter()
-                    .any(|pane| pane.pane_id == focused)
+                    .any(|pane| pane.id() == focused)
                 {
                     Some("focused-pane-not-registered")
                 } else if next["buffer_id"].is_string() && next["revision"].is_null() {
@@ -1054,7 +1054,7 @@ fn pane_navigation_focus_identity(state: &AppState) -> serde_json::Value {
         .and_then(|id| state.pane_states.get(id))
         .or_else(|| state.pane_states.get(state.pane_states.focused_id()));
     serde_json::json!({
-        "pane_id": pane.map(|pane| pane.pane_id),
+        "pane_id": pane.map(|pane| pane.id()),
     })
 }
 

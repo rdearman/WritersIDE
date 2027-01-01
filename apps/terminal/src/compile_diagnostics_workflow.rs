@@ -167,7 +167,7 @@ impl AppState {
             .panes()
             .iter()
             .find(|pane| pane.source_key == "diagnostics:project")
-            .map_or(self.focused_pane_id(), |pane| pane.pane_id);
+            .map_or(self.focused_pane_id(), |pane| pane.id());
         let current = self
             .pane_states
             .get(cursor_pane_id)

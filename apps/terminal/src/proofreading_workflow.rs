@@ -57,6 +57,7 @@ impl AppState {
             let Some(pane) = self.focused_registered_pane_mut() else {
                 return false;
             };
+            let review_pane_id = pane.id();
             let Some(review) = &mut pane.proofreading else {
                 return false;
             };
@@ -71,7 +72,10 @@ impl AppState {
             pane.scroll = review
                 .selected
                 .min(pane.content.lines().count().saturating_sub(1));
-            (pane.pane_id, review.findings.get(review.selected).cloned())
+            (
+                review_pane_id,
+                review.findings.get(review.selected).cloned(),
+            )
         };
         if let Some(action) = selected_action
             && let Err(error) = self.follow_proofreading_source(
@@ -197,7 +201,7 @@ impl AppState {
                             && matches!(pane.ownership, PaneOwnership::Author)
                             && pane.workspace == Workspace::Editor
                     })
-                    .map(|pane| pane.pane_id)
+                    .map(|pane| pane.id())
             })
             .or_else(|| {
                 origin_pane_id.filter(|pane_id| {
@@ -215,7 +219,7 @@ impl AppState {
                             && pane.workspace == Workspace::Editor
                             && pane_is_authoring_view(pane)
                     })
-                    .map(|pane| pane.pane_id)
+                    .map(|pane| pane.id())
             });
         let Some(source_pane_id) = source_pane_id else {
             self.message = "Grammar source pane is unavailable; review remains open".into();
@@ -313,7 +317,7 @@ impl AppState {
         let Some((review_pane_id, mut action)) = self.focused_registered_pane().and_then(|pane| {
             let review = pane.proofreading.as_ref()?;
             let action = review.findings.get(review.selected)?.clone();
-            (action.source_key().as_deref() == Some(buffer_id)).then_some((pane.pane_id, action))
+            (action.source_key().as_deref() == Some(buffer_id)).then_some((pane.id(), action))
         }) else {
             return;
         };
@@ -406,7 +410,7 @@ impl AppState {
                 self.message = "The originating manuscript pane is no longer available".into();
                 return Ok(());
             };
-            self.focus_manual_pane(pane.pane_id);
+            self.focus_manual_pane(pane.id());
         }
         let scope_label = unicode_scope_label_for_state(self, scope);
         let result = (|| {
@@ -448,7 +452,7 @@ impl AppState {
         if previous_focus != origin_pane_id
             && let Some(pane) = self.pane_states.get(previous_focus)
         {
-            self.focus_manual_pane(pane.pane_id);
+            self.focus_manual_pane(pane.id());
         }
         let documents = result?;
         let Some(first) = documents.first() else {
@@ -749,13 +753,13 @@ impl AppState {
             .pane_states
             .get(origin_pane_id)
             .filter(|pane| pane.source_key == buffer_id && pane.workspace == Workspace::Editor)
-            .map(|pane| pane.pane_id);
+            .map(|pane| pane.id());
         if let Some(target) = target {
             self.focus_manual_pane(target)
         } else if self.focus_document_buffer_pane(buffer_id) {
             true
         } else if let Some(pane) = self.pane_states.get(origin_pane_id) {
-            let target = pane.pane_id;
+            let target = pane.id();
             if !self.focus_manual_pane(target) {
                 return false;
             }
@@ -1054,7 +1058,7 @@ impl AppState {
             pane.scroll = 0;
         }
         if let Some(pane) = self.pane_states.get(review_pane_id) {
-            self.focus_manual_pane(pane.pane_id);
+            self.focus_manual_pane(pane.id());
         }
         self.refresh_selected_spelling_suggestions();
         let notice = format!(
@@ -1161,7 +1165,7 @@ impl AppState {
         let Some(pane) = self.focused_registered_pane() else {
             return Ok(());
         };
-        let review_pane_id = pane.pane_id;
+        let review_pane_id = pane.id();
         let Some(review) = &pane.proofreading else {
             return Ok(());
         };

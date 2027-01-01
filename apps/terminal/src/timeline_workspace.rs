@@ -363,14 +363,14 @@ pub(super) fn timeline_workspace_rows_for_state(state: &AppState, selected: usiz
         .pane_states
         .get(state.pane_states.focused_id())
         .filter(|pane| pane.workspace == Workspace::Editor)
-        .and_then(|pane| state.scene_id_for_pane(pane.pane_id))
+        .and_then(|pane| state.scene_id_for_pane(pane.id()))
         .or_else(|| {
             state
                 .pane_states
                 .preferred_other_pane_id
                 .and_then(|pane_id| state.pane_states.get(pane_id))
                 .filter(|pane| pane.workspace == Workspace::Editor)
-                .and_then(|pane| state.scene_id_for_pane(pane.pane_id))
+                .and_then(|pane| state.scene_id_for_pane(pane.id()))
         })
         .or_else(|| {
             state
@@ -378,7 +378,7 @@ pub(super) fn timeline_workspace_rows_for_state(state: &AppState, selected: usiz
                 .panes()
                 .iter()
                 .filter(|pane| pane.workspace == Workspace::Editor)
-                .find_map(|pane| state.scene_id_for_pane(pane.pane_id))
+                .find_map(|pane| state.scene_id_for_pane(pane.id()))
         });
     let selected_scene = match items.get(selected) {
         Some(TimelineItem::Scene(scene)) => Some(scene.scene.id),

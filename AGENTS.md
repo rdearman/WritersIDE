@@ -167,6 +167,11 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep the `PaneStates` backing vector private; use its read-only or mutable
   pane slice for pane-local work and registry methods for membership changes.
   The terminal architecture check guards this boundary against regression.
+- Treat `PaneState` identity as registry-owned. Read a live identity through
+  `PaneState::id()` and change a registered identity only through
+  `PaneStates::reassign_identity()`, which updates focus, preferred-peer,
+  maximized-scroll and allocation bookkeeping together. Persisted session DTO
+  identity normalization is a separate boundary and must not mutate live panes.
 - Keep close, discard, quit and pending-open state transitions behind their
   owning transition state; do not add parallel lifecycle flags to `AppState`.
   The architecture guard checks this ownership boundary.

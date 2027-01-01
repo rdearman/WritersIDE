@@ -19,8 +19,19 @@ OWNER_HINTS = {
     "editor": "DocumentBuffers",
     "pane_navigation": "PaneNavigationState",
     "pane_states": "PaneStates",
+    "pane_layout": "Pane layout owner (extraction pending)",
+    "restore_pane_layout": "Pane layout owner (extraction pending)",
+    "pane_bounds": "Pane layout owner (extraction pending)",
+    "horizontal_split_ratio": "Pane layout owner (extraction pending)",
+    "vertical_split_ratio": "Pane layout owner (extraction pending)",
     "writing_activity": "WritingActivityState",
     "project_transition": "ProjectTransitionState",
+    "command_bindings": "Keymap / command-binding owner (split boundary)",
+    "context_command_bindings": "Keymap / command-binding owner (split boundary)",
+    "function_bindings": "Keymap / command-binding owner (split boundary)",
+    "file_browser": "FileBrowserState (dialog lifecycle owner)",
+    "grammar_worker": "GrammarBackgroundWorker (task lifecycle owner)",
+    "plugin_host": "PluginHost (plugin subsystem owner)",
 }
 MUTATING_METHODS = re.compile(
     r"^\s*\.\s*(?:append|clear|drain|extend|insert|pop|push|remove|retain|"

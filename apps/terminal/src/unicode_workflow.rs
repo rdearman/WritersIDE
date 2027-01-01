@@ -575,7 +575,7 @@ impl AppState {
             pane.scroll = review.selected;
         }
         if let Some(pane) = self.pane_states.get(review_pane_id) {
-            self.focus_manual_pane(pane.pane_id);
+            self.focus_manual_pane(pane.id());
         }
         self.message =
             "Selected Unicode whitespace normalised · saved · Undo can restore the original".into();

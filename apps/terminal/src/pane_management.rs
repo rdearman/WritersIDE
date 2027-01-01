@@ -204,7 +204,7 @@ impl AppState {
                 PaneOwnership::ApplicationTemporary { activity_id, .. }
                     if keep_activity != Some(activity_id.as_str()) =>
                 {
-                    Some(pane.pane_id)
+                    Some(pane.id())
                 }
                 PaneOwnership::ApplicationTemporary { .. } => None,
             })
@@ -226,7 +226,7 @@ impl AppState {
                 PaneOwnership::ApplicationTemporary {
                     origin_pane_id: Some(origin),
                     ..
-                } if *origin == origin_pane_id => Some(pane.pane_id),
+                } if *origin == origin_pane_id => Some(pane.id()),
                 PaneOwnership::Author | PaneOwnership::ApplicationTemporary { .. } => None,
             })
             .collect::<Vec<_>>();
@@ -405,13 +405,7 @@ impl AppState {
                 .pane_states
                 .preferred_other_pane_id
                 .filter(|pane_id| self.pane_states.get(*pane_id).is_some())
-                .or_else(|| {
-                    self.pane_states
-                        .panes()
-                        .iter()
-                        .map(|pane| pane.pane_id)
-                        .min()
-                })
+                .or_else(|| self.pane_states.panes().iter().map(|pane| pane.id()).min())
             {
                 self.pane_states.focus(focused)?;
                 if !self.focus_manual_pane(focused) {
@@ -461,7 +455,7 @@ impl AppState {
     pub(super) fn focused_pane_number_for_source(&self, source_key: &str) -> Option<u64> {
         self.focused_registered_pane()
             .filter(|pane| pane.source_key == source_key)
-            .map(|pane| pane.pane_id)
+            .map(|pane| pane.id())
     }
     pub(super) fn focused_pane_id(&self) -> u64 {
         self.pane_states.focused_id()
@@ -518,10 +512,10 @@ impl AppState {
             let source_key = format!("scene:{scene}");
             if let Some(pane) = self.pane_states.panes().iter().find(|pane| {
                 pane.workspace == Workspace::Editor
-                    && (self.scene_id_for_pane(pane.pane_id) == Some(scene)
+                    && (self.scene_id_for_pane(pane.id()) == Some(scene)
                         || pane.source_key == source_key)
             }) {
-                return Some(pane.pane_id);
+                return Some(pane.id());
             }
         }
 
@@ -529,10 +523,9 @@ impl AppState {
             .panes()
             .iter()
             .find(|pane| {
-                pane.workspace == Workspace::Editor
-                    && self.scene_id_for_pane(pane.pane_id).is_some()
+                pane.workspace == Workspace::Editor && self.scene_id_for_pane(pane.id()).is_some()
             })
-            .map(|pane| pane.pane_id)
+            .map(|pane| pane.id())
     }
 
     pub(super) fn focused_assembly_draft_id(&self) -> Option<story_core::AssemblyDraftId> {
@@ -717,7 +710,7 @@ impl AppState {
         let target = self
             .focused_registered_pane()
             .filter(|pane| pane.workspace == Workspace::Editor && pane_is_authoring_view(pane))
-            .map(|pane| pane.pane_id)
+            .map(|pane| pane.id())
             .or_else(|| {
                 self.pane_states
                     .panes()
@@ -727,7 +720,7 @@ impl AppState {
                             && (pane.workspace == Workspace::Editor
                                 || pane.source_key == "manuscript-editor")
                     })
-                    .map(|pane| pane.pane_id)
+                    .map(|pane| pane.id())
             });
         if let Some(target) = target {
             self.focus_manual_pane(target);
@@ -747,7 +740,7 @@ impl AppState {
                     && pane.unicode.is_none()
                     && pane.thesaurus.is_none()
             })
-            .map(|pane| pane.pane_id);
+            .map(|pane| pane.id());
         target.is_some_and(|pane_id| self.focus_manual_pane(pane_id))
     }
     pub(super) fn focus_other_pane(&mut self) {
@@ -764,8 +757,8 @@ impl AppState {
                 self.pane_states
                     .panes()
                     .iter()
-                    .find(|pane| pane.pane_id != focused_id)
-                    .map(|pane| pane.pane_id)
+                    .find(|pane| pane.id() != focused_id)
+                    .map(|pane| pane.id())
             });
         if let Some(target_id) = target_id
             && self.pane_states.get(target_id).is_some()
@@ -808,7 +801,7 @@ impl AppState {
             .pane_states
             .panes()
             .iter()
-            .map(|pane| pane.pane_id)
+            .map(|pane| pane.id())
             .collect::<Vec<_>>();
         let Some(root_pane_id) = pane_ids.first().copied() else {
             return Err("cannot build a pane layout without a registered pane".into());
@@ -860,7 +853,7 @@ impl AppState {
         let Some(focused_pane) = self.pane_states.get(focused_pane_id) else {
             return Err("cannot add an Outline pane without a registered editor pane".into());
         };
-        let root_pane_id = focused_pane.pane_id;
+        let root_pane_id = focused_pane.id();
         let collapsed_outline_nodes = focused_pane.collapsed_outline_nodes.clone();
         let collapsed_outline_scenes = focused_pane.collapsed_outline_scenes.clone();
 
@@ -1241,8 +1234,8 @@ impl AppState {
                     self.pane_states
                         .panes()
                         .iter()
-                        .find(|pane| pane.pane_id != closing)
-                        .map(|pane| pane.pane_id)
+                        .find(|pane| pane.id() != closing)
+                        .map(|pane| pane.id())
                 })
                 .ok_or("there is no remaining window to focus")?;
             self.pane_states.remove_id(closing);
@@ -1399,7 +1392,7 @@ impl AppState {
             .panes()
             .iter()
             .filter(|pane| pane.source_key == buffer_id)
-            .map(|pane| (pane.pane_id, pane.workspace))
+            .map(|pane| (pane.id(), pane.workspace))
             .collect::<Vec<_>>();
         if affected_panes.is_empty()
             || affected_panes
@@ -1743,7 +1736,7 @@ impl AppState {
             .pane_states
             .panes()
             .iter()
-            .map(|pane| pane.pane_id)
+            .map(|pane| pane.id())
             .collect::<Vec<_>>();
         let index = ids
             .iter()
@@ -1763,7 +1756,7 @@ impl AppState {
         self.ensure_manual_pane_layout()?;
         let focused_id = self
             .focused_registered_pane()
-            .map(|pane| pane.pane_id)
+            .map(|pane| pane.id())
             .ok_or("the focused pane is not registered")?;
         let layout = self
             .pane_layout
@@ -1811,7 +1804,7 @@ impl AppState {
             .panes()
             .iter()
             .filter(|pane| pane.follow_context)
-            .map(|pane| pane.pane_id)
+            .map(|pane| pane.id())
             .collect::<Vec<_>>();
         if pane_ids.is_empty() {
             return Ok(());
@@ -1872,7 +1865,7 @@ impl AppState {
             .panes()
             .iter()
             .find(|pane| pane.source_key == key)
-            .map(|pane| pane.pane_id)
+            .map(|pane| pane.id())
             .ok_or("character reference pane was not registered")?;
         if let Some(reference) = self.pane_states.get_mut(reference_id) {
             reference.workspace = Workspace::CharacterReference;
@@ -2071,7 +2064,7 @@ impl AppState {
                         if existing == activity_id
                 ),
             })
-            .map(|pane| pane.pane_id)
+            .map(|pane| pane.id())
             .collect::<Vec<_>>();
         let existing_pane_id = match &ownership {
             // Opening an external text file is an explicit buffer switch in
@@ -2102,7 +2095,7 @@ impl AppState {
             let cursor = if shared_scene { self.cursor } else { (0, 0) };
             let selected = self.selected;
             if let Some(pane) = self.pane_states.get_mut(focused) {
-                let focused_pane_id = pane.pane_id;
+                let focused_pane_id = pane.id();
                 let display = pane.display;
                 let collapsed_outline_nodes = pane.collapsed_outline_nodes.clone();
                 let collapsed_outline_scenes = pane.collapsed_outline_scenes.clone();
@@ -2359,7 +2352,7 @@ impl AppState {
                 .pane_states
                 .panes()
                 .first()
-                .is_some_and(|root| root.pane_id != pane_id)
+                .is_some_and(|root| root.id() != pane_id)
             {
                 self.pane_states.preferred_other_pane_id = Some(pane_id);
             }

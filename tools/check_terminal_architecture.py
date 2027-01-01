@@ -69,6 +69,16 @@ def main() -> int:
                 f"{relative} bypasses PaneStates' slice API; use panes()/panes_mut() "
                 "and registry methods for membership changes"
             )
+        if relative not in {
+            "apps/terminal/src/pane_registry.rs",
+            # SessionPaneSnapshot is a persisted DTO, not a live PaneState;
+            # legacy layout migration normalizes that DTO before restoration.
+            "apps/terminal/src/session_snapshot.rs",
+        } and re.search(r"\.pane_id\s*=(?!=)", source):
+            errors.append(
+                f"{relative} mutates a pane identity outside its owner; "
+                "use PaneStates::reassign_identity"
+            )
 
     pane_registry = (ROOT / "apps/terminal/src/pane_registry.rs").read_text(
         encoding="utf-8"

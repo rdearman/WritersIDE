@@ -161,11 +161,11 @@ impl AppState {
                 .panes()
                 .iter()
                 .map(|pane| {
-                    let focused = pane.pane_id == self.pane_states.focused_id();
+                    let focused = pane.id() == self.pane_states.focused_id();
                     let challenge_context = self
                         .active_challenge
                         .as_ref()
-                        .filter(|challenge| challenge.previous_pane_id == pane.pane_id);
+                        .filter(|challenge| challenge.previous_pane_id == pane.id());
                     let source_key = challenge_context.map_or_else(
                         || pane.source_key.clone(),
                         |challenge| challenge.previous_buffer_id.clone(),
@@ -174,7 +174,7 @@ impl AppState {
                         .and_then(|challenge| challenge.previous_scene)
                         .or(pane.scene_id);
                     PaneViewSnapshot {
-                        pane_id: pane.pane_id,
+                        pane_id: pane.id(),
                         insertion_format: pane.insertion_format,
                         layout_id: None,
                         source_key,
@@ -484,15 +484,12 @@ impl AppState {
             .pane_states
             .panes()
             .first()
-            .map(|pane| pane.pane_id)
+            .map(|pane| pane.id())
             .ok_or("session restoration requires an initial registered pane")?;
         let restored_pane_id = restored_base_view.map_or(initial_pane_id, |pane| pane.pane_id);
         if restored_base_view.is_some() && restored_pane_id != initial_pane_id {
-            let initial = self
-                .pane_states
-                .get_mut(initial_pane_id)
-                .ok_or("initial pane state is missing during session restoration")?;
-            initial.pane_id = restored_pane_id;
+            self.pane_states
+                .reassign_identity(initial_pane_id, restored_pane_id)?;
             self.pane_states.focus(restored_pane_id)?;
         }
         let restored_scene = restored_base_view
@@ -1398,7 +1395,7 @@ impl AppState {
             let Some(saved) = snapshot
                 .pane_view_states
                 .iter()
-                .find(|saved| saved.pane_id == pane.pane_id && saved.source_key == pane.source_key)
+                .find(|saved| saved.pane_id == pane.id() && saved.source_key == pane.source_key)
             else {
                 continue;
             };
@@ -1444,7 +1441,7 @@ impl AppState {
             .filter_map(|pane| {
                 pane.continuous_edit
                     .as_ref()
-                    .map(|context| (pane.pane_id, context.sources.clone()))
+                    .map(|context| (pane.id(), context.sources.clone()))
             })
             .collect::<Vec<_>>();
         for (pane_id, sources) in continuous_panes {
@@ -1480,7 +1477,7 @@ impl AppState {
                 .pane_states
                 .panes()
                 .first()
-                .map(|pane| pane.pane_id)
+                .map(|pane| pane.id())
                 .ok_or("session restoration produced no registered panes")?;
             self.pane_states.focus(fallback)?;
             stale_reference = true;
@@ -1491,14 +1488,14 @@ impl AppState {
                     .pane_states
                     .panes()
                     .first()
-                    .map(|pane| pane.pane_id)
+                    .map(|pane| pane.id())
                     .ok_or("session restoration requires a registered root pane")?;
                 let peers = self
                     .pane_states
                     .panes()
                     .iter()
-                    .filter(|pane| pane.pane_id != root_id)
-                    .map(|pane| pane.pane_id)
+                    .filter(|pane| pane.id() != root_id)
+                    .map(|pane| pane.id())
                     .collect::<Vec<_>>();
                 let selected_peer_id = snapshot
                     .selected_additional_pane_id
@@ -1521,10 +1518,7 @@ impl AppState {
                     snapshot.focused_pane_id
                 } else {
                     stale_reference = true;
-                    self.pane_states
-                        .panes()
-                        .first()
-                        .map_or(1, |pane| pane.pane_id)
+                    self.pane_states.panes().first().map_or(1, |pane| pane.id())
                 };
                 self.pane_states.focus(focused)?;
             }
@@ -1532,7 +1526,7 @@ impl AppState {
                 .pane_states
                 .panes()
                 .first()
-                .map(|pane| pane.pane_id)
+                .map(|pane| pane.id())
                 .ok_or("session restoration requires a registered root pane")?;
             if snapshot.pane_view_states.is_empty()
                 && self.pane_states.focused_id() != root_id
@@ -1581,7 +1575,7 @@ impl AppState {
                 .pane_states
                 .panes()
                 .iter()
-                .map(|pane| pane.pane_id)
+                .map(|pane| pane.id())
                 .collect::<Vec<_>>();
             if layout.is_valid_subset_of_panes(&available) {
                 let legacy_focus = layout.take_legacy_focus();
@@ -1613,7 +1607,7 @@ impl AppState {
                 .pane_states
                 .panes()
                 .iter()
-                .map(|pane| pane.pane_id)
+                .map(|pane| pane.id())
                 .collect::<Vec<_>>();
             layout.is_valid_with_panes(&available)
         });

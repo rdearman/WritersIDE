@@ -15,7 +15,7 @@ impl AppState {
             })
             .filter_map(|pane| {
                 character_workspace_selected_id(self, pane, pane.selected)
-                    .map(|character| (pane.pane_id, character))
+                    .map(|character| (pane.id(), character))
             })
             .collect::<Vec<_>>();
         let unfocused_outline_anchors = self
@@ -23,8 +23,7 @@ impl AppState {
             .panes()
             .iter()
             .filter(|pane| {
-                pane.workspace == Workspace::Outline
-                    && pane.pane_id != self.pane_states.focused_id()
+                pane.workspace == Workspace::Outline && pane.id() != self.pane_states.focused_id()
             })
             .map(|pane| {
                 let rows = outline_rows_for_pane(self, pane);
@@ -33,7 +32,7 @@ impl AppState {
                     .clone()
                     .or_else(|| rows.get(pane.selected).map(outline_row_selection_key));
                 (
-                    pane.pane_id,
+                    pane.id(),
                     selected_key.clone(),
                     if pane.scroll == pane.selected {
                         selected_key
@@ -62,7 +61,7 @@ impl AppState {
             .map(|pane| {
                 let items = timeline_items(&self.app);
                 (
-                    pane.pane_id,
+                    pane.id(),
                     pane.selection_key
                         .clone()
                         .or_else(|| items.get(pane.selected).map(timeline_item_selection_key)),

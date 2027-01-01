@@ -678,7 +678,7 @@ pub(super) fn selected_plugin_metadata_owner(
             OutlineRow::ContentUnit(_) => None,
         },
         Workspace::Editor => state
-            .scene_id_for_pane(pane.pane_id)
+            .scene_id_for_pane(pane.id())
             .map(story_core::CustomFieldOwner::Scene),
         _ => None,
     }

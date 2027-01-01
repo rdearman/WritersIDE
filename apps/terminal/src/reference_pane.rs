@@ -140,7 +140,7 @@ pub(super) fn draw_reading_pane(
     let reading_id = pane.reading_document;
     let text = reading_id
         .and_then(|id| {
-            let key = reading_buffer_key(Some(id), pane.pane_id);
+            let key = reading_buffer_key(Some(id), pane.id());
             state
                 .editor
                 .get_buffer(&key)

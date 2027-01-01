@@ -4002,7 +4002,7 @@ fn focused_external_reference_area(state: &AppState) -> Option<Rect> {
         return layout
             .rectangles(state.pane_states.focused_id(), state.pane_bounds, 18, 6)
             .into_iter()
-            .find(|(pane_id, _)| *pane_id == pane.pane_id)
+            .find(|(pane_id, _)| *pane_id == pane.id())
             .map(|(_, rect)| Rect::new(rect.x, rect.y, rect.width, rect.height));
     }
     Some(state.editor_screen_area)
@@ -7296,7 +7296,7 @@ impl AppState {
             let row = self.app.get_scene(id)?;
             let (content, _) = self.app.load_scene_text(id)?;
             let source_key = format!("scene:{id}");
-            let editor_pane = self.focused_registered_pane().map(|pane| pane.pane_id);
+            let editor_pane = self.focused_registered_pane().map(|pane| pane.id());
             self.open_reference_buffer(source_key.clone(), Some(id), row.scene.title, content);
             let pane_number = self
                 .focused_pane_number_for_source(&source_key)
@@ -7525,7 +7525,7 @@ impl AppState {
                 .panes()
                 .iter()
                 .find(|pane| pane.source_key == "diagnostics:project")
-                .map_or(self.focused_pane_id(), |pane| pane.pane_id);
+                .map_or(self.focused_pane_id(), |pane| pane.id());
             if let Some(pane) = self.pane_states.get_mut(cursor_pane_id) {
                 pane.last_compile_diagnostic = Some(index - 1);
             }
@@ -7563,7 +7563,7 @@ impl AppState {
                 .find(|pane| {
                     pane.workspace == Workspace::Editor && is_editable_buffer_key(&pane.source_key)
                 })
-                .map(|pane| pane.pane_id);
+                .map(|pane| pane.id());
             if let Some(editor_pane) = editor_pane.filter(|pane_id| {
                 self.pane_layout
                     .as_ref()
@@ -13522,7 +13522,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         .panes()
                         .iter()
                         .find(|pane| pane.source_key == scratch_id)
-                        .map(|pane| pane.pane_id);
+                        .map(|pane| pane.id());
                     let Some(pane_id) = pane_id else {
                         s.message = "Modified Scratch text has no visible pane; Cancel and restore its buffer before quitting".into();
                         return Ok(false);
@@ -14274,7 +14274,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         )
                     })
                     .unwrap_or((s.pane_states.focused_id(), s.pane_states.focused_id(), None));
-                if let Some(target) = s.pane_states.get(target).map(|pane| pane.pane_id) {
+                if let Some(target) = s.pane_states.get(target).map(|pane| pane.id()) {
                     let clear_spell_highlight = |s: &mut AppState| {
                         if let Some(source) = s.pane_states.get_mut(highlighted_pane) {
                             source.proofreading_highlight = None;

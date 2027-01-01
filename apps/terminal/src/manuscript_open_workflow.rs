@@ -9,7 +9,7 @@ impl AppState {
             .filter(|pane| is_manuscript_outliner(pane.workspace))
             .map(|pane| OutlineReturnContext {
                 workspace: pane.workspace,
-                pane_id: pane.pane_id,
+                pane_id: pane.id(),
                 selected: pane.selected,
                 scroll: pane.scroll,
                 selected_card_chapter: pane.selected_card_chapter,
@@ -392,7 +392,7 @@ impl AppState {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let timeline_pane = self.pane_states.focused_id();
         let is_authoring_editor = |pane: &PaneState| {
-            pane.pane_id != timeline_pane
+            pane.id() != timeline_pane
                 && pane.workspace == Workspace::Editor
                 && pane_is_authoring_view(pane)
         };
@@ -401,13 +401,13 @@ impl AppState {
             .preferred_other_pane_id
             .and_then(|pane_id| self.pane_states.get(pane_id))
             .filter(|pane| is_authoring_editor(pane))
-            .map(|pane| pane.pane_id)
+            .map(|pane| pane.id())
             .or_else(|| {
                 self.pane_states
                     .panes()
                     .iter()
                     .find(|pane| is_authoring_editor(pane))
-                    .map(|pane| pane.pane_id)
+                    .map(|pane| pane.id())
             });
         if let Some(editor_pane) = editor_pane {
             if !self.focus_manual_pane(editor_pane) {

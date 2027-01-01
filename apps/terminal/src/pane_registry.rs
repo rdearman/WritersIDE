@@ -19,6 +19,30 @@ impl std::fmt::Display for UnknownPaneIdentity {
 
 impl std::error::Error for UnknownPaneIdentity {}
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum PaneIdentityError {
+    UnknownCurrent(u64),
+    ReplacementAlreadyRegistered(u64),
+}
+
+impl std::fmt::Display for PaneIdentityError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownCurrent(identity) => {
+                write!(formatter, "pane identity {identity} is not registered")
+            }
+            Self::ReplacementAlreadyRegistered(identity) => {
+                write!(
+                    formatter,
+                    "replacement pane identity {identity} is already registered"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for PaneIdentityError {}
+
 /// In-memory manuscript texts indexed by stable document identity. Panes refer
 /// to these identities through `source_key`; focusing another view selects a
 /// buffer without moving its text out of or into a pane.
@@ -1207,6 +1231,16 @@ impl PaneState {
             series_references: Vec::new(),
         }
     }
+
+    pub(super) fn id(&self) -> u64 {
+        self.pane_id
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_identity(mut self, pane_id: u64) -> Self {
+        self.pane_id = pane_id;
+        self
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -1467,6 +1501,42 @@ impl PaneStates {
         self.panes.iter_mut().find(|pane| pane.pane_id == pane_id)
     }
 
+    /// Reassign an identity only for restore/legacy-ID normalization paths.
+    /// Registry references and allocation state move with the pane atomically.
+    pub(super) fn reassign_identity(
+        &mut self,
+        current_id: u64,
+        replacement_id: u64,
+    ) -> Result<(), PaneIdentityError> {
+        if current_id == replacement_id {
+            return Ok(());
+        }
+        if self.get(current_id).is_none() {
+            return Err(PaneIdentityError::UnknownCurrent(current_id));
+        }
+        if self.get(replacement_id).is_some() {
+            return Err(PaneIdentityError::ReplacementAlreadyRegistered(
+                replacement_id,
+            ));
+        }
+        self.get_mut(current_id)
+            .expect("registered pane was validated")
+            .pane_id = replacement_id;
+        if self.focused_id == current_id {
+            self.focused_id = replacement_id;
+        }
+        if self.preferred_other_pane_id == Some(current_id) {
+            self.preferred_other_pane_id = Some(replacement_id);
+        }
+        if let Some(scroll_positions) = self.maximized_scroll_positions.as_mut()
+            && let Some(scroll) = scroll_positions.remove(&current_id)
+        {
+            scroll_positions.insert(replacement_id, scroll);
+        }
+        self.next_id = self.next_id.max(replacement_id.saturating_add(1));
+        Ok(())
+    }
+
     #[cfg(test)]
     pub(super) fn focused_is_root(&self) -> bool {
         self.panes
@@ -1581,6 +1651,44 @@ mod tests {
         assert_eq!(pane.pane_id, 19);
         assert_eq!(pane.source_key, "manuscript-editor");
         assert_eq!(pane.ownership, super::PaneOwnership::Author);
+    }
+
+    #[test]
+    fn registered_identity_reassignment_moves_registry_references_atomically() {
+        let mut panes = PaneStates::default();
+        panes.focused_id = 1;
+        panes.preferred_other_pane_id = Some(1);
+        panes.maximized_scroll_positions = Some(std::collections::BTreeMap::from([(1, 12)]));
+
+        panes.reassign_identity(1, 17).unwrap();
+
+        assert!(panes.get(1).is_none());
+        assert_eq!(panes.get(17).unwrap().id(), 17);
+        assert_eq!(panes.focused_id(), 17);
+        assert_eq!(panes.preferred_other_pane_id, Some(17));
+        assert_eq!(panes.maximized_scroll_positions, Some([(17, 12)].into()));
+        assert_eq!(panes.allocate_id().unwrap(), 18);
+    }
+
+    #[test]
+    fn registered_identity_reassignment_rejects_unknown_or_duplicate_ids_without_changes() {
+        let mut panes = PaneStates::default();
+        panes.push(PaneState::new(2));
+        panes.focus(1).unwrap();
+
+        assert_eq!(
+            panes.reassign_identity(99, 17),
+            Err(super::PaneIdentityError::UnknownCurrent(99))
+        );
+        assert_eq!(
+            panes.reassign_identity(1, 2),
+            Err(super::PaneIdentityError::ReplacementAlreadyRegistered(2))
+        );
+        assert_eq!(
+            panes.panes().iter().map(PaneState::id).collect::<Vec<_>>(),
+            [1, 2]
+        );
+        assert_eq!(panes.focused_id(), 1);
     }
 
     #[test]

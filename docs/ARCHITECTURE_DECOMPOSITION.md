@@ -139,6 +139,64 @@ the outer test process. Treat that run as incomplete and preserve its log.
 Each step must preserve command IDs, bindings, menu routes, project data and
 all existing assertions. `include!` is not an extraction strategy.
 
+### AppState ownership audit and boundaries
+
+The live `AppState` field inventory is maintained in
+[`APP_STATE_ACCESS_INVENTORY.csv`](APP_STATE_ACCESS_INVENTORY.csv). It is a
+static call-site inventory, not a claim that the suggested owner or mutation
+classification has been proven: each candidate is reviewed against receiver
+types, lifecycle, persistence and cross-subsystem consumers before extraction.
+The present inventory still reports the application façade and several
+unassigned fields as highly shared. Those rows are active decomposition work,
+not accepted architecture.
+
+For each state extraction, the owner is responsible for its invariants and
+lifecycle. Cross-subsystem callers should use typed operations or read-only
+projections; they should not independently update owner bookkeeping. Existing
+owner slices include project transitions, writing activity, pane-navigation
+chords and registered panes. The next slices must address layout/session
+ownership and then the remaining dialogue, editor/buffer, plugin and activity
+state clusters. Tests should construct the relevant owner or use-case state,
+not the entire terminal application, unless they are intentionally verifying
+the integrated author workflow.
+
+The registered pane collection now owns stable identity changes. Live pane
+identity reads use `PaneState::id()`; `PaneStates::reassign_identity()` checks
+registration/collision and updates focus, preferred-peer, maximized-scroll
+and ID allocation bookkeeping as one operation. Direct identity mutation is
+rejected by `tools/check_terminal_architecture.py`. The `PaneState` identity
+field remains crate-visible for existing lifecycle constructors while those
+construction paths are progressively moved behind owner APIs; this is an
+explicit remaining boundary gap, not full encapsulation. Session snapshot ID
+normalization applies only to the persisted DTO before restoration.
+
+The current AppState inventory still shows `pane_states` accessed from 1,047
+syntax-classified call sites across terminal modules, including tests. That
+number is a coupling signal, not a count of mutations: review the CSV's
+receiver-uncertainty note before treating any row as an ownership fact. The
+current incremental correction replaces live-pane identity reads with the
+typed `id()` accessor at production call sites and moves identity changes to
+the registry operation. Regression tests verify collision and missing-ID
+rejection, focus/preferred-peer updates, maximized-scroll key migration,
+allocation advancement, session restoration and temporary-pane routing.
+
+Focused verification for this checkpoint: `cargo check --locked --offline
+-p writers-ide-terminal`; the two `registered_identity_reassignment` tests;
+`legacy_reference_views_promote_to_layout_by_stable_pane_identity`;
+`pane_identity_allocation_never_reuses_closed_pane_ids`;
+`temporary_pane_cleanup_prefers_registered_peer_identity_without_layout`;
+`failed_pending_project_open_keeps_the_current_project_after_save_or_discard`;
+and `python3 tools/check_terminal_architecture.py`. All passed. This was not a
+full terminal suite or T4 result. The check now rejects new direct live pane
+identity assignments outside `pane_registry.rs`; persisted session DTO
+normalization remains explicitly separate.
+
+The same ownership review applies to `story-app`, `story-storage` and every
+large subsystem: inventory readers/writers and persistence obligations before
+moving fields, keep state in its real owner, avoid duplicate façade state, and
+add a ratchet for any boundary whose accidental bypass could break identity,
+data integrity or lifecycle invariants.
+
 ## First decomposition checkpoint
 
 The first checkpoint made the following behavior-preserving moves:

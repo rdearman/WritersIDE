@@ -4170,8 +4170,8 @@ fn editor_outline_bootstrap_preserves_nonprimary_root_identity() {
         width: 160,
         height: 50,
     };
-    let root = state.pane_states.get_mut(1).unwrap();
-    root.pane_id = 17;
+    state.pane_states.reassign_identity(1, 17).unwrap();
+    let root = state.pane_states.get_mut(17).unwrap();
     root.workspace = Workspace::Editor;
     state.pane_states.focus(17).unwrap();
 

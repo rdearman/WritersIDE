@@ -178,7 +178,7 @@ impl SessionSnapshot {
                 let pane_id = legacy_to_pane
                     .get(&layout_id)
                     .copied()
-                    .or_else(|| panes.get(layout_id).map(|pane| pane.pane_id));
+                    .or_else(|| panes.get(layout_id).map(|pane| pane.id()));
                 let Some(pane_id) = pane_id.filter(|pane_id| panes.get(*pane_id).is_some()) else {
                     return false;
                 };

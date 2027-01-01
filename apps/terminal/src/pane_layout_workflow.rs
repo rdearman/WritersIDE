@@ -30,7 +30,7 @@ impl AppState {
                 .pane_states
                 .panes()
                 .iter()
-                .position(|candidate| candidate.pane_id == pane.pane_id)
+                .position(|candidate| candidate.id() == pane.id())
                 .ok_or_else(|| format!("Window {pane_id} has no registered view to save"))?;
             let source_key = pane.source_key.clone();
             let source_occurrence = self
@@ -136,7 +136,7 @@ impl AppState {
             .pane_states
             .panes()
             .iter()
-            .map(|pane| pane.pane_id)
+            .map(|pane| pane.id())
             .collect::<BTreeSet<_>>();
         for source in &saved.panes {
             let pane_id = self
@@ -145,7 +145,7 @@ impl AppState {
                 .iter()
                 .filter(|pane| pane.source_key == source.source_key)
                 .nth(source.source_occurrence)
-                .map(|pane| pane.pane_id)
+                .map(|pane| pane.id())
                 .or_else(|| {
                     if source.source_key != "manuscript-editor" {
                         return None;
@@ -169,7 +169,7 @@ impl AppState {
                                         || pane.source_key.starts_with("scratch-buffer:"))
                             })
                         })
-                        .map(|pane| pane.pane_id)
+                        .map(|pane| pane.id())
                 })
                 .ok_or_else(|| {
                     format!(
@@ -197,7 +197,7 @@ impl AppState {
                 .pane_states
                 .panes()
                 .iter()
-                .map(|pane| pane.pane_id)
+                .map(|pane| pane.id())
                 .collect::<Vec<_>>(),
         ) {
             return Err("The saved window layout contains invalid or unavailable panes".into());

@@ -709,7 +709,7 @@ impl AppState {
                 .panes()
                 .iter()
                 .filter(|pane| pane.source_key == buffer_key)
-                .map(|pane| pane.pane_id)
+                .map(|pane| pane.id())
                 .collect::<Vec<_>>();
             for pane_id in affected_panes {
                 let scratch_key = self.editor.create_scratch_buffer();

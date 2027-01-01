@@ -544,7 +544,7 @@ impl AppState {
         if text.is_empty() {
             return None;
         }
-        let current_key = self.pane_buffer_identity(pane.pane_id)?.to_owned();
+        let current_key = self.pane_buffer_identity(pane.id())?.to_owned();
         let source_span = if let Some(context) = pane.continuous_edit.as_ref() {
             context.selection_anchor.as_ref().and_then(|anchor| {
                 if anchor.source_key != current_key {

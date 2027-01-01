@@ -615,8 +615,8 @@ fn pane_identity_allocation_never_reuses_closed_pane_ids() {
     let scene = app.create_scene(chapter, "Scene", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    let mut restored_root = state.pane_states.panes()[0].clone();
-    restored_root.pane_id = 3;
+    let restored_root = state.pane_states.panes()[0].clone();
+    let restored_root = restored_root.with_identity(3);
     state.pane_states.replace_all(vec![restored_root]).unwrap();
     state.pane_states.focus(3).unwrap();
     state.pane_layout = None;
