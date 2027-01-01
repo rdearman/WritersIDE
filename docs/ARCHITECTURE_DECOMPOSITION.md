@@ -1499,3 +1499,21 @@ passed in 8.11 seconds. The existing author-visible rendering regression
 passed 1/1; test-binary compilation took 58.97 seconds and execution took 0.71
 seconds. Targeted rustfmt check took 2.32 seconds and peaked at 157,940 KiB RSS.
 No full T4 run or UAT package was started.
+
+### Writing progress and session statistics extraction
+
+Writing-goal graph/week rows, challenge progress and Hall of Shame rows,
+daily-writing totals, challenge/writing streaks, daily session rows, and
+per-scene writing history now live in `writing_statistics.rs`. These are
+projections over `WriterApp`/persisted session records; challenge execution,
+configuration and recovery remain in `writing_challenge.rs`, and report
+navigation/rendering remain in their current owners. No calculations or
+acceptance assertions changed.
+
+`main.rs` is 47,528 lines and `writing_statistics.rs` is 437 lines. Serial
+terminal cargo check passed in 7.84 seconds. Existing regressions
+`tests::analytics::scene_writing_analytics_report_focused_time_and_completed_productivity`
+and `tests::interaction_and_commands::writing_challenge_graph_is_bounded_and_exposes_target_progress`
+passed 1/1 each. The test suite recompiled in 2m01s after this source change;
+the two test executions together took under one second. No full T4 run or UAT
+package was started.
