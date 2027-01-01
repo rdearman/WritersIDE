@@ -1041,6 +1041,20 @@ passed 1/1. The production PTY for moving a selected Chapter block across a
 Section boundary with Undo/Redo passed 1/1 in 7.68 s. No full T4 run was
 started.
 
+### Conflict recovery workflow extraction
+
+Project-managed recovery text writing, “Keep My Changes” conflict resolution
+and conflict context description now live in `session_recovery.rs` beside the
+existing recovery-session extraction. The methods still invoke the current
+`WriterApp` external-change acceptance and optimistic-save operations; they do
+not weaken conflict checks or introduce an alternate recovery store. The
+recovery module is 225 lines and `main.rs` is 52,896 lines.
+
+Serial terminal check passed. The focused production-state test for saving
+other buffers while retaining the conflicted in-memory document passed 1/1.
+The earlier production PTY for explicit exit after an external conflict also
+passed during the project-lifecycle extraction. No full T4 run was started.
+
 ### Semantic table editing extraction
 
 Markdown table parsing, cursor-to-cell/table context resolution, table-row
