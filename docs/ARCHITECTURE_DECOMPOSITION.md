@@ -2363,3 +2363,17 @@ production PTY workflow
 (1/1, 6.04 seconds; test-binary compilation 29.65 seconds). Formatting and
 scoped diff checks passed. This extraction does not independently test every
 project-transition path; no full T4 run or UAT package was started.
+
+### Saved-layout picker rendering extraction
+
+The saved workspace-layout picker renderer now resides in
+`pane_layout_rendering.rs`; layout persistence and loading remain in the
+existing pane-management workflow. The terminal crate test target compiled,
+but the focused production PTY
+`named_window_layouts_save_and_load_through_the_real_view_menu` failed before
+the picker was opened: its View-menu journey could not find the expected “Save
+Layout” item. The failure occurs before the extracted renderer executes, so it
+does not establish a renderer regression; the menu/command-path discrepancy
+remains unresolved and is recorded rather than hidden. The PTY test source has
+pre-existing author modifications and was not changed or staged. No full T4
+run or UAT package was started.
