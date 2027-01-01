@@ -1,9 +1,11 @@
 //! Pending close, quit and project-open transition state.
 
-use super::FileBrowserPurpose;
+use super::{FileBrowserPurpose, WriterApp};
 #[cfg(test)]
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -16,12 +18,20 @@ pub(super) struct ProjectTransitionState {
     pending_project_open: Option<PathBuf>,
     pending_project_browser: Option<FileBrowserPurpose>,
     pending_close_check: Option<PendingProjectCloseCheck>,
+    pending_start_screen: Option<PendingCloseStartScreen>,
 }
 
 struct PendingProjectCloseCheck {
     receiver: mpsc::Receiver<Result<bool, String>>,
     cancelled: bool,
     started: Instant,
+}
+
+struct PendingCloseStartScreen {
+    receiver: mpsc::Receiver<Result<(WriterApp, tempfile::TempDir), String>>,
+    discarded_stage: Option<PathBuf>,
+    started: Instant,
+    cancelled: Arc<AtomicBool>,
 }
 
 pub(super) enum ProjectCloseCheckPoll {
@@ -34,6 +44,25 @@ pub(super) enum ProjectCloseCheckPoll {
     Disconnected {
         cancelled: bool,
         elapsed: Duration,
+    },
+}
+
+pub(super) enum CloseStartScreenFailure {
+    ProjectCreation(String),
+    Disconnected,
+}
+
+pub(super) enum CloseStartScreenPoll {
+    Pending,
+    Ready {
+        elapsed: Duration,
+        app: WriterApp,
+        scratch: tempfile::TempDir,
+        discarded_stage: Option<PathBuf>,
+    },
+    Failed {
+        elapsed: Duration,
+        failure: CloseStartScreenFailure,
     },
 }
 
@@ -93,6 +122,56 @@ mod tests {
             ProjectCloseCheckPoll::Cancelled
         ));
         assert!(!state.project_close_check_pending());
+    }
+
+    #[test]
+    fn close_start_screen_cancellation_is_owned_and_discards_the_pending_task() {
+        let (sender, receiver) = mpsc::channel();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let mut state = ProjectTransitionState::default();
+        state.start_close_start_screen(receiver, None, Instant::now(), Arc::clone(&cancelled));
+
+        assert!(state.close_start_screen_pending());
+        assert!(state.cancel_close_start_screen().is_some());
+        assert!(cancelled.load(Ordering::Relaxed));
+        assert!(!state.close_start_screen_pending());
+        drop(sender);
+    }
+
+    #[test]
+    fn close_start_screen_owner_distinguishes_creation_failure_and_disconnect() {
+        let (sender, receiver) = mpsc::channel();
+        let mut state = ProjectTransitionState::default();
+        state.start_close_start_screen(
+            receiver,
+            None,
+            Instant::now(),
+            Arc::new(AtomicBool::new(false)),
+        );
+        sender.send(Err("synthetic create failure".into())).unwrap();
+        assert!(matches!(
+            state.poll_close_start_screen(),
+            CloseStartScreenPoll::Failed {
+                failure: CloseStartScreenFailure::ProjectCreation(message),
+                ..
+            } if message == "synthetic create failure"
+        ));
+
+        let (sender, receiver) = mpsc::channel();
+        state.start_close_start_screen(
+            receiver,
+            None,
+            Instant::now(),
+            Arc::new(AtomicBool::new(false)),
+        );
+        drop(sender);
+        assert!(matches!(
+            state.poll_close_start_screen(),
+            CloseStartScreenPoll::Failed {
+                failure: CloseStartScreenFailure::Disconnected,
+                ..
+            }
+        ));
     }
 }
 
@@ -230,5 +309,71 @@ impl ProjectTransitionState {
                 }
             }
         }
+    }
+
+    pub(super) fn close_start_screen_pending(&self) -> bool {
+        self.pending_start_screen.is_some()
+    }
+
+    pub(super) fn start_close_start_screen(
+        &mut self,
+        receiver: mpsc::Receiver<Result<(WriterApp, tempfile::TempDir), String>>,
+        discarded_stage: Option<PathBuf>,
+        started: Instant,
+        cancelled: Arc<AtomicBool>,
+    ) {
+        self.pending_start_screen = Some(PendingCloseStartScreen {
+            receiver,
+            discarded_stage,
+            started,
+            cancelled,
+        });
+    }
+
+    pub(super) fn poll_close_start_screen(&mut self) -> CloseStartScreenPoll {
+        let Some(pending) = self.pending_start_screen.as_ref() else {
+            return CloseStartScreenPoll::Pending;
+        };
+        match pending.receiver.try_recv() {
+            Ok(Ok((app, scratch))) => {
+                let pending = self
+                    .pending_start_screen
+                    .take()
+                    .expect("completed start-screen task remains registered");
+                CloseStartScreenPoll::Ready {
+                    elapsed: pending.started.elapsed(),
+                    app,
+                    scratch,
+                    discarded_stage: pending.discarded_stage,
+                }
+            }
+            Ok(Err(error)) => {
+                let pending = self
+                    .pending_start_screen
+                    .take()
+                    .expect("failed start-screen task remains registered");
+                CloseStartScreenPoll::Failed {
+                    elapsed: pending.started.elapsed(),
+                    failure: CloseStartScreenFailure::ProjectCreation(error),
+                }
+            }
+            Err(mpsc::TryRecvError::Empty) => CloseStartScreenPoll::Pending,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                let pending = self
+                    .pending_start_screen
+                    .take()
+                    .expect("disconnected start-screen task remains registered");
+                CloseStartScreenPoll::Failed {
+                    elapsed: pending.started.elapsed(),
+                    failure: CloseStartScreenFailure::Disconnected,
+                }
+            }
+        }
+    }
+
+    pub(super) fn cancel_close_start_screen(&mut self) -> Option<Duration> {
+        let pending = self.pending_start_screen.take()?;
+        pending.cancelled.store(true, Ordering::Relaxed);
+        Some(pending.started.elapsed())
     }
 }

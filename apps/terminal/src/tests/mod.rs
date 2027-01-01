@@ -12,7 +12,7 @@ fn disable_close_backup_for_unit_test(state: &mut AppState) {
 fn wait_for_project_close(state: &mut AppState) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while (state.project_transition.project_close_check_pending()
-        || state.pending_close_start_screen.is_some())
+        || state.project_transition.close_start_screen_pending())
         && std::time::Instant::now() < deadline
     {
         state.poll_pending_project_close_check();
@@ -21,7 +21,7 @@ fn wait_for_project_close(state: &mut AppState) {
     }
     assert!(
         !state.project_transition.project_close_check_pending()
-            && state.pending_close_start_screen.is_none(),
+            && !state.project_transition.close_start_screen_pending(),
         "project close checks did not complete"
     );
     assert!(state.temporary_project, "{}", state.message);

@@ -1128,7 +1128,6 @@ struct AppState {
     // Outer None means unobserved; inner None records an observed missing file.
     session_revision: Option<Option<String>>,
     scratch_guard: Option<tempfile::TempDir>,
-    pending_close_start_screen: Option<PendingCloseStartScreen>,
     pending_system_print: Option<PendingSystemPrint>,
     scenes: Vec<SceneRow>,
     removed_scene_rows: Vec<SceneRow>,
@@ -1259,13 +1258,6 @@ struct AppState {
     plugin_ai_request_preview: Option<PluginAiRequestPreview>,
     pending_plugin_ai_request: Option<PluginAiRequestPreview>,
     pending_plugin_run: Option<PendingPluginInvocation>,
-}
-
-struct PendingCloseStartScreen {
-    receiver: mpsc::Receiver<Result<(WriterApp, tempfile::TempDir), String>>,
-    discarded_stage: Option<PathBuf>,
-    started: Instant,
-    cancelled: Arc<std::sync::atomic::AtomicBool>,
 }
 
 struct PendingSystemPrint {
@@ -5436,7 +5428,6 @@ impl AppState {
             project_persistence_failed: false,
             session_revision: None,
             scratch_guard: None,
-            pending_close_start_screen: None,
             pending_system_print: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
@@ -10524,7 +10515,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         return Ok(false);
     }
-    if s.pending_close_start_screen.is_some() {
+    if s.project_transition.close_start_screen_pending() {
         match (k.code, k.modifiers) {
             (KeyCode::Esc, _) => s.cancel_pending_project_close(),
             (KeyCode::Char('q' | 'Q'), modifiers) if modifiers.contains(KeyModifiers::CONTROL) => {

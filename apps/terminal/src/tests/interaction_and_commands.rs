@@ -1180,7 +1180,7 @@ fn application_can_request_exit_while_start_screen_preparation_is_pending() {
     let app = WriterApp::create_project(&project, "Project").unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.complete_project_close_transition().unwrap();
-    assert!(state.pending_close_start_screen.is_some());
+    assert!(state.project_transition.close_start_screen_pending());
 
     handle(
         &mut state,
@@ -1188,7 +1188,7 @@ fn application_can_request_exit_while_start_screen_preparation_is_pending() {
     )
     .unwrap();
 
-    assert!(state.pending_close_start_screen.is_none());
+    assert!(!state.project_transition.close_start_screen_pending());
     assert_eq!(state.app.project_root(), project.as_path());
     assert!(state.project_transition.quit_requested());
     assert!(state.project_transition.discarding_project_changes());

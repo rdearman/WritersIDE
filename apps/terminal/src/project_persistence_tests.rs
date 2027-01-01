@@ -21,12 +21,14 @@ fn wait_for_project_close_check(state: &mut AppState) {
 fn wait_for_project_close(state: &mut AppState) {
     wait_for_project_close_check(state);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while state.pending_close_start_screen.is_some() && std::time::Instant::now() < deadline {
+    while state.project_transition.close_start_screen_pending()
+        && std::time::Instant::now() < deadline
+    {
         state.poll_pending_close_start_screen();
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     assert!(
-        state.pending_close_start_screen.is_none(),
+        !state.project_transition.close_start_screen_pending(),
         "project close start-screen preparation did not complete"
     );
     assert!(state.temporary_project, "{}", state.message);

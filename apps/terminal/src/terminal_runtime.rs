@@ -992,7 +992,7 @@ pub(super) fn run(
             }
         }
         s.tick_challenge()?;
-        if s.pending_close_start_screen.is_some() {
+        if s.project_transition.close_start_screen_pending() {
             // The close decision has already chosen which recovery state is
             // retained. A periodic checkpoint of the old AppState while the
             // start screen is prepared could recreate a draft explicitly
@@ -1005,7 +1005,7 @@ pub(super) fn run(
         // A backup worker verifies the copied files against the live project.
         // Keep scheduled writes out of that window so autosave cannot mutate
         // a manuscript or session file after the worker has copied it.
-        if s.pending_close_start_screen.is_none()
+        if !s.project_transition.close_start_screen_pending()
             && automatic_backup_job.is_none()
             && autosave_deadline.is_some_and(|deadline| Instant::now() >= deadline)
         {
@@ -1066,7 +1066,7 @@ pub(super) fn run(
                 }
             }
         }
-        if s.pending_close_start_screen.is_none()
+        if !s.project_transition.close_start_screen_pending()
             && automatic_backup_job.is_none()
             && session_save_deadline.is_some_and(|deadline| Instant::now() >= deadline)
         {

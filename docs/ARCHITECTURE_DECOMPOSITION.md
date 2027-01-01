@@ -220,6 +220,24 @@ disconnected result to the workflow. The UI workflow decides what the author
 sees, while the owner controls task lifetime and prevents stale check state
 from being managed through unrelated AppState fields.
 
+The follow-up close-start-screen task also moved into the transition owner.
+Its receiver, cancellation token, start time and discarded-project staging
+path now leave AppState together. Polling returns typed ready, failed,
+disconnected or pending outcomes; cancellation signals and removes the task
+through the owner. Existing UI copy, cancellation behavior, project cleanup
+and reopen/close workflow remain in their application workflow layer.
+
+Focused verification for these transition-state slices: `cargo check
+--locked --offline -p writers-ide-terminal`; owner tests for project-close
+check cancellation/completion, close-start cancellation, and distinct
+creation-failure/disconnect outcomes; plus the production-path tests
+`replacement_discard_resolves_scratch_before_opening_the_project_picker`,
+`replacement_discard_conflict_keeps_the_current_project_and_external_version`,
+`quit_reports_failure_to_inspect_project_files`,
+`project_close_start_screen_preparation_can_be_cancelled_without_switching_projects`,
+and `close_project_safely_returns_to_start_and_preserves_the_closed_project`.
+All passed. No full terminal regression or T4 suite was run.
+
 Focused verification for the close-check ownership slice: terminal
 `cargo check`; `project_close_check_keeps_cancellation_and_completion_with_its_owner`;
 `replacement_discard_resolves_scratch_before_opening_the_project_picker`;

@@ -6329,7 +6329,6 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         project_persistence_failed: false,
         session_revision: None,
         scratch_guard: None,
-        pending_close_start_screen: None,
         pending_system_print: None,
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),

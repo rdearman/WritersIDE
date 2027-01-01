@@ -657,12 +657,12 @@ fn closing_temporary_project_saves_a_permanent_copy_before_returning_to_start() 
     assert!(state.prompt.contains("Verifying project backup"));
     state.complete_project_close_transition().unwrap();
     let close_deadline = Instant::now() + Duration::from_secs(10);
-    while state.pending_close_start_screen.is_some() && Instant::now() < close_deadline {
+    while state.project_transition.close_start_screen_pending() && Instant::now() < close_deadline {
         state.poll_pending_close_start_screen();
         thread::sleep(Duration::from_millis(10));
     }
     assert!(
-        state.pending_close_start_screen.is_none(),
+        !state.project_transition.close_start_screen_pending(),
         "{}",
         state.message
     );
@@ -683,11 +683,11 @@ fn project_close_start_screen_preparation_can_be_cancelled_without_switching_pro
     let app = WriterApp::create_project(&project, "Project").unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.complete_project_close_transition().unwrap();
-    assert!(state.pending_close_start_screen.is_some());
+    assert!(state.project_transition.close_start_screen_pending());
 
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
 
-    assert!(state.pending_close_start_screen.is_none());
+    assert!(!state.project_transition.close_start_screen_pending());
     assert_eq!(state.app.project_root(), project.as_path());
     assert!(state.message.contains("current project remains open"));
     assert!(!state.project_transition.quit_requested());
@@ -4352,7 +4352,6 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         project_persistence_failed: false,
         session_revision: None,
         scratch_guard: None,
-        pending_close_start_screen: None,
         pending_system_print: None,
         scenes,
         removed_scene_rows: Vec::new(),
@@ -5354,7 +5353,6 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         project_persistence_failed: false,
         session_revision: None,
         scratch_guard: None,
-        pending_close_start_screen: None,
         pending_system_print: None,
         scenes: scenes.into_iter().take(1).collect(),
         removed_scene_rows: Vec::new(),

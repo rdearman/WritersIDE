@@ -1,10 +1,12 @@
 //! Project close, quit, and dirty-buffer decision workflows.
 
-use crate::project_transition_state::ProjectCloseCheckPoll;
+use crate::project_transition_state::{
+    CloseStartScreenFailure, CloseStartScreenPoll, ProjectCloseCheckPoll,
+};
 use crate::{
-    AppState, FileBrowserPurpose, HelpPanel, PendingCloseStartScreen,
-    QUIT_INSPECTION_FAILED_PROMPT, QUIT_SCRATCH_RESOLUTION_PROMPT, ScratchDiscardPolicy,
-    forget_recent_project, is_staged_project, onboarding, trace_backup_transition, welcome_panel,
+    AppState, FileBrowserPurpose, HelpPanel, QUIT_INSPECTION_FAILED_PROMPT,
+    QUIT_SCRATCH_RESOLUTION_PROMPT, ScratchDiscardPolicy, forget_recent_project, is_staged_project,
+    onboarding, trace_backup_transition, welcome_panel,
 };
 use crossterm::event::{KeyCode, KeyEvent};
 use std::{
@@ -462,12 +464,12 @@ impl AppState {
                 }
                 let _ = sender.send(result);
             })?;
-        self.pending_close_start_screen = Some(PendingCloseStartScreen {
+        self.project_transition.start_close_start_screen(
             receiver,
             discarded_stage,
-            started: start_project_started,
+            start_project_started,
             cancelled,
-        });
+        );
         self.help_panel = Some(HelpPanel {
             title: "Closing Project".into(),
             lines: vec![
@@ -483,21 +485,14 @@ impl AppState {
     }
 
     pub(super) fn poll_pending_close_start_screen(&mut self) -> bool {
-        let completion = self
-            .pending_close_start_screen
-            .as_ref()
-            .map(|pending| pending.receiver.try_recv());
-        match completion {
-            Some(Ok(Ok((app, scratch)))) => {
-                let pending = self
-                    .pending_close_start_screen
-                    .take()
-                    .expect("the completed close task remains registered");
-                trace_backup_transition(
-                    "close-start-project-create-finished",
-                    self,
-                    Some(pending.started.elapsed()),
-                );
+        match self.project_transition.poll_close_start_screen() {
+            CloseStartScreenPoll::Ready {
+                elapsed,
+                app,
+                scratch,
+                discarded_stage,
+            } => {
+                trace_backup_transition("close-start-project-create-finished", self, Some(elapsed));
                 let tutorial_preferences_path = self.tutorial_preferences_path.clone();
                 let last_file_browser_directory = self.last_file_browser_directory.clone();
                 let tutorial_active = onboarding::load(&tutorial_preferences_path)
@@ -514,74 +509,58 @@ impl AppState {
                 next.help_panel = Some(welcome_panel(tutorial_active));
                 next.message = "Project closed · choose New Project, Open Project, Recent Projects, Import, or a tutorial".into();
                 *self = next;
-                if let Some(path) = pending.discarded_stage.as_deref() {
+                if let Some(path) = discarded_stage.as_deref() {
                     self.cleanup_closed_temporary_project(path);
                 }
                 true
             }
-            Some(Ok(Err(error))) => {
-                if let Some(pending) = self.pending_close_start_screen.as_ref() {
-                    trace_backup_transition(
-                        "close-start-project-create-failed",
-                        self,
-                        Some(pending.started.elapsed()),
-                    );
-                }
-                self.pending_close_start_screen = None;
+            CloseStartScreenPoll::Failed {
+                elapsed,
+                failure: CloseStartScreenFailure::ProjectCreation(error),
+            } => {
+                trace_backup_transition("close-start-project-create-failed", self, Some(elapsed));
                 self.help_panel = None;
                 self.project_transition.set_discard_project_changes(false);
                 self.message =
                     format!("Project remains open; WIDE could not prepare a start screen: {error}");
                 true
             }
-            Some(Err(mpsc::TryRecvError::Disconnected)) => {
-                if let Some(pending) = self.pending_close_start_screen.as_ref() {
-                    trace_backup_transition(
-                        "close-start-project-create-disconnected",
-                        self,
-                        Some(pending.started.elapsed()),
-                    );
-                }
-                self.pending_close_start_screen = None;
+            CloseStartScreenPoll::Failed {
+                elapsed,
+                failure: CloseStartScreenFailure::Disconnected,
+            } => {
+                trace_backup_transition(
+                    "close-start-project-create-disconnected",
+                    self,
+                    Some(elapsed),
+                );
                 self.help_panel = None;
                 self.project_transition.set_discard_project_changes(false);
                 self.message =
                     "Project remains open; start-screen preparation ended unexpectedly".into();
                 true
             }
-            Some(Err(mpsc::TryRecvError::Empty)) | None => false,
+            CloseStartScreenPoll::Pending => false,
         }
     }
 
     pub(super) fn cancel_pending_project_close(&mut self) {
-        if let Some(pending) = self.pending_close_start_screen.as_ref() {
-            pending
-                .cancelled
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-            trace_backup_transition(
-                "close-start-project-create-cancelled",
-                self,
-                Some(pending.started.elapsed()),
-            );
+        if let Some(elapsed) = self.project_transition.cancel_close_start_screen() {
+            trace_backup_transition("close-start-project-create-cancelled", self, Some(elapsed));
         }
-        self.pending_close_start_screen = None;
         self.help_panel = None;
         self.project_transition.set_discard_project_changes(false);
         self.message = "Project close cancelled · the current project remains open".into();
     }
 
     pub(super) fn exit_while_project_close_pending(&mut self) {
-        if let Some(pending) = self.pending_close_start_screen.as_ref() {
-            pending
-                .cancelled
-                .store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(elapsed) = self.project_transition.cancel_close_start_screen() {
             trace_backup_transition(
                 "close-start-project-create-abandoned-for-exit",
                 self,
-                Some(pending.started.elapsed()),
+                Some(elapsed),
             );
         }
-        self.pending_close_start_screen = None;
         self.help_panel = None;
         self.project_transition.set_discard_project_changes(true);
         self.project_transition.set_quit_requested(true);
