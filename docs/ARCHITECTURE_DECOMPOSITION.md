@@ -490,3 +490,20 @@ keeps existing direct layout-renderer tests source-compatible after the
 production renderer import was narrowed. The new editor module is 438 lines;
 this size reflects one cohesive rendering path and is documented here rather
 than moving the branch into another application-sized module.
+
+### Analytics report dialogue extraction
+
+The Report Builder and Saved Reports overlay rendering and keyboard interaction
+now live in `apps/terminal/src/analytics_report_dialog.rs`. The application
+command dispatcher delegates key events to this handler, and the overlay stack
+delegates rendering to the module. Report definitions, querying, persistence,
+and scene drill-down remain in the existing application and analysis services;
+this boundary is the interactive dialogue, not a replacement report engine.
+
+Formatting and terminal compilation passed. The focused saved-report service
+test `saved_custom_report_supports_multiple_filters_and_drills_down_by_scene_identity`
+passed. The production PTY test
+`report_builder_saves_runs_and_reopens_a_definition_in_a_real_pty` passed in
+57.36 s, covering the actual dialogue route. No full T4 suite or UAT package
+was run. The new module is 346 lines and remains scoped to one interactive
+report-management workflow.
