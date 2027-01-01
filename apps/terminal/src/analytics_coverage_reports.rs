@@ -128,3 +128,121 @@ pub(super) fn analytics_research_coverage_rows(app: &WriterApp) -> Vec<String> {
     }
     rows
 }
+
+pub(super) fn coverage_config_path(root: &Path) -> std::path::PathBuf {
+    root.join(".writers-ide/coverage.toml")
+}
+
+pub(super) fn load_coverage_config(
+    root: &Path,
+) -> Result<CoverageConfig, Box<dyn std::error::Error>> {
+    let path = coverage_config_path(root);
+    match fs::read_to_string(path) {
+        Ok(source) => {
+            let config: CoverageConfig = toml::from_str(&source)?;
+            if config.version != 1 {
+                return Err(
+                    format!("unsupported coverage config version {}", config.version).into(),
+                );
+            }
+            let mut ids = BTreeSet::new();
+            for entry in &config.requirements {
+                if entry.id.trim().is_empty()
+                    || entry.label.trim().is_empty()
+                    || entry.entity_id.trim().is_empty()
+                    || !matches!(
+                        entry.dimension.as_str(),
+                        "character" | "plotline" | "pov" | "location" | "event"
+                    )
+                    || !ids.insert(&entry.id)
+                {
+                    return Err(
+                        format!("invalid or duplicate coverage requirement {}", entry.id).into(),
+                    );
+                }
+            }
+            Ok(config)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(CoverageConfig {
+            version: 1,
+            requirements: Vec::new(),
+        }),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(super) fn save_coverage_config(
+    root: &Path,
+    config: &CoverageConfig,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let directory = root.join(".writers-ide");
+    fs::create_dir_all(&directory)?;
+    let bytes = toml::to_string_pretty(config)?;
+    let path = coverage_config_path(root);
+    let mut temporary = tempfile::NamedTempFile::new_in(&directory)?;
+    use std::io::Write;
+    temporary.write_all(bytes.as_bytes())?;
+    temporary.as_file().sync_all()?;
+    temporary.persist(&path)?;
+    fs::File::open(directory)?.sync_all()?;
+    Ok(())
+}
+
+pub(super) fn coverage_report_rows(
+    root: &Path,
+    scenes: &[story_analysis::SceneAnalysisInput],
+) -> Vec<String> {
+    let config = match load_coverage_config(root) {
+        Ok(config) => config,
+        Err(error) => return vec![format!("Coverage config error: {error}")],
+    };
+    if config.requirements.is_empty() {
+        return vec!["No configured coverage requirements".into()];
+    }
+    let requirements = config
+        .requirements
+        .iter()
+        .map(|entry| {
+            Ok(story_analysis::CoverageRequirement {
+                id: entry.id.clone(),
+                label: entry.label.clone(),
+                entity_id: entry.entity_id.clone(),
+                dimension: match entry.dimension.as_str() {
+                    "character" => story_analysis::CoverageDimension::Character,
+                    "plotline" => story_analysis::CoverageDimension::Plotline,
+                    "pov" => story_analysis::CoverageDimension::Pov,
+                    "location" => story_analysis::CoverageDimension::Location,
+                    "event" => story_analysis::CoverageDimension::Event,
+                    _ => return Err(format!("unsupported dimension {}", entry.dimension)),
+                },
+                minimum_scenes: entry.minimum_scenes,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>();
+    match requirements {
+        Ok(requirements) => {
+            let titles = scenes
+                .iter()
+                .map(|scene| (scene.scene_id.as_str(), scene.title.as_str()))
+                .collect::<BTreeMap<_, _>>();
+            let mut rows = Vec::new();
+            for result in story_analysis::evaluate_coverage(scenes, &requirements) {
+                rows.push(format!(
+                    "Coverage {} · {} · {}/{} scenes · {}",
+                    if result.coverage_met { "PASS" } else { "GAP" },
+                    result.label,
+                    result.matching_scene_ids.len(),
+                    result.minimum_scenes,
+                    result.requirement_id
+                ));
+                rows.extend(result.matching_scene_ids.into_iter().filter_map(|id| {
+                    titles
+                        .get(id.as_str())
+                        .map(|title| format!("  Scene · {title}"))
+                }));
+            }
+            rows
+        }
+        Err(error) => vec![format!("Coverage config error: {error}")],
+    }
+}

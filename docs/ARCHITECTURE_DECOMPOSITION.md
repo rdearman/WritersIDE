@@ -1483,6 +1483,19 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Configurable narrative-coverage report extraction
+
+Coverage configuration path, version/schema validation, durable save and
+coverage row calculation now live in `analytics_coverage_reports.rs` beside
+the issue and research coverage projections. Project data remains under the
+existing `.writers-ide/coverage.toml` format and atomic write path.
+
+`main.rs` is 41,531 lines and `analytics_coverage_reports.rs` is 248 lines.
+Serial terminal `cargo check` passed in 8.33 seconds. Supported-dimension
+configuration and plotline denominator/overlap report tests passed (0.01 and
+0.00 seconds); test compilation took 41.33 seconds. Formatting check passed.
+No full T4 run or UAT package was started.
+
 ### Reference library lifecycle extraction
 
 Reference document identity, per-pane cursor/selection/scroll state, text
