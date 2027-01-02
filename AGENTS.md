@@ -345,3 +345,6 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep document splitting, scene merging, source snapshots and structural
   rollback/recovery use cases together in `story-app/src/scene_merge.rs`; the
   crate root should retain only stable service facades where needed.
+- Keep application-level staged manuscript import orchestration in
+  `story-app/src/manuscript_import.rs`, retaining `WriterApp` as its stable
+  service facade and preserving source/provenance safeguards.

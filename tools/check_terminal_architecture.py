@@ -576,6 +576,18 @@ def main() -> int:
             "WriterApp custom metadata definitions, owner values and standard-field workflows must remain in custom_metadata.rs"
         )
 
+    manuscript_import = (ROOT / "crates/story-app/src/manuscript_import.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "fn import_staged_manuscript_impl(" not in manuscript_import
+        or "fn import_staged_manuscript_impl(" in story_app_root
+        or "pub fn import_staged_manuscript(" not in story_app_root
+    ):
+        errors.append(
+            "Staged manuscript import application logic must remain in manuscript_import.rs behind WriterApp"
+        )
+
     scrivener_compile = (ROOT / "crates/story-app/src/scrivener_compile.rs").read_text(
         encoding="utf-8"
     )

@@ -4594,3 +4594,14 @@ all six `story-app` scene-merge tests; all passed, including split snapshots,
 format-preserving passage checks, stale-source rejection and merge recovery.
 The architecture guard prevents the split operation from returning to the
 crate-root façade.
+
+
+### Staged manuscript import boundary
+
+The generic `ManuscriptStaging` application workflow now resides in
+`story-app/src/manuscript_import.rs` and is called through the unchanged public
+`WriterApp::import_staged_manuscript` method. It continues to use the existing
+project service, import provenance, Unicode policy and persistence operations.
+The four `tests::document_import::` regressions passed, covering source
+preservation, provenance, Unicode feedback and Org hierarchy mapping. The
+architecture guard keeps the implementation out of the root façade.
