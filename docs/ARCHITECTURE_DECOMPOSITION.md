@@ -3865,3 +3865,15 @@ access path was duplicated. `cargo check -p story-app` passed, and
 restore, scene/content recovery and remote-branch tests. The architecture
 guard now checks that the central snapshot/restore operations stay in this
 subsystem. No full workspace regression or package was run.
+
+### Story-app project recovery subsystem
+
+Project validation, pending-write recovery, conflict inspection/resolution,
+and project backup/archive restore APIs now live in
+`crates/story-app/src/project_recovery.rs`. The `WriterApp` API remains
+unchanged and all persistence still passes through `ProjectStore`. `cargo
+check -p story-app` passed, as did
+`cargo test -p story-app
+git_snapshot_restores_complete_project_to_new_relocatable_directory --
+--test-threads=1`, which exercises archive backup and restore. The architecture
+guard now prevents the service methods from moving back into `lib.rs`.

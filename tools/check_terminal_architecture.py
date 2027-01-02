@@ -148,6 +148,23 @@ def main() -> int:
             "WriterApp Git history/snapshot/restore use cases must remain in project_history.rs"
         )
 
+    project_recovery = (ROOT / "crates/story-app/src/project_recovery.rs").read_text(
+        encoding="utf-8"
+    )
+    recovery_api = (
+        "pub fn validate_project(",
+        "pub fn recover_pending_writes(",
+        "pub fn backup_project_archive(",
+        "pub fn resolve_conflict(",
+    )
+    if any(method not in project_recovery for method in recovery_api) or any(
+        re.search(r"^\s+" + re.escape(method), story_app_root, re.MULTILINE)
+        for method in recovery_api
+    ):
+        errors.append(
+            "WriterApp project validation, recovery, backup and conflict use cases must remain in project_recovery.rs"
+        )
+
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(
         encoding="utf-8"
     )

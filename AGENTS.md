@@ -212,3 +212,5 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep project Git history, snapshot, restore and recovery use cases in
   `story-app/src/project_history.rs`; preserve the existing public `WriterApp`
   API while preventing this subsystem from returning to the façade root.
+- Keep project validation, durable-write recovery, project backup/archive
+  restore and conflict resolution in `story-app/src/project_recovery.rs`.
