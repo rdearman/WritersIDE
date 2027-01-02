@@ -167,7 +167,7 @@ pub(super) fn displayed_command_label(state: &AppState, command: CommandSpec) ->
     if command.id != "help.resume-tutorial" {
         return command.label.to_owned();
     }
-    match onboarding::load(&state.tutorial_preferences_path) {
+    match onboarding::load(state.tutorial_session.preferences_path()) {
         Ok(preferences) if preferences.active_tutorial.is_some() => "Resume Tutorial".into(),
         Ok(preferences) if preferences.tutorial_completed => "Restart Tutorial".into(),
         _ => "Start Tutorial".into(),

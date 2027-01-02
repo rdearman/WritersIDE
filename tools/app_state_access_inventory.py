@@ -44,6 +44,7 @@ OWNER_HINTS = {
     "destructive_actions": "DestructiveActionState (typed pending removal-confirmation lifecycle)",
     "scene_projection": "SceneProjectionState (active/removed Scene-row cache and word-count updates)",
     "passage_marks": "PassageMarkState (persistent bookmarks and ephemeral session marks)",
+    "tutorial_session": "TutorialSessionState (preference path and current progress label)",
     "menu_state": "MenuInteractionState (open root and active selection owner)",
     "custom_metadata_state": "CustomMetadataState (pending custom-field definition lifecycle)",
     "command_palette_state": "CommandPaletteSession (command-search and buffer-choice lifecycle)",

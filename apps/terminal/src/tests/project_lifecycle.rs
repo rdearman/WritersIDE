@@ -4373,8 +4373,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         scene_association_state: SceneAssociationState::default(),
         outline_return: OutlineReturnState::default(),
         custom_metadata_state: CustomMetadataState::default(),
-        tutorial_preferences_path: user_tutorial_preferences_path(),
-        tutorial_progress_label: None,
+        tutorial_session: TutorialSessionState::new(user_tutorial_preferences_path()),
         command_palette_state: CommandPaletteSession::default(),
         width: 80,
         editor_focus_mode: false,
@@ -5354,8 +5353,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         scene_association_state: SceneAssociationState::default(),
         outline_return: OutlineReturnState::default(),
         custom_metadata_state: CustomMetadataState::default(),
-        tutorial_preferences_path: user_tutorial_preferences_path(),
-        tutorial_progress_label: None,
+        tutorial_session: TutorialSessionState::new(user_tutorial_preferences_path()),
         command_palette_state: CommandPaletteSession::default(),
         width: 80,
         editor_focus_mode: false,
@@ -5564,7 +5562,7 @@ fn tutorial_return_preserves_startup_temporary_project_across_restart() {
     drop(state);
 
     let mut resumed = AppState::new(WriterApp::open_project(&demo).unwrap(), default_bindings());
-    resumed.tutorial_preferences_path = preferences;
+    resumed.tutorial_session.set_preferences_path(preferences);
     resumed.exit_tutorial().unwrap();
     assert_eq!(resumed.app.project_root(), preserved);
     assert!(resumed.project_session.is_temporary());
@@ -5636,7 +5634,9 @@ fn first_run_start_screen_offers_project_actions_before_the_new_project_browser(
     let directory = tempfile::tempdir().unwrap();
     let app = WriterApp::create_project(directory.path().join("Temporary"), "Temporary").unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.tutorial_preferences_path = directory.path().join("preferences/tutorial.json");
+    state
+        .tutorial_session
+        .set_preferences_path(directory.path().join("preferences/tutorial.json"));
     state.help_panel = Some(welcome_panel(false));
 
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
@@ -5673,7 +5673,7 @@ fn first_run_start_screen_offers_project_actions_before_the_new_project_browser(
         FileBrowserPurpose::NewProject
     );
     assert!(
-        onboarding::load(&state.tutorial_preferences_path)
+        onboarding::load(state.tutorial_session.preferences_path())
             .unwrap()
             .welcome_seen
     );
@@ -5906,8 +5906,8 @@ fn navigation_tutorial_requires_verified_menu_write_save_explicit_view_switch_an
     .unwrap();
     assert!(
         state
-            .tutorial_progress_label
-            .as_deref()
+            .tutorial_session
+            .progress_label()
             .unwrap()
             .contains("1/6")
     );

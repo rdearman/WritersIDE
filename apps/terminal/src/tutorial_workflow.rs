@@ -10,10 +10,10 @@ impl AppState {
         // No active tutorial means there is no progress to record. In
         // particular, ordinary typing must not reopen and parse the tutorial
         // preferences file for every character.
-        if self.tutorial_progress_label.is_none() {
+        if self.tutorial_session.progress_label().is_none() {
             return;
         }
-        let path = self.tutorial_preferences_path.clone();
+        let path = self.tutorial_session.preferences_path().to_owned();
         let Ok(mut preferences) = onboarding::load(&path) else {
             self.message =
                 "Tutorial progress could not be loaded; your manuscript action was kept".into();
@@ -106,7 +106,7 @@ impl AppState {
     }
 
     pub(super) fn refresh_tutorial_progress_label(&mut self) {
-        self.tutorial_progress_label = onboarding::load(&self.tutorial_preferences_path)
+        let label = onboarding::load(self.tutorial_session.preferences_path())
             .ok()
             .and_then(|preferences| preferences.active_tutorial)
             .map(|progress| {
@@ -116,13 +116,14 @@ impl AppState {
                 };
                 format!("Tutorial {}/{}", progress.step + 1, total)
             });
+        self.tutorial_session.set_progress_label(label);
     }
 
     pub(super) fn show_context_help(&mut self) {
         self.help_panel = Some(context_help_panel(self));
     }
     pub(super) fn show_welcome(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let path = self.tutorial_preferences_path.clone();
+        let path = self.tutorial_session.preferences_path().to_owned();
         let mut preferences = onboarding::load(&path)?;
         preferences.show_startup_chooser = Some(true);
         onboarding::store(&path, &preferences)?;
@@ -133,22 +134,22 @@ impl AppState {
         &self,
         dismiss_tutorial: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let mut preferences = onboarding::load(&self.tutorial_preferences_path)?;
+        let mut preferences = onboarding::load(self.tutorial_session.preferences_path())?;
         preferences.welcome_seen = true;
         preferences.show_startup_chooser.get_or_insert(true);
         if dismiss_tutorial {
             preferences.tutorial_dismissed = true;
         }
-        onboarding::store(&self.tutorial_preferences_path, &preferences)?;
+        onboarding::store(self.tutorial_session.preferences_path(), &preferences)?;
         Ok(())
     }
     pub(super) fn dismiss_startup_chooser_and_resume(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let mut preferences = onboarding::load(&self.tutorial_preferences_path)?;
+        let mut preferences = onboarding::load(self.tutorial_session.preferences_path())?;
         preferences.welcome_seen = true;
         preferences.show_startup_chooser = Some(false);
-        onboarding::store(&self.tutorial_preferences_path, &preferences)?;
+        onboarding::store(self.tutorial_session.preferences_path(), &preferences)?;
         self.help_panel = None;
         let recent = self
             .recent_projects
@@ -228,7 +229,8 @@ impl AppState {
             )?;
         }
         let return_project = self.app.project_root().canonicalize()?;
-        self.tutorial_preferences_path = preferences_path.clone();
+        self.tutorial_session
+            .set_preferences_path(preferences_path.clone());
         let demo_title = "Writer's IDE Tutorial Sample";
         let mut demo = if demo_path.exists() {
             let app = WriterApp::open_project(&demo_path)?;
@@ -278,13 +280,18 @@ impl AppState {
         // while the lesson must begin in its documented practice context.
         self.workspace = Workspace::Dashboard;
         self.selected = 0;
-        self.tutorial_preferences_path = preferences_path.clone();
+        self.tutorial_session
+            .set_preferences_path(preferences_path.clone());
         self.refresh_tutorial_progress_label();
-        self.help_panel = Some(tutorial_panel_at(track, 0, &self.tutorial_preferences_path));
+        self.help_panel = Some(tutorial_panel_at(
+            track,
+            0,
+            self.tutorial_session.preferences_path(),
+        ));
         Ok(())
     }
     pub(super) fn exit_tutorial(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let preferences = onboarding::load(&self.tutorial_preferences_path)?;
+        let preferences = onboarding::load(self.tutorial_session.preferences_path())?;
         let Some(progress) = preferences.active_tutorial else {
             self.help_panel = None;
             return Ok(());
@@ -301,7 +308,7 @@ impl AppState {
         Ok(())
     }
     pub(super) fn retry_tutorial_step(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let path = self.tutorial_preferences_path.clone();
+        let path = self.tutorial_session.preferences_path().to_owned();
         let mut preferences = onboarding::load(&path)?;
         let Some(progress) = preferences.active_tutorial.as_mut() else {
             self.help_panel = None;
@@ -317,7 +324,7 @@ impl AppState {
         Ok(())
     }
     pub(super) fn resume_tutorial(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let preferences_path = self.tutorial_preferences_path.clone();
+        let preferences_path = self.tutorial_session.preferences_path().to_owned();
         self.resume_tutorial_at(&preferences_path)
     }
     pub(super) fn restore_tutorial_context(
@@ -425,7 +432,8 @@ impl AppState {
         preferences_path: &Path,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let preferences_path = preferences_path.to_owned();
-        self.tutorial_preferences_path = preferences_path.clone();
+        self.tutorial_session
+            .set_preferences_path(preferences_path.clone());
         let preferences = onboarding::load(&preferences_path)?;
         let should_record_resume = preferences
             .active_tutorial
@@ -455,11 +463,12 @@ impl AppState {
         if !self.restore_tutorial_context(next_action, demo_scene.as_deref())? {
             return Ok(());
         }
-        self.tutorial_preferences_path = preferences_path.clone();
+        self.tutorial_session
+            .set_preferences_path(preferences_path.clone());
         self.help_panel = Some(tutorial_panel_at(
             progress.track,
             progress.step,
-            &self.tutorial_preferences_path,
+            self.tutorial_session.preferences_path(),
         ));
         if should_record_resume {
             self.record_tutorial_action("resume");
@@ -471,7 +480,7 @@ impl AppState {
         &mut self,
         direction: isize,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let path = self.tutorial_preferences_path.clone();
+        let path = self.tutorial_session.preferences_path().to_owned();
         let mut preferences = onboarding::load(&path)?;
         let Some(progress) = preferences.active_tutorial.as_mut() else {
             self.help_panel = None;
@@ -493,7 +502,7 @@ impl AppState {
                 self.help_panel = Some(tutorial_panel_at(
                     progress.track,
                     progress.step,
-                    &self.tutorial_preferences_path,
+                    self.tutorial_session.preferences_path(),
                 ));
                 return Ok(());
             }
@@ -518,7 +527,7 @@ impl AppState {
             preferences.tutorial_completed = true;
             preferences.tutorial_dismissed = false;
             onboarding::store(&path, &preferences)?;
-            self.tutorial_progress_label = None;
+            self.tutorial_session.clear_progress_label();
             self.help_panel = None;
             self.message = "Tutorial complete · your original project is unchanged".into();
             self.switch_to_project(original, "Returned from tutorial".into())?;
@@ -535,7 +544,7 @@ impl AppState {
         self.help_panel = Some(tutorial_panel_at(
             track,
             step,
-            &self.tutorial_preferences_path,
+            self.tutorial_session.preferences_path(),
         ));
         if direction == 2 {
             self.message =

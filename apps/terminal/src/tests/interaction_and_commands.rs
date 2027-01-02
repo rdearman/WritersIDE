@@ -6156,7 +6156,9 @@ fn welcome_and_command_search_help_actions_dispatch_through_registry() {
     let directory = tempfile::tempdir().unwrap();
     let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.tutorial_preferences_path = directory.path().join("preferences/tutorial-state.json");
+    state
+        .tutorial_session
+        .set_preferences_path(directory.path().join("preferences/tutorial-state.json"));
 
     state
         .dispatch_registered_command_id("help.show-welcome")
@@ -6166,7 +6168,7 @@ fn welcome_and_command_search_help_actions_dispatch_through_registry() {
         "Welcome to Writer's IDE"
     );
     assert!(
-        onboarding::load(&state.tutorial_preferences_path)
+        onboarding::load(state.tutorial_session.preferences_path())
             .unwrap()
             .startup_chooser_enabled()
     );
@@ -6183,7 +6185,9 @@ fn help_menu_resumes_active_tutorial_without_losing_edits() {
     let preferences_path = directory.path().join("preferences/tutorial-state.json");
     let demo_path = directory.path().join("tutorial-sample");
     let mut state = AppState::new(app, default_bindings());
-    state.tutorial_preferences_path = preferences_path.clone();
+    state
+        .tutorial_session
+        .set_preferences_path(preferences_path.clone());
 
     let help_menu = MENU_CATEGORIES
         .iter()

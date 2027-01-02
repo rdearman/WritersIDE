@@ -493,7 +493,7 @@ impl AppState {
                 discarded_stage,
             } => {
                 trace_backup_transition("close-start-project-create-finished", self, Some(elapsed));
-                let tutorial_preferences_path = self.tutorial_preferences_path.clone();
+                let tutorial_preferences_path = self.tutorial_session.preferences_path().to_owned();
                 let last_file_browser_directory = self
                     .file_browser_location
                     .last_directory()
@@ -508,7 +508,8 @@ impl AppState {
                     .set_path(self.recent_projects.copied_path());
                 next.file_browser_location
                     .remember(last_file_browser_directory);
-                next.tutorial_preferences_path = tutorial_preferences_path;
+                next.tutorial_session
+                    .set_preferences_path(tutorial_preferences_path);
                 next.command_bindings = self.command_bindings.clone();
                 next.context_command_bindings = self.context_command_bindings.clone();
                 next.help_panel = Some(welcome_panel(tutorial_active));

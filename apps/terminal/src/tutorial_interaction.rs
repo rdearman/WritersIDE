@@ -8,12 +8,12 @@ use super::{
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 pub(super) fn tutorial_footer_status(state: &AppState) -> Option<String> {
-    onboarding::load(&state.tutorial_preferences_path)
+    onboarding::load(state.tutorial_session.preferences_path())
         .ok()?
         .active_tutorial?;
     let label = state
-        .tutorial_progress_label
-        .as_deref()
+        .tutorial_session
+        .progress_label()
         .unwrap_or("Tutorial in progress");
     Some(format!("{label} · Resume: Help > Resume Tutorial"))
 }
@@ -35,14 +35,14 @@ pub(super) fn tutorial_key_matches_command(
 }
 
 pub(super) fn tutorial_next_action(state: &AppState) -> Option<&'static str> {
-    let progress = onboarding::load(&state.tutorial_preferences_path)
+    let progress = onboarding::load(state.tutorial_session.preferences_path())
         .ok()?
         .active_tutorial?;
     tutorial_next_action_for_progress(&progress)
 }
 
 pub(super) fn tutorial_lesson_complete(state: &AppState) -> bool {
-    onboarding::load(&state.tutorial_preferences_path)
+    onboarding::load(state.tutorial_session.preferences_path())
         .ok()
         .and_then(|preferences| preferences.active_tutorial)
         .is_some_and(|progress| tutorial_next_action_for_progress(&progress).is_none())

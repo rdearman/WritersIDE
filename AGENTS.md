@@ -335,3 +335,7 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep persistent manuscript passage bookmarks separate from session-only
   marks behind `PassageMarkState`; preserve the existing editor-tools file
   format and never serialize temporary marks.
+- Keep the tutorial preference path and cached progress label inside
+  `TutorialSessionState`; project transitions transfer the path through its
+  setter, and tutorial progress remains persisted by the existing onboarding
+  service.

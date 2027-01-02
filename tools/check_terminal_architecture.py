@@ -837,6 +837,22 @@ def main() -> int:
             "AppState scene rows must stay behind SceneProjectionState with read-only projections and semantic updates"
         )
 
+    tutorial_session_state = (ROOT / "apps/terminal/src/tutorial_session_state.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        app_state is None
+        or re.search(r"^\s+tutorial_(?:preferences_path|progress_label)\s*:", app_state.group("body"), re.MULTILINE)
+        or not re.search(r"^\s+tutorial_session\s*:\s*TutorialSessionState", app_state.group("body"), re.MULTILINE)
+        or not all(
+            item in tutorial_session_state
+            for item in ("struct TutorialSessionState", "fn preferences_path(", "fn set_preferences_path(", "fn progress_label(", "fn set_progress_label(", "fn clear_progress_label(")
+        )
+    ):
+        errors.append(
+            "AppState tutorial preferences and progress label must stay behind TutorialSessionState"
+        )
+
     passage_mark_state = (ROOT / "apps/terminal/src/passage_mark_state.rs").read_text(
         encoding="utf-8"
     )

@@ -257,10 +257,12 @@ mod scene_association_state;
 mod scene_metadata_workflow;
 mod scene_projection_state;
 use scene_projection_state::SceneProjectionState;
+use tutorial_session_state::TutorialSessionState;
 mod scene_query_state;
 use scene_query_state::SceneQueryBuilderState;
 mod tutorial_content;
 mod tutorial_interaction;
+mod tutorial_session_state;
 mod tutorial_workflow;
 mod writing_activity_state;
 mod writing_goal_workflow;
@@ -1073,8 +1075,7 @@ struct AppState {
     scene_query_builder: SceneQueryBuilderState,
     outline_return: OutlineReturnState,
     custom_metadata_state: CustomMetadataState,
-    tutorial_preferences_path: PathBuf,
-    tutorial_progress_label: Option<String>,
+    tutorial_session: TutorialSessionState,
     command_palette_state: CommandPaletteSession,
     width: usize,
     editor_focus_mode: bool,
@@ -5257,17 +5258,22 @@ impl AppState {
             scene_query_builder: SceneQueryBuilderState::default(),
             outline_return: OutlineReturnState::default(),
             custom_metadata_state: CustomMetadataState::default(),
-            tutorial_preferences_path: user_tutorial_preferences_path(),
-            tutorial_progress_label: onboarding::load(&user_tutorial_preferences_path())
-                .ok()
-                .and_then(|preferences| preferences.active_tutorial)
-                .map(|progress| {
-                    let total = match progress.track {
-                        onboarding::TutorialTrack::QuickStart => 3,
-                        onboarding::TutorialTrack::GuidedTour => 6,
-                    };
-                    format!("Tutorial {}/{}", progress.step + 1, total)
-                }),
+            tutorial_session: {
+                let preferences_path = user_tutorial_preferences_path();
+                let progress_label = onboarding::load(&preferences_path)
+                    .ok()
+                    .and_then(|preferences| preferences.active_tutorial)
+                    .map(|progress| {
+                        let total = match progress.track {
+                            onboarding::TutorialTrack::QuickStart => 3,
+                            onboarding::TutorialTrack::GuidedTour => 6,
+                        };
+                        format!("Tutorial {}/{}", progress.step + 1, total)
+                    });
+                let mut state = TutorialSessionState::new(preferences_path);
+                state.set_progress_label(progress_label);
+                state
+            },
             command_palette_state: CommandPaletteSession::default(),
             width: 80,
             editor_focus_mode: true,

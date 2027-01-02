@@ -4554,3 +4554,20 @@ and `CARGO_BUILD_JOBS=1 cargo test -p writers-ide-terminal temporary_marks` all
 passed. These confirm CRLF/unopened-document resolution, persistent bookmark
 survival across restart and scene movement, and non-persistence of temporary
 marks. They are focused workflow tests, not T4 qualification.
+
+
+### Tutorial session ownership
+
+The tutorial preference path and cached progress label now belong to
+`TutorialSessionState`. Workflow code uses the typed path and label operations;
+the existing onboarding persistence format and preference files are unchanged.
+Temporary project transitions copy the preference path through the owner. The
+architecture guard prevents the two raw fields from returning to AppState.
+
+Tutorial-session verification for this increment: terminal `cargo check` passed,
+and the focused `tutorial_` group completed 17 tests successfully with one
+failure. `tests::interaction_and_commands::guided_tutorial_requires_real_actions_and_resumes_at_the_current_lesson_context`
+reproduced the existing search-lesson assertion (expected step 5, observed
+step 4 after the search reported `Match 2/7`). The extraction leaves the
+find/search implementation unchanged; this failure is recorded as unresolved
+and no assertion was changed. This focused run is not a full regression gate.
