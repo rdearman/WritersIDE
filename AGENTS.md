@@ -348,3 +348,6 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep application-level staged manuscript import orchestration in
   `story-app/src/manuscript_import.rs`, retaining `WriterApp` as its stable
   service facade and preserving source/provenance safeguards.
+- Keep project-template capture and instantiation with the project lifecycle
+  use cases, preserving the rule that template capture excludes canonical
+  manuscript prose and project-specific data.

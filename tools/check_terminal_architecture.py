@@ -576,6 +576,17 @@ def main() -> int:
             "WriterApp custom metadata definitions, owner values and standard-field workflows must remain in custom_metadata.rs"
         )
 
+    project_lifecycle = (ROOT / "crates/story-app/src/project_lifecycle.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "pub fn project_template_from_current(" not in project_lifecycle
+        or "pub fn project_template_from_current(" in story_app_root
+    ):
+        errors.append(
+            "Project template capture must remain with project lifecycle use cases"
+        )
+
     manuscript_import = (ROOT / "crates/story-app/src/manuscript_import.rs").read_text(
         encoding="utf-8"
     )

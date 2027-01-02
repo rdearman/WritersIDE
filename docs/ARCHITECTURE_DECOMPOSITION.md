@@ -4605,3 +4605,14 @@ project service, import provenance, Unicode policy and persistence operations.
 The four `tests::document_import::` regressions passed, covering source
 preservation, provenance, Unicode feedback and Org hierarchy mapping. The
 architecture guard keeps the implementation out of the root façade.
+
+
+### Project-template capture boundary
+
+The logic that captures a project structure as a declarative reusable template
+now lives in `project_lifecycle.rs`, beside template creation and lifecycle
+operations. It still omits manuscript prose and validates project-specific
+field defaults as before. The targeted
+`tests::project_model::saving_project_as_template_preserves_structure_but_never_copies_prose`
+test passed, as did `cargo check -p story-app`; the architecture guard keeps
+this workflow out of the crate root.
