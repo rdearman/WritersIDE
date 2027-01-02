@@ -87,6 +87,31 @@ def main() -> int:
                     f"story-app/src/lib.rs regained {responsibility}; keep it in {module}.rs"
                 )
 
+    storage_root = (ROOT / "crates/story-storage/src/lib.rs").read_text(
+        encoding="utf-8"
+    )
+    custom_metadata = (ROOT / "crates/story-storage/src/custom_metadata.rs").read_text(
+        encoding="utf-8"
+    )
+    custom_metadata_methods = (
+        "define_custom_field(",
+        "define_custom_field_for_owners(",
+        "set_custom_field_for_owner(",
+        "set_custom_field_for_scenes(",
+        "filter_scenes_by_custom_field(",
+    )
+    if (
+        "mod custom_metadata;" not in storage_root
+        or any(
+            re.search(r"^\s+pub fn " + re.escape(method), storage_root, re.MULTILINE)
+            for method in custom_metadata_methods
+        )
+        or any(method not in custom_metadata for method in custom_metadata_methods)
+    ):
+        errors.append(
+            "custom-field definitions, typed owner values and filtering must remain in story-storage/custom_metadata.rs"
+        )
+
     analytics_dialog_state = (
         ROOT / "apps/terminal/src/analytics_dialog_state.rs"
     ).read_text(encoding="utf-8")

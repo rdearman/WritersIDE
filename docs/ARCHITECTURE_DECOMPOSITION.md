@@ -5007,3 +5007,15 @@ two independent optional dialogue fields; callers use explicit open, take,
 inspect, edit, set and clear operations. Rendering, command dispatch, modal
 input handling, analytics workflows and test setup all use the owner. The
 saved-report build/edit/filter/drill-down regression passed after the move.
+
+### Story-storage custom metadata
+
+The custom-field definition lifecycle, owner applicability, typed values for
+Book/Section/Chapter/Scene/Character owners, enum and entity-reference
+validation, archival/restoration, bulk writes, and scene filtering now live in
+`story-storage/src/custom_metadata.rs`. `ProjectStore` keeps the same public
+methods and storage semantics; its SQLite connection and shared typed-value
+helpers remain crate-owned. Existing focused regressions passed for batch
+atomicity, default updates, owner-scope persistence, character enum metadata,
+and validated entity references. The architecture guard prevents these methods
+from being reintroduced in `story-storage/src/lib.rs`.
