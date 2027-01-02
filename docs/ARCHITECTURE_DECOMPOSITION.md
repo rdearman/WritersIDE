@@ -5030,3 +5030,16 @@ helpers remain crate-owned. Existing focused regressions passed for batch
 atomicity, default updates, owner-scope persistence, character enum metadata,
 and validated entity references. The architecture guard prevents these methods
 from being reintroduced in `story-storage/src/lib.rs`.
+
+### Plugin proposal ownership
+
+Pending plugin proposals now share `PluginProposalState`: manuscript insert or
+replace previews, character create/update proposals, metadata and association
+changes, outline create/move proposals, relationships, and explicit AI request
+consent. The state exposes typed take/set/read operations, so the composition
+root no longer stores a parallel list of proposal slots. Plugin runtime,
+proposal approval, return-to-terminal handoff and author-facing tests all use
+the owner. Fourteen focused plugin unit tests passed. The filtered package test
+also started production PTY plugin workflows; one missing-runtime journey
+reported `FAILED` before that run stopped producing output, so the production
+PTY subset is not claimed as passed and remains for focused diagnosis.

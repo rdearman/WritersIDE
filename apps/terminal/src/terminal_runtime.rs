@@ -132,7 +132,7 @@ pub(super) fn run(
         if s.poll_pending_system_print() {
             needs_redraw = true;
         }
-        if let Some(preview) = s.pending_plugin_ai_request.take() {
+        if let Some(preview) = s.plugin_proposal_state.take_pending_ai_request() {
             if pending_plugin_ai_worker.is_some() {
                 s.message =
                     "A local AI request is already running; the additional request was not sent"

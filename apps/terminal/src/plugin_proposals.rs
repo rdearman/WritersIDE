@@ -16,7 +16,7 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(preview) = self.plugin_proposal_preview.take() else {
+        let Some(preview) = self.plugin_proposal_state.take_proposal() else {
             return Ok(());
         };
         match key.code {
@@ -85,7 +85,7 @@ impl AppState {
                 }
             }
             _ => {
-                self.plugin_proposal_preview = Some(preview);
+                self.plugin_proposal_state.set_proposal(preview);
                 return Ok(());
             }
         }
@@ -95,7 +95,7 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(preview) = self.plugin_character_proposal_preview.take() else {
+        let Some(preview) = self.plugin_proposal_state.take_character_creation() else {
             return Ok(());
         };
         match key.code {
@@ -135,7 +135,7 @@ impl AppState {
                 };
             }
             _ => {
-                self.plugin_character_proposal_preview = Some(preview);
+                self.plugin_proposal_state.set_character_creation(preview);
                 return Ok(());
             }
         }
@@ -145,7 +145,7 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(preview) = self.plugin_character_update_preview.take() else {
+        let Some(preview) = self.plugin_proposal_state.take_character_update() else {
             return Ok(());
         };
         match key.code {
@@ -173,7 +173,7 @@ impl AppState {
                 );
             }
             _ => {
-                self.plugin_character_update_preview = Some(preview);
+                self.plugin_proposal_state.set_character_update(preview);
                 return Ok(());
             }
         }
@@ -183,7 +183,7 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(preview) = self.plugin_custom_metadata_preview.take() else {
+        let Some(preview) = self.plugin_proposal_state.take_custom_metadata() else {
             return Ok(());
         };
         match key.code {
@@ -225,7 +225,7 @@ impl AppState {
                 );
             }
             _ => {
-                self.plugin_custom_metadata_preview = Some(preview);
+                self.plugin_proposal_state.set_custom_metadata(preview);
                 return Ok(());
             }
         }
@@ -235,7 +235,7 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(preview) = self.plugin_character_association_preview.take() else {
+        let Some(preview) = self.plugin_proposal_state.take_character_association() else {
             return Ok(());
         };
         match key.code {
@@ -283,7 +283,8 @@ impl AppState {
                 };
             }
             _ => {
-                self.plugin_character_association_preview = Some(preview);
+                self.plugin_proposal_state
+                    .set_character_association(preview);
                 return Ok(());
             }
         }
@@ -293,7 +294,7 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(preview) = self.plugin_outline_proposal_preview.take() else {
+        let Some(preview) = self.plugin_proposal_state.take_outline_creation() else {
             return Ok(());
         };
         match key.code {
@@ -339,7 +340,7 @@ impl AppState {
                 }
             }
             _ => {
-                self.plugin_outline_proposal_preview = Some(preview);
+                self.plugin_proposal_state.set_outline_creation(preview);
                 return Ok(());
             }
         }
@@ -349,7 +350,7 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(preview) = self.plugin_outline_move_preview.take() else {
+        let Some(preview) = self.plugin_proposal_state.take_outline_movement() else {
             return Ok(());
         };
         match key.code {
@@ -514,7 +515,7 @@ impl AppState {
                 }
             }
             _ => {
-                self.plugin_outline_move_preview = Some(preview);
+                self.plugin_proposal_state.set_outline_movement(preview);
                 return Ok(());
             }
         }
@@ -524,7 +525,7 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(preview) = self.plugin_relationship_proposal_preview.take() else {
+        let Some(preview) = self.plugin_proposal_state.take_relationships() else {
             return Ok(());
         };
         match key.code {
@@ -574,7 +575,7 @@ impl AppState {
                 };
             }
             _ => {
-                self.plugin_relationship_proposal_preview = Some(preview);
+                self.plugin_proposal_state.set_relationships(preview);
                 return Ok(());
             }
         }
@@ -584,7 +585,7 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(preview) = self.plugin_ai_request_preview.take() else {
+        let Some(preview) = self.plugin_proposal_state.take_ai_request() else {
             return Ok(());
         };
         match key.code {
@@ -594,12 +595,12 @@ impl AppState {
             }
             KeyCode::Enter => {
                 self.help_panel = None;
-                self.pending_plugin_ai_request = Some(preview);
+                self.plugin_proposal_state.set_pending_ai_request(preview);
                 self.message =
                     "Requesting author-approved inference from local Ollama · continue authoring · Esc dismisses result".into();
             }
             _ => {
-                self.plugin_ai_request_preview = Some(preview);
+                self.plugin_proposal_state.set_ai_request(preview);
                 return Ok(());
             }
         }

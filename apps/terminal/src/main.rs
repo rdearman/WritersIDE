@@ -364,10 +364,17 @@ mod plugin_proposals;
 use plugin_proposals::load_proposal_review_rows;
 #[cfg(test)]
 use plugin_proposals::{plugin_character_from_proposal, resolve_local_ai_model};
+mod plugin_proposal_state;
 mod plugin_runtime;
 use plugin_invocation::prepare_external_plugin_invocation;
 #[cfg(test)]
 use plugin_invocation::{capture_plugin_buffer, plugin_context_for_capture};
+use plugin_proposal_state::{
+    PluginAiRequestPreview, PluginCharacterAssociationPreview, PluginCharacterProposalPreview,
+    PluginCharacterUpdatePreview, PluginCustomMetadataPreview, PluginOutlineMovePreview,
+    PluginOutlineProposalPreview, PluginProposalPreview, PluginProposalState,
+    PluginRelationshipProposalPreview,
+};
 #[cfg(test)]
 use plugin_runtime::launch_plugin_ai_worker_with;
 use plugin_runtime::{
@@ -980,16 +987,7 @@ struct AppState {
     plugin_command_choices: Vec<PluginCommandChoice>,
     plugin_parameter_dialog: Option<PluginParameterDialog>,
     plugin_shortcut_dialog: Option<PluginShortcutDialog>,
-    plugin_proposal_preview: Option<PluginProposalPreview>,
-    plugin_character_proposal_preview: Option<PluginCharacterProposalPreview>,
-    plugin_character_update_preview: Option<PluginCharacterUpdatePreview>,
-    plugin_custom_metadata_preview: Option<PluginCustomMetadataPreview>,
-    plugin_character_association_preview: Option<PluginCharacterAssociationPreview>,
-    plugin_outline_proposal_preview: Option<PluginOutlineProposalPreview>,
-    plugin_outline_move_preview: Option<PluginOutlineMovePreview>,
-    plugin_relationship_proposal_preview: Option<PluginRelationshipProposalPreview>,
-    plugin_ai_request_preview: Option<PluginAiRequestPreview>,
-    pending_plugin_ai_request: Option<PluginAiRequestPreview>,
+    plugin_proposal_state: PluginProposalState,
     pending_plugin_run: Option<PendingPluginInvocation>,
 }
 
@@ -1648,53 +1646,6 @@ struct PluginCommandChoice {
     shortcuts: Vec<String>,
 }
 
-#[derive(Clone, Debug)]
-struct PluginProposalPreview {
-    plugin_name: String,
-    command_label: String,
-    buffer_id: String,
-    buffer_revision: u64,
-    project_id: String,
-    project_revision: String,
-    byte_offset: usize,
-    replace_range: Option<(usize, usize)>,
-    cursor: (usize, usize),
-    source: String,
-    text: String,
-}
-
-#[derive(Clone, Debug)]
-struct PluginCharacterProposalPreview {
-    plugin_name: String,
-    command_label: String,
-    project_id: String,
-    project_revision: String,
-    characters: Vec<story_core::Character>,
-}
-
-#[derive(Clone, Debug)]
-struct PluginCharacterUpdatePreview {
-    plugin_name: String,
-    command_label: String,
-    project_id: String,
-    project_revision: String,
-    before: story_core::Character,
-    after: story_core::Character,
-    fields: std::collections::BTreeMap<String, serde_json::Value>,
-}
-
-#[derive(Clone, Debug)]
-struct PluginCustomMetadataPreview {
-    plugin_name: String,
-    command_label: String,
-    project_id: String,
-    project_revision: String,
-    owner: story_core::CustomFieldOwner,
-    definition: story_core::CustomFieldDefinition,
-    before: Option<story_core::FieldValue>,
-    after: Option<story_core::FieldValue>,
-}
-
 fn parse_plugin_custom_metadata_owner(
     kind: &str,
     identity: &str,
@@ -1708,58 +1659,6 @@ fn parse_plugin_custom_metadata_owner(
         "character" => story_core::CustomFieldOwner::Character(story_core::CharacterId(identity)),
         _ => return Err("unsupported custom metadata owner kind".into()),
     })
-}
-
-#[derive(Clone, Debug)]
-struct PluginCharacterAssociationPreview {
-    plugin_name: String,
-    command_label: String,
-    project_id: String,
-    project_revision: String,
-    scene_id: story_core::SceneId,
-    scene_title: String,
-    characters: Vec<(story_core::CharacterId, String)>,
-}
-
-#[derive(Clone, Debug)]
-struct PluginOutlineProposalPreview {
-    plugin_name: String,
-    command_label: String,
-    project_id: String,
-    project_revision: String,
-    parent_id: String,
-    parent: story_storage::OutlineParent,
-    position: u32,
-    items: Vec<(story_core::NodeKind, String, Option<String>)>,
-}
-
-#[derive(Clone, Debug)]
-struct PluginOutlineMovePreview {
-    plugin_name: String,
-    command_label: String,
-    project_id: String,
-    project_revision: String,
-    item_id: String,
-    item_title: String,
-    direction: String,
-}
-
-#[derive(Clone, Debug)]
-struct PluginRelationshipProposalPreview {
-    plugin_name: String,
-    command_label: String,
-    project_id: String,
-    project_revision: String,
-    relationships: Vec<(story_core::CharacterRelationship, String, String)>,
-}
-
-#[derive(Clone, Debug)]
-struct PluginAiRequestPreview {
-    plugin_name: String,
-    command_label: String,
-    model: String,
-    instruction: String,
-    source_text: String,
 }
 
 #[derive(Clone, Debug)]
@@ -5041,16 +4940,7 @@ impl AppState {
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
             plugin_shortcut_dialog: None,
-            plugin_proposal_preview: None,
-            plugin_character_proposal_preview: None,
-            plugin_character_update_preview: None,
-            plugin_custom_metadata_preview: None,
-            plugin_character_association_preview: None,
-            plugin_outline_proposal_preview: None,
-            plugin_outline_move_preview: None,
-            plugin_relationship_proposal_preview: None,
-            plugin_ai_request_preview: None,
-            pending_plugin_ai_request: None,
+            plugin_proposal_state: PluginProposalState::default(),
             pending_plugin_run: None,
             function_bindings,
             command_bindings: Vec::new(),

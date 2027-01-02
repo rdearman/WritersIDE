@@ -324,9 +324,9 @@ fn plugin_character_proposal_is_project_checked_and_undoable() {
             .unwrap(),
         ],
     };
-    state.plugin_character_proposal_preview = Some(proposal);
+    state.plugin_proposal_state.set_character_creation(proposal);
     state.help_panel = Some(plugin_character_proposal_panel(
-        state.plugin_character_proposal_preview.as_ref().unwrap(),
+        state.plugin_proposal_state.character_creation().unwrap(),
     ));
     state
         .handle_plugin_character_proposal_preview_key(KeyEvent::new(
@@ -369,16 +369,18 @@ fn plugin_character_proposal_rejects_a_stale_project_revision() {
     let app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
     let mut state = AppState::new(app, default_bindings());
     let (cache_instance, cache_revision) = state.app.cache_revision();
-    state.plugin_character_proposal_preview = Some(PluginCharacterProposalPreview {
-        plugin_name: "Example Cast Tool".into(),
-        command_label: "Create Character".into(),
-        project_id: state.app.get_project().unwrap().id.to_string(),
-        project_revision: format!("{cache_instance}:{cache_revision}"),
-        characters: vec![
-            plugin_character_from_proposal("Nadia Vale", &std::collections::BTreeMap::new())
-                .unwrap(),
-        ],
-    });
+    state
+        .plugin_proposal_state
+        .set_character_creation(PluginCharacterProposalPreview {
+            plugin_name: "Example Cast Tool".into(),
+            command_label: "Create Character".into(),
+            project_id: state.app.get_project().unwrap().id.to_string(),
+            project_revision: format!("{cache_instance}:{cache_revision}"),
+            characters: vec![
+                plugin_character_from_proposal("Nadia Vale", &std::collections::BTreeMap::new())
+                    .unwrap(),
+            ],
+        });
     state
         .app
         .create_character("A concurrently added character")
@@ -1362,16 +1364,7 @@ fn editor_accepts_shifted_characters_and_moves_between_lines() {
         plugin_command_choices: Vec::new(),
         plugin_parameter_dialog: None,
         plugin_shortcut_dialog: None,
-        plugin_proposal_preview: None,
-        plugin_character_proposal_preview: None,
-        plugin_character_update_preview: None,
-        plugin_custom_metadata_preview: None,
-        plugin_character_association_preview: None,
-        plugin_outline_proposal_preview: None,
-        plugin_outline_move_preview: None,
-        plugin_relationship_proposal_preview: None,
-        plugin_ai_request_preview: None,
-        pending_plugin_ai_request: None,
+        plugin_proposal_state: PluginProposalState::default(),
         pending_plugin_run: None,
         function_bindings: default_bindings(),
         command_bindings: Vec::new(),
@@ -1635,16 +1628,7 @@ fn reading_entity_link_can_navigate_to_story_character() {
         plugin_command_choices: Vec::new(),
         plugin_parameter_dialog: None,
         plugin_shortcut_dialog: None,
-        plugin_proposal_preview: None,
-        plugin_character_proposal_preview: None,
-        plugin_character_update_preview: None,
-        plugin_custom_metadata_preview: None,
-        plugin_character_association_preview: None,
-        plugin_outline_proposal_preview: None,
-        plugin_outline_move_preview: None,
-        plugin_relationship_proposal_preview: None,
-        plugin_ai_request_preview: None,
-        pending_plugin_ai_request: None,
+        plugin_proposal_state: PluginProposalState::default(),
         pending_plugin_run: None,
         function_bindings: default_bindings(),
         command_bindings: Vec::new(),

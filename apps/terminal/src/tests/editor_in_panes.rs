@@ -19,21 +19,23 @@ fn plugin_insert_preview_applies_only_to_captured_buffer_and_is_undoable() {
     let buffer = state.editor.get_buffer(&buffer_id).unwrap();
     let source = buffer.lines().join("\n");
     let cache = state.app.cache_revision();
-    state.plugin_proposal_preview = Some(PluginProposalPreview {
-        plugin_name: "Example Writer".into(),
-        command_label: "Insert phrase".into(),
-        buffer_id: buffer_id.clone(),
-        buffer_revision: buffer.revision,
-        project_id: state.app.get_project().unwrap().id.to_string(),
-        project_revision: format!("{}:{}", cache.0, cache.1),
-        byte_offset: 9,
-        replace_range: None,
-        cursor: state.cursor,
-        source,
-        text: "quietly ".into(),
-    });
+    state
+        .plugin_proposal_state
+        .set_proposal(PluginProposalPreview {
+            plugin_name: "Example Writer".into(),
+            command_label: "Insert phrase".into(),
+            buffer_id: buffer_id.clone(),
+            buffer_revision: buffer.revision,
+            project_id: state.app.get_project().unwrap().id.to_string(),
+            project_revision: format!("{}:{}", cache.0, cache.1),
+            byte_offset: 9,
+            replace_range: None,
+            cursor: state.cursor,
+            source,
+            text: "quietly ".into(),
+        });
     state.help_panel = Some(plugin_proposal_panel(
-        state.plugin_proposal_preview.as_ref().unwrap(),
+        state.plugin_proposal_state.proposal().unwrap(),
     ));
     state
         .handle_plugin_proposal_preview_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
@@ -62,26 +64,28 @@ fn plugin_insert_preview_rejects_a_stale_buffer_revision() {
         .to_owned();
     let buffer = state.editor.get_buffer(&buffer_id).unwrap();
     let cache = state.app.cache_revision();
-    state.plugin_proposal_preview = Some(PluginProposalPreview {
-        plugin_name: "Example Writer".into(),
-        command_label: "Insert phrase".into(),
-        buffer_id: buffer_id.clone(),
-        buffer_revision: buffer.revision,
-        project_id: state.app.get_project().unwrap().id.to_string(),
-        project_revision: format!("{}:{}", cache.0, cache.1),
-        byte_offset: 0,
-        replace_range: None,
-        cursor: state.cursor,
-        source: buffer.lines().join("\n"),
-        text: "unsafe stale change".into(),
-    });
+    state
+        .plugin_proposal_state
+        .set_proposal(PluginProposalPreview {
+            plugin_name: "Example Writer".into(),
+            command_label: "Insert phrase".into(),
+            buffer_id: buffer_id.clone(),
+            buffer_revision: buffer.revision,
+            project_id: state.app.get_project().unwrap().id.to_string(),
+            project_revision: format!("{}:{}", cache.0, cache.1),
+            byte_offset: 0,
+            replace_range: None,
+            cursor: state.cursor,
+            source: buffer.lines().join("\n"),
+            text: "unsafe stale change".into(),
+        });
     state
         .editor
         .get_buffer_mut(&buffer_id)
         .unwrap()
         .replace_lines(vec!["Changed while the proposal was pending.".into()]);
     state.help_panel = Some(plugin_proposal_panel(
-        state.plugin_proposal_preview.as_ref().unwrap(),
+        state.plugin_proposal_state.proposal().unwrap(),
     ));
     state
         .handle_plugin_proposal_preview_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
@@ -91,7 +95,7 @@ fn plugin_insert_preview_rejects_a_stale_buffer_revision() {
         "Changed while the proposal was pending."
     );
     assert!(state.message.contains("expired"));
-    assert!(state.plugin_proposal_preview.is_none());
+    assert!(state.plugin_proposal_state.proposal().is_none());
 }
 
 #[test]

@@ -188,6 +188,51 @@ def main() -> int:
             "character-choice and scene-status selection dialogues must remain behind SelectionPickerState accessors"
         )
 
+    plugin_proposal_state = (
+        ROOT / "apps/terminal/src/plugin_proposal_state.rs"
+    ).read_text(encoding="utf-8")
+    plugin_proposal_owner = re.search(
+        r"struct PluginProposalState\s*\{(?P<body>.*?)\n\}",
+        plugin_proposal_state,
+        re.DOTALL,
+    )
+    if (
+        analytics_app_state is None
+        or "plugin_proposal_state: PluginProposalState"
+        not in analytics_app_state.group("body")
+        or re.search(
+            r"^\s{4}(?:plugin_proposal_preview|plugin_character_proposal_preview|"
+            r"plugin_character_update_preview|plugin_custom_metadata_preview|"
+            r"plugin_character_association_preview|plugin_outline_proposal_preview|"
+            r"plugin_outline_move_preview|plugin_relationship_proposal_preview|"
+            r"plugin_ai_request_preview|pending_plugin_ai_request)\s*:",
+            analytics_app_state.group("body"),
+            re.MULTILINE,
+        )
+        or not all(
+            operation in plugin_proposal_state
+            for operation in (
+                "struct PluginProposalState",
+                "fn take_proposal(",
+                "fn set_proposal(",
+                "fn take_character_creation(",
+                "fn set_character_creation(",
+                "fn take_ai_request(",
+                "fn set_pending_ai_request(",
+            )
+        )
+        or plugin_proposal_owner is None
+        or re.search(
+            r"pub\(super\)\s+(?:proposal|character_creation|character_update|"
+            r"custom_metadata|character_association|outline_creation|outline_movement|"
+            r"relationships|ai_request|pending_ai_request)\s*:",
+            plugin_proposal_owner.group("body"),
+        )
+    ):
+        errors.append(
+            "pending plugin proposals and author-review lifecycle must remain behind PluginProposalState accessors"
+        )
+
     for path in rust_files:
         relative = path.relative_to(ROOT).as_posix()
         lines = path.read_text(encoding="utf-8").splitlines()

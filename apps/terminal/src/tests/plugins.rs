@@ -606,21 +606,23 @@ fn plugin_replacement_preview_replaces_only_captured_selection_and_is_undoable()
     let buffer = state.editor.get_buffer(&buffer_id).unwrap();
     let source = buffer.lines().join("\n");
     let cache = state.app.cache_revision();
-    state.plugin_proposal_preview = Some(PluginProposalPreview {
-        plugin_name: "Example Writer".into(),
-        command_label: "Replace selected phrase".into(),
-        buffer_id: buffer_id.clone(),
-        buffer_revision: buffer.revision,
-        project_id: state.app.get_project().unwrap().id.to_string(),
-        project_revision: format!("{}:{}", cache.0, cache.1),
-        byte_offset: 4,
-        replace_range: Some((4, 8)),
-        cursor: state.cursor,
-        source,
-        text: "door stood closed".into(),
-    });
+    state
+        .plugin_proposal_state
+        .set_proposal(PluginProposalPreview {
+            plugin_name: "Example Writer".into(),
+            command_label: "Replace selected phrase".into(),
+            buffer_id: buffer_id.clone(),
+            buffer_revision: buffer.revision,
+            project_id: state.app.get_project().unwrap().id.to_string(),
+            project_revision: format!("{}:{}", cache.0, cache.1),
+            byte_offset: 4,
+            replace_range: Some((4, 8)),
+            cursor: state.cursor,
+            source,
+            text: "door stood closed".into(),
+        });
     state.help_panel = Some(plugin_proposal_panel(
-        state.plugin_proposal_preview.as_ref().unwrap(),
+        state.plugin_proposal_state.proposal().unwrap(),
     ));
     state
         .handle_plugin_proposal_preview_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
@@ -649,19 +651,21 @@ fn plugin_replace_preview_rejects_a_changed_selection_without_editing() {
         .to_owned();
     let buffer = state.editor.get_buffer(&buffer_id).unwrap();
     let cache = state.app.cache_revision();
-    state.plugin_proposal_preview = Some(PluginProposalPreview {
-        plugin_name: "Example Writer".into(),
-        command_label: "Replace selected phrase".into(),
-        buffer_id,
-        buffer_revision: buffer.revision,
-        project_id: state.app.get_project().unwrap().id.to_string(),
-        project_revision: format!("{}:{}", cache.0, cache.1),
-        byte_offset: 4,
-        replace_range: Some((4, 8)),
-        cursor: state.cursor,
-        source: buffer.lines().join("\n"),
-        text: "closed".into(),
-    });
+    state
+        .plugin_proposal_state
+        .set_proposal(PluginProposalPreview {
+            plugin_name: "Example Writer".into(),
+            command_label: "Replace selected phrase".into(),
+            buffer_id,
+            buffer_revision: buffer.revision,
+            project_id: state.app.get_project().unwrap().id.to_string(),
+            project_revision: format!("{}:{}", cache.0, cache.1),
+            byte_offset: 4,
+            replace_range: Some((4, 8)),
+            cursor: state.cursor,
+            source: buffer.lines().join("\n"),
+            text: "closed".into(),
+        });
     state.editor_selection = Some((0, 9));
     state.cursor = (0, 13);
     state

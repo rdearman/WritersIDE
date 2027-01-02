@@ -179,7 +179,7 @@ pub(super) fn finish_external_plugin(
                     source_text: source_text.clone(),
                 };
                 state.help_panel = Some(plugin_ai_request_panel(&preview));
-                state.plugin_ai_request_preview = Some(preview);
+                state.plugin_proposal_state.set_ai_request(preview);
             }
             (
                 _,
@@ -232,7 +232,7 @@ pub(super) fn finish_external_plugin(
                     after,
                 };
                 state.help_panel = Some(plugin_custom_metadata_panel(state, &preview));
-                state.plugin_custom_metadata_preview = Some(preview);
+                state.plugin_proposal_state.set_custom_metadata(preview);
             }
             (
                 _,
@@ -269,7 +269,7 @@ pub(super) fn finish_external_plugin(
                     fields: fields.clone(),
                 };
                 state.help_panel = Some(plugin_character_update_panel(&preview));
-                state.plugin_character_update_preview = Some(preview);
+                state.plugin_proposal_state.set_character_update(preview);
             }
             (_, proposals)
                 if !proposals.is_empty()
@@ -314,7 +314,7 @@ pub(super) fn finish_external_plugin(
                             characters,
                         };
                         state.help_panel = Some(plugin_character_proposal_panel(&preview));
-                        state.plugin_character_proposal_preview = Some(preview);
+                        state.plugin_proposal_state.set_character_creation(preview);
                     }
                     Ok(_) => {
                         state.message =
@@ -354,7 +354,9 @@ pub(super) fn finish_external_plugin(
                     characters: vec![(character_id, character.full_name)],
                 };
                 state.help_panel = Some(plugin_character_association_panel(&preview));
-                state.plugin_character_association_preview = Some(preview);
+                state
+                    .plugin_proposal_state
+                    .set_character_association(preview);
             }
             (
                 _,
@@ -389,7 +391,9 @@ pub(super) fn finish_external_plugin(
                     characters,
                 };
                 state.help_panel = Some(plugin_character_association_panel(&preview));
-                state.plugin_character_association_preview = Some(preview);
+                state
+                    .plugin_proposal_state
+                    .set_character_association(preview);
             }
             (_, proposals)
                 if !proposals.is_empty()
@@ -471,7 +475,7 @@ pub(super) fn finish_external_plugin(
                             .collect(),
                     };
                     state.help_panel = Some(plugin_outline_proposal_panel(&preview));
-                    state.plugin_outline_proposal_preview = Some(preview);
+                    state.plugin_proposal_state.set_outline_creation(preview);
                 }
             }
             (
@@ -520,7 +524,7 @@ pub(super) fn finish_external_plugin(
                             direction: direction.clone(),
                         };
                         state.help_panel = Some(plugin_outline_move_panel(&preview));
-                        state.plugin_outline_move_preview = Some(preview);
+                        state.plugin_proposal_state.set_outline_movement(preview);
                     } else {
                         state.message = "Plugin Outline movement requires a Section, Chapter, or Scene · project unchanged".into();
                     }
@@ -570,7 +574,7 @@ pub(super) fn finish_external_plugin(
                         direction: "duplicate".into(),
                     };
                     state.help_panel = Some(plugin_outline_move_panel(&preview));
-                    state.plugin_outline_move_preview = Some(preview);
+                    state.plugin_proposal_state.set_outline_movement(preview);
                 } else {
                     state.message = "Plugin Outline duplication requires a selected Section or Chapter · project unchanged".into();
                 }
@@ -621,7 +625,7 @@ pub(super) fn finish_external_plugin(
                             direction: format!("convert-to-{target_kind}"),
                         };
                         state.help_panel = Some(plugin_outline_move_panel(&preview));
-                        state.plugin_outline_move_preview = Some(preview);
+                        state.plugin_proposal_state.set_outline_movement(preview);
                     }
                 } else {
                     state.message = "Plugin Outline conversion requires a selected Section or Chapter · project unchanged".into();
@@ -696,7 +700,7 @@ pub(super) fn finish_external_plugin(
                     relationships,
                 };
                 state.help_panel = Some(plugin_relationship_proposal_panel(&preview));
-                state.plugin_relationship_proposal_preview = Some(preview);
+                state.plugin_proposal_state.set_relationships(preview);
             }
             (
                 Some(captured),
@@ -716,23 +720,25 @@ pub(super) fn finish_external_plugin(
                 && expected_revision == &captured.buffer_revision.to_string()
                 && *byte_offset == captured.byte_offset =>
             {
-                state.plugin_proposal_preview = Some(PluginProposalPreview {
-                    plugin_name: request.plugin_id.clone(),
-                    command_label: request.command_label,
-                    buffer_id: captured.buffer_id,
-                    buffer_revision: captured.buffer_revision,
-                    project_id: captured.project_id,
-                    project_revision: captured.project_revision,
-                    byte_offset: captured.byte_offset,
-                    replace_range: None,
-                    cursor: captured.cursor,
-                    source: captured.source,
-                    text: text.clone(),
-                });
+                state
+                    .plugin_proposal_state
+                    .set_proposal(PluginProposalPreview {
+                        plugin_name: request.plugin_id.clone(),
+                        command_label: request.command_label,
+                        buffer_id: captured.buffer_id,
+                        buffer_revision: captured.buffer_revision,
+                        project_id: captured.project_id,
+                        project_revision: captured.project_revision,
+                        byte_offset: captured.byte_offset,
+                        replace_range: None,
+                        cursor: captured.cursor,
+                        source: captured.source,
+                        text: text.clone(),
+                    });
                 state.help_panel = Some(plugin_proposal_panel(
                     state
-                        .plugin_proposal_preview
-                        .as_ref()
+                        .plugin_proposal_state
+                        .proposal()
                         .expect("preview was just set"),
                 ));
             }
@@ -755,23 +761,25 @@ pub(super) fn finish_external_plugin(
                 && buffer_id == &captured.buffer_id
                 && expected_revision == &captured.buffer_revision.to_string() =>
             {
-                state.plugin_proposal_preview = Some(PluginProposalPreview {
-                    plugin_name: request.plugin_id.clone(),
-                    command_label: request.command_label,
-                    buffer_id: captured.buffer_id,
-                    buffer_revision: captured.buffer_revision,
-                    project_id: captured.project_id,
-                    project_revision: captured.project_revision,
-                    byte_offset: *start_byte,
-                    replace_range: Some((*start_byte, *end_byte)),
-                    cursor: captured.cursor,
-                    source: captured.source,
-                    text: text.clone(),
-                });
+                state
+                    .plugin_proposal_state
+                    .set_proposal(PluginProposalPreview {
+                        plugin_name: request.plugin_id.clone(),
+                        command_label: request.command_label,
+                        buffer_id: captured.buffer_id,
+                        buffer_revision: captured.buffer_revision,
+                        project_id: captured.project_id,
+                        project_revision: captured.project_revision,
+                        byte_offset: *start_byte,
+                        replace_range: Some((*start_byte, *end_byte)),
+                        cursor: captured.cursor,
+                        source: captured.source,
+                        text: text.clone(),
+                    });
                 state.help_panel = Some(plugin_proposal_panel(
                     state
-                        .plugin_proposal_preview
-                        .as_ref()
+                        .plugin_proposal_state
+                        .proposal()
                         .expect("preview was just set"),
                 ));
             }
