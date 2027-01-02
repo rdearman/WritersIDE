@@ -83,22 +83,23 @@ impl AppState {
                 mixed_plotline_ids.insert(*plotline);
             }
         }
-        self.pending_scene_plotline_edit = Some(PendingScenePlotlineEdit {
-            scenes: scenes.clone(),
-            choices,
-            original_selected_plotline_ids: selected_plotline_ids.clone(),
-            original_mixed_plotline_ids: mixed_plotline_ids.clone(),
-            selected_plotline_ids,
-            mixed_plotline_ids,
-            selected: 0,
-            inline_created: false,
-        });
+        self.scene_association_state
+            .set_plotline_edit(Some(PendingScenePlotlineEdit {
+                scenes: scenes.clone(),
+                choices,
+                original_selected_plotline_ids: selected_plotline_ids.clone(),
+                original_mixed_plotline_ids: mixed_plotline_ids.clone(),
+                selected_plotline_ids,
+                mixed_plotline_ids,
+                selected: 0,
+                inline_created: false,
+            }));
         self.restore_pending_scene_plotline_editor();
         Ok(())
     }
 
     pub(super) fn restore_pending_scene_plotline_editor(&mut self) {
-        let Some(edit) = self.pending_scene_plotline_edit.as_ref() else {
+        let Some(edit) = self.scene_association_state.plotline_edit() else {
             return;
         };
         let lines = if edit.choices.is_empty() {
@@ -145,7 +146,7 @@ impl AppState {
     }
 
     pub(super) fn toggle_pending_scene_plotline(&mut self, selected: usize) {
-        let Some(edit) = self.pending_scene_plotline_edit.as_mut() else {
+        let Some(edit) = self.scene_association_state.plotline_edit_mut() else {
             self.message = "Plotline editor expired · no associations changed".into();
             return;
         };
@@ -169,7 +170,7 @@ impl AppState {
     pub(super) fn save_pending_scene_plotlines(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(edit) = self.pending_scene_plotline_edit.as_ref() else {
+        let Some(edit) = self.scene_association_state.plotline_edit() else {
             self.message = "Plotline editor expired · no associations changed".into();
             return Ok(());
         };
@@ -184,7 +185,7 @@ impl AppState {
             self.message = format!("Plotline associations were not saved: {error}");
             return Ok(());
         }
-        self.pending_scene_plotline_edit = None;
+        self.scene_association_state.set_plotline_edit(None);
         self.help_panel = None;
         self.refresh()?;
         if let Some(scene_id) = scenes.first().copied() {
@@ -619,11 +620,12 @@ impl AppState {
         if choices.len() == 1 {
             lines.push(empty_guidance.into());
         }
-        self.pending_bulk_scene_association = Some(PendingBulkSceneAssociationEdit {
-            scenes,
-            field,
-            choices,
-        });
+        self.scene_association_state
+            .set_bulk_edit(Some(PendingBulkSceneAssociationEdit {
+                scenes,
+                field,
+                choices,
+            }));
         self.help_panel = Some(HelpPanel {
             title: title.into(),
             lines,
@@ -643,7 +645,7 @@ impl AppState {
         &mut self,
         selected: usize,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(pending) = self.pending_bulk_scene_association.as_ref() else {
+        let Some(pending) = self.scene_association_state.bulk_edit() else {
             self.message = "POV selection expired · no scenes changed".into();
             return Ok(());
         };
@@ -682,7 +684,7 @@ impl AppState {
         };
         match result {
             Ok(()) => {
-                self.pending_bulk_scene_association = None;
+                self.scene_association_state.set_bulk_edit(None);
                 self.help_panel = None;
                 self.refresh()?;
                 let label = match field {
@@ -756,7 +758,7 @@ impl AppState {
     }
 
     pub(super) fn begin_scene_association_creation(&mut self, creation: SceneAssociationCreation) {
-        self.pending_scene_association_creation = Some(creation);
+        self.scene_association_state.set_creation(Some(creation));
         self.help_panel = None;
         self.mode = Some('E');
         self.prompt.clear();
@@ -769,7 +771,7 @@ impl AppState {
         &mut self,
         name: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(creation) = self.pending_scene_association_creation.take() else {
+        let Some(creation) = self.scene_association_state.take_creation() else {
             self.message = "Association editor expired · no entity was created".into();
             return Ok(());
         };
@@ -835,7 +837,7 @@ impl AppState {
         self.refresh()?;
         self.select_scene_in_current_outliner(scene_id);
         if let Some(character_id) = created_character
-            && let Some(edit) = self.pending_scene_character_edit.as_mut()
+            && let Some(edit) = self.scene_association_state.character_edit_mut()
         {
             let has_pending_changes =
                 edit.roles != edit.original_roles || edit.mixed != edit.original_mixed;
@@ -854,10 +856,10 @@ impl AppState {
                 );
                 return Ok(());
             }
-            self.pending_scene_character_edit = None;
+            self.scene_association_state.set_character_edit(None);
         }
         if let Some(plotline_id) = created_plotline
-            && let Some(edit) = self.pending_scene_plotline_edit.as_mut()
+            && let Some(edit) = self.scene_association_state.plotline_edit_mut()
         {
             let has_pending_changes = edit.selected_plotline_ids
                 != edit.original_selected_plotline_ids
@@ -876,7 +878,7 @@ impl AppState {
                 );
                 return Ok(());
             }
-            self.pending_scene_plotline_edit = None;
+            self.scene_association_state.set_plotline_edit(None);
         }
         if let Some(pane) = self
             .focused_registered_pane_mut()

@@ -97,6 +97,11 @@ use reference_pane::{
     reading_text_display, search_reference_text, timeline_reference_text, workspace_reference_text,
 };
 use revision_history::{revision_hunks, revision_items};
+use scene_association_state::{
+    BulkSceneAssociationChoice, BulkSceneAssociationField, PendingBulkSceneAssociationEdit,
+    PendingSceneCharacterEdit, PendingScenePlotlineEdit, SceneAssociationCreation,
+    SceneAssociationState,
+};
 use story_analysis::linguistic::analytics_readability_rows;
 #[cfg(test)]
 use story_analysis::linguistic::{
@@ -245,6 +250,7 @@ mod narrative_entity_types;
 pub mod onboarding;
 mod picture_edit_workflow;
 mod publication_command_workflow;
+mod scene_association_state;
 mod scene_metadata_workflow;
 mod scene_query_state;
 use scene_query_state::SceneQueryBuilderState;
@@ -996,30 +1002,6 @@ impl BulkItemKind {
 }
 
 #[derive(Clone, Debug)]
-struct PendingScenePlotlineEdit {
-    scenes: Vec<SceneId>,
-    choices: Vec<(story_core::PlotlineId, String)>,
-    selected_plotline_ids: BTreeSet<story_core::PlotlineId>,
-    mixed_plotline_ids: BTreeSet<story_core::PlotlineId>,
-    original_selected_plotline_ids: BTreeSet<story_core::PlotlineId>,
-    original_mixed_plotline_ids: BTreeSet<story_core::PlotlineId>,
-    selected: usize,
-    inline_created: bool,
-}
-
-#[derive(Clone, Debug)]
-struct PendingSceneCharacterEdit {
-    scenes: Vec<SceneId>,
-    choices: Vec<(story_core::CharacterId, String)>,
-    roles: Vec<Option<story_core::ParticipationRole>>,
-    mixed: Vec<bool>,
-    original_roles: Vec<Option<story_core::ParticipationRole>>,
-    original_mixed: Vec<bool>,
-    selected: usize,
-    inline_created: bool,
-}
-
-#[derive(Clone, Debug)]
 struct PendingSceneSplit {
     scene_id: SceneId,
     expected_hash: String,
@@ -1061,35 +1043,6 @@ struct PendingPublicationReplacement {
     rule: story_document::PublicationReplacementRule,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BulkSceneAssociationField {
-    PovCharacter,
-    StartLocation,
-    EndLocation,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BulkSceneAssociationChoice {
-    Character(story_core::CharacterId),
-    Location(story_core::LocationId),
-}
-
-#[derive(Clone, Debug)]
-struct PendingBulkSceneAssociationEdit {
-    scenes: Vec<SceneId>,
-    field: BulkSceneAssociationField,
-    choices: Vec<Option<BulkSceneAssociationChoice>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum SceneAssociationCreation {
-    PovCharacter(SceneId),
-    Participant(Vec<SceneId>),
-    StartLocation(SceneId),
-    EndLocation(SceneId),
-    Plotline(Vec<SceneId>),
-}
-
 #[derive(Clone, Copy, Debug)]
 struct OutlineReturnContext {
     workspace: Workspace,
@@ -1127,11 +1080,8 @@ struct AppState {
     pending_semantic_index_entry: Option<PendingSemanticIndexEntry>,
     pending_publication_replacement: Option<PendingPublicationReplacement>,
     pending_book_publication_field: Option<BookPublicationField>,
-    pending_scene_plotline_edit: Option<PendingScenePlotlineEdit>,
-    pending_scene_character_edit: Option<PendingSceneCharacterEdit>,
-    pending_scene_association_creation: Option<SceneAssociationCreation>,
+    scene_association_state: SceneAssociationState,
     scene_query_builder: SceneQueryBuilderState,
-    pending_bulk_scene_association: Option<PendingBulkSceneAssociationEdit>,
     escape_return_context: Option<OutlineReturnContext>,
     custom_metadata_state: CustomMetadataState,
     tutorial_preferences_path: PathBuf,
@@ -5323,11 +5273,8 @@ impl AppState {
             pending_semantic_index_entry: None,
             pending_publication_replacement: None,
             pending_book_publication_field: None,
-            pending_scene_plotline_edit: None,
-            pending_scene_character_edit: None,
-            pending_scene_association_creation: None,
+            scene_association_state: SceneAssociationState::default(),
             scene_query_builder: SceneQueryBuilderState::default(),
-            pending_bulk_scene_association: None,
             escape_return_context: None,
             custom_metadata_state: CustomMetadataState::default(),
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -10786,7 +10733,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         ) {
             match k.code {
                 KeyCode::Esc => {
-                    s.pending_bulk_scene_association = None;
+                    s.scene_association_state.set_bulk_edit(None);
                     s.help_panel = None;
                     s.message = "POV unchanged".into();
                 }
@@ -11661,10 +11608,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             match k.code {
                 KeyCode::Esc => {
                     let created_inline = s
-                        .pending_scene_plotline_edit
-                        .as_ref()
+                        .scene_association_state
+                        .plotline_edit()
                         .is_some_and(|edit| edit.inline_created);
-                    s.pending_scene_plotline_edit = None;
+                    s.scene_association_state.set_plotline_edit(None);
                     s.help_panel = None;
                     s.message = if created_inline {
                         "Pending plotline edits cancelled · inline-created plotlines remain associated".into()
@@ -11681,7 +11628,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             } else {
                                 (panel.scroll + 1) % count
                             };
-                            if let Some(edit) = s.pending_scene_plotline_edit.as_mut() {
+                            if let Some(edit) = s.scene_association_state.plotline_edit_mut() {
                                 edit.selected = panel.scroll;
                             }
                         }
@@ -11693,7 +11640,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Enter => {
                     let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
-                    let Some(edit) = s.pending_scene_plotline_edit.as_ref() else {
+                    let Some(edit) = s.scene_association_state.plotline_edit() else {
                         s.message = "Plotline editor expired · no associations changed".into();
                         return Ok(false);
                     };
@@ -11719,10 +11666,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             match k.code {
                 KeyCode::Esc => {
                     let created_inline = s
-                        .pending_scene_character_edit
-                        .as_ref()
+                        .scene_association_state
+                        .character_edit()
                         .is_some_and(|edit| edit.inline_created);
-                    s.pending_scene_character_edit = None;
+                    s.scene_association_state.set_character_edit(None);
                     s.help_panel = None;
                     s.message = if created_inline {
                         "Pending character edits cancelled · inline-created characters remain associated".into()
@@ -11739,7 +11686,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             } else {
                                 (panel.scroll + 1) % count
                             };
-                            if let Some(edit) = s.pending_scene_character_edit.as_mut() {
+                            if let Some(edit) = s.scene_association_state.character_edit_mut() {
                                 edit.selected = panel.scroll;
                             }
                         }
@@ -11755,7 +11702,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Enter => {
                     let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
-                    let Some(edit) = s.pending_scene_character_edit.as_ref() else {
+                    let Some(edit) = s.scene_association_state.character_edit() else {
                         s.message = "Character editor expired · participation unchanged".into();
                         return Ok(false);
                     };
@@ -12828,16 +12775,16 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 s.message = "Book publication detail edit cancelled · unchanged".into();
                 return Ok(false);
             }
-            if let Some(creation) = s.pending_scene_association_creation.take() {
+            if let Some(creation) = s.scene_association_state.take_creation() {
                 if matches!(creation, SceneAssociationCreation::Participant(_))
-                    && s.pending_scene_character_edit.is_some()
+                    && s.scene_association_state.character_edit().is_some()
                 {
                     s.restore_pending_scene_character_editor();
                     s.message = "Entity creation cancelled · pending character edits retained · Enter saves · Esc cancels edits".into();
                     return Ok(false);
                 }
                 if matches!(creation, SceneAssociationCreation::Plotline(_))
-                    && s.pending_scene_plotline_edit.is_some()
+                    && s.scene_association_state.plotline_edit().is_some()
                 {
                     s.restore_pending_scene_plotline_editor();
                     s.message = "Plotline creation cancelled · pending associations retained · Enter saves · Esc cancels edits".into();

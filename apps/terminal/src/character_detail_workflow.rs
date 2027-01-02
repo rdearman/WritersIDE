@@ -423,22 +423,23 @@ impl AppState {
                 }
             })
             .collect::<Vec<_>>();
-        self.pending_scene_character_edit = Some(PendingSceneCharacterEdit {
-            scenes: scenes.clone(),
-            choices,
-            original_roles: roles.clone(),
-            original_mixed: mixed.clone(),
-            roles,
-            mixed,
-            selected: 0,
-            inline_created: false,
-        });
+        self.scene_association_state
+            .set_character_edit(Some(PendingSceneCharacterEdit {
+                scenes: scenes.clone(),
+                choices,
+                original_roles: roles.clone(),
+                original_mixed: mixed.clone(),
+                roles,
+                mixed,
+                selected: 0,
+                inline_created: false,
+            }));
         self.restore_pending_scene_character_editor();
         Ok(())
     }
 
     pub(super) fn restore_pending_scene_character_editor(&mut self) {
-        let Some(edit) = self.pending_scene_character_edit.as_ref() else {
+        let Some(edit) = self.scene_association_state.character_edit() else {
             return;
         };
         let lines = if edit.choices.is_empty() {
@@ -485,7 +486,7 @@ impl AppState {
     }
 
     pub(super) fn cycle_pending_scene_character_role(&mut self, selected: usize) {
-        let Some(edit) = self.pending_scene_character_edit.as_mut() else {
+        let Some(edit) = self.scene_association_state.character_edit_mut() else {
             self.message = "Character editor expired · participation unchanged".into();
             return;
         };
@@ -515,7 +516,7 @@ impl AppState {
     }
 
     pub(super) fn toggle_pending_scene_character(&mut self, selected: usize) {
-        let Some(edit) = self.pending_scene_character_edit.as_mut() else {
+        let Some(edit) = self.scene_association_state.character_edit_mut() else {
             self.message = "Character editor expired · participation unchanged".into();
             return;
         };
@@ -543,7 +544,7 @@ impl AppState {
     pub(super) fn save_pending_scene_characters(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(edit) = self.pending_scene_character_edit.as_ref() else {
+        let Some(edit) = self.scene_association_state.character_edit() else {
             self.message = "Character editor expired · participation unchanged".into();
             return Ok(());
         };
@@ -561,7 +562,7 @@ impl AppState {
             self.message = format!("Character participation was not saved: {error}");
             return Ok(());
         }
-        self.pending_scene_character_edit = None;
+        self.scene_association_state.set_character_edit(None);
         self.help_panel = None;
         self.refresh()?;
         if let Some(scene_id) = scenes.first().copied() {

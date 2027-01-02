@@ -4313,6 +4313,24 @@ architecture guard checks that the pending metadata fields stay behind
 `CustomMetadataState`.
 No full regression or human acceptance is claimed.
 
+### AppState scene-association dialog ownership
+
+In-progress plotline edits, character-participation edits, bulk scene
+association selection, and create-and-associate prompts now live in
+`SceneAssociationState`. Their staged values and lifecycle are exposed through
+typed read, mutable edit, set, and take operations. The plotline and character
+editors remain in their existing presentation workflows, but their pending
+dialog payloads are owned in one state boundary shared with Scene Metadata.
+The current static AppState inventory is regenerated with this change and
+records 109 fields, four fewer than the previous 113-field checkpoint.
+
+`CARGO_BUILD_JOBS=1 cargo check -p writers-ide-terminal` passed. The owner
+lifecycle unit test and production PTY journeys
+`selected_scenes_receive_character_participation_through_the_production_pty`
+and `selected_scenes_share_plotline_membership_through_the_production_pty`
+passed. The architecture guard checks the owner and rejects the old pending
+fields on `AppState`. No full PTY/T4 run or human acceptance is claimed.
+
 ### Managed compilation profiles and run records
 
 Named compile-profile storage, built-in profile seeding, compilation execution

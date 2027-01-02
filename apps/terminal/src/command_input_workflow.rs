@@ -537,7 +537,7 @@ impl AppState {
             if self.pending_semantic_index_entry.is_some() {
                 return self.save_semantic_index_entry(&cmd);
             }
-            if self.pending_scene_association_creation.is_some() {
+            if self.scene_association_state.creation().is_some() {
                 return self.finish_scene_association_creation(&cmd);
             }
             if let Some(field) = self.pending_book_publication_field.take() {

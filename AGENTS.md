@@ -191,6 +191,9 @@ indicate a credible data-integrity risk. Do not weaken tests.
   owner-value edits and owner-field management identity in `CustomMetadataState`.
   Callers use typed state operations instead of adding independent metadata
   lifecycle fields to `AppState`.
+- Keep scene plotline, character, bulk-association and create-and-associate
+  dialogue lifecycles in `SceneAssociationState`; dialog workflows use typed
+  read/mutate/take operations rather than loose `AppState` pending fields.
 - Keep command search, selection, buffer choices and recent-command context in
   `CommandPaletteSession`. Other workflows may close the session or use its
   typed current-state interface; do not restore a raw optional palette field.

@@ -187,6 +187,29 @@ def main() -> int:
         errors.append(
             "pending custom-field value editing and owner-management state must remain behind CustomMetadataState"
         )
+    scene_association_state = (
+        ROOT / "apps/terminal/src/scene_association_state.rs"
+    ).read_text(encoding="utf-8")
+    if app_state is None or re.search(
+        r"^\s{4}pending_(?:scene_plotline_edit|scene_character_edit|"
+        r"scene_association_creation|bulk_scene_association)\s*:",
+        app_state.group("body"),
+        re.MULTILINE,
+    ) or not all(
+        item in scene_association_state
+        for item in (
+            "struct SceneAssociationState",
+            "fn plotline_edit(",
+            "fn set_plotline_edit(",
+            "fn character_edit(",
+            "fn set_character_edit(",
+            "fn take_creation(",
+            "fn bulk_edit(",
+        )
+    ):
+        errors.append(
+            "pending scene association dialogs must remain behind SceneAssociationState typed lifecycle operations"
+        )
 
     command_palette = (ROOT / "apps/terminal/src/command_palette.rs").read_text(
         encoding="utf-8"
