@@ -282,6 +282,18 @@ def main() -> int:
         errors.append(
             "atomic outline and chapter/scene creation belongs to story-storage's outline_creation module"
         )
+    outline_projection = (
+        ROOT / "crates/story-storage/src/outline_projection.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod outline_projection;" not in storage_root
+        or "pub fn list_structural_nodes(" in storage_root
+        or "pub fn list_manuscript_text_document_summaries(" in storage_root
+        or "pub fn list_manuscript_text_document_summaries(" not in outline_projection
+    ):
+        errors.append(
+            "structural and manuscript document summaries belong to story-storage's outline_projection module"
+        )
 
     find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
         encoding="utf-8"

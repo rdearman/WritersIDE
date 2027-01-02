@@ -398,6 +398,10 @@ indicate a credible data-integrity risk. Do not weaken tests.
   `story-storage/src/outline_creation.rs`. Preserve one transaction/history
   unit for each author-visible bulk operation and collision-free position
   staging through shared outline-ordering helpers.
+- Keep structural summary and manuscript text-document identity projections
+  in `story-storage/src/outline_projection.rs`. These queries must remain
+  metadata-only and include author-visible prose regardless of publication
+  inclusion, leaving text loading and publication filtering to their callers.
 - Keep project directory/ZIP backup creation, manifest verification and
   non-overwriting restore in `story-storage/src/backup_archive.rs`. Preserve
   staging, file/directory sync, SHA-256 verification and destination refusal.

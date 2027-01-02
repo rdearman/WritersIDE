@@ -4773,3 +4773,14 @@ rendering and project-transition completion use typed `current`, `start`,
 `is_open` and `clear` operations. The existing current-project import
 regression passed, including preservation of pre-existing scene and prose
 content. This keeps source project handling and import semantics unchanged.
+
+
+### Structural and manuscript storage projections
+
+`ProjectStore::list_structural_nodes` and
+`list_manuscript_text_document_summaries` now live in
+`story-storage/src/outline_projection.rs`. The module returns stable hierarchy
+and prose-document identities without opening prose files, and preserves the
+existing rule that authoring views include documents regardless of publication
+exclusion. Both continuous-manuscript application regressions passed after
+the move; no storage schema or public method signature changed.
