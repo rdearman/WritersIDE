@@ -3877,3 +3877,14 @@ check -p story-app` passed, as did
 git_snapshot_restores_complete_project_to_new_relocatable_directory --
 --test-threads=1`, which exercises archive backup and restore. The architecture
 guard now prevents the service methods from moving back into `lib.rs`.
+
+### Story-app reading library and links
+
+Research document, annotation, bookmark, checkpoint, glossary and entity-link
+use cases now live in `reading_library.rs`; link navigation and inclusion
+expansion live in `story_links.rs`. These remain application services over the
+existing `ProjectStore` API, with unchanged public `WriterApp` signatures. A
+focused Scrivener integration test passed after extraction, exercising
+research import, listing and provenance alongside manuscript hierarchy. The
+architecture guard protects the reading and link boundaries against root
+regrowth.

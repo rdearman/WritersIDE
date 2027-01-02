@@ -165,6 +165,26 @@ def main() -> int:
             "WriterApp project validation, recovery, backup and conflict use cases must remain in project_recovery.rs"
         )
 
+    reading_library = (ROOT / "crates/story-app/src/reading_library.rs").read_text(
+        encoding="utf-8"
+    )
+    story_links = (ROOT / "crates/story-app/src/story_links.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "pub fn create_reading_annotation(" not in reading_library
+        or "pub fn reading_entity_links(" not in reading_library
+        or "pub fn create_reading_annotation(" in story_app_root
+        or "pub fn reading_entity_links(" in story_app_root
+        or "pub fn expand_document_inclusions(" not in story_links
+        or "pub fn broken_links(" not in story_links
+        or "pub fn expand_document_inclusions(" in story_app_root
+        or "pub fn broken_links(" in story_app_root
+    ):
+        errors.append(
+            "WriterApp reference-library services and story-link traversal must remain in their domain modules"
+        )
+
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(
         encoding="utf-8"
     )

@@ -214,3 +214,7 @@ indicate a credible data-integrity risk. Do not weaken tests.
   API while preventing this subsystem from returning to the façade root.
 - Keep project validation, durable-write recovery, project backup/archive
   restore and conflict resolution in `story-app/src/project_recovery.rs`.
+- Keep research-document, annotation, bookmark and glossary use cases in
+  `story-app/src/reading_library.rs`, and cross-document link/inclusion
+  traversal in `story-app/src/story_links.rs`. Maintain the WriterApp façade
+  without returning these service bodies to its root.
