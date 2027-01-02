@@ -1104,10 +1104,10 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.find_replace_state.has_multi_preview() {
         draw_multi_replace_preview_overlay(f, s);
     }
-    if s.snippet_preview.is_some() {
+    if s.snippet_state.preview().is_some() {
         draw_snippet_preview_overlay(f, s);
     }
-    if s.snippet_chooser.is_some() {
+    if s.snippet_state.has_chooser() {
         draw_snippet_chooser_overlay(f, s);
     }
     if s.special_character_picker.is_some() {

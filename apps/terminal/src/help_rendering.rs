@@ -13,7 +13,7 @@ pub(super) fn context_help_panel(state: &AppState) -> HelpPanel {
         "File Browser".to_owned()
     } else if state.command_palette_state.is_open() {
         "Command Palette".to_owned()
-    } else if state.snippet_chooser.is_some() {
+    } else if state.snippet_state.has_chooser() {
         "Insert Snippet".to_owned()
     } else if state.unicode_paste_review.is_some() {
         "Review pasted text".to_owned()

@@ -149,13 +149,13 @@ fn snippet_preview_targets_focused_buffer_when_active_facade_differs() {
         .dirty = true;
     state.editor.activate("scratch-buffer:unrelated");
     state
-        .snippets
-        .insert("greeting".into(), "Hello ${cursor}".into());
+        .snippet_state
+        .set_project("greeting".into(), "Hello ${cursor}".into());
 
     state
         .execute_legacy_palette_command("snippet-preview greeting")
         .unwrap();
-    let preview = state.snippet_preview.as_ref().unwrap();
+    let preview = state.snippet_state.preview().unwrap();
     assert_eq!(preview.buffer_id, scene_buffer_id);
     assert_eq!(preview.source, "body");
     assert_eq!(preview.proposed, "Hello ");

@@ -21,11 +21,12 @@ impl AppState {
             })
             .collect::<Result<BTreeMap<_, _>, Box<dyn std::error::Error>>>()?;
         let source = if personal_only {
-            self.user_snippets.get(name)
+            self.snippet_state.personal().get(name)
         } else {
-            self.snippets
+            self.snippet_state
+                .project()
                 .get(name)
-                .or_else(|| self.user_snippets.get(name))
+                .or_else(|| self.snippet_state.personal().get(name))
         }
         .ok_or("unknown snippet in the requested scope")?
         .clone();
@@ -76,11 +77,11 @@ impl AppState {
             })
             .collect::<Result<BTreeMap<_, _>, Box<dyn std::error::Error>>>()?;
         let (template, scope) = if personal_only {
-            (self.user_snippets.get(name), "personal")
-        } else if let Some(template) = self.snippets.get(name) {
+            (self.snippet_state.personal().get(name), "personal")
+        } else if let Some(template) = self.snippet_state.project().get(name) {
             (Some(template), "project")
         } else {
-            (self.user_snippets.get(name), "personal")
+            (self.snippet_state.personal().get(name), "personal")
         };
         let expansion = story_core::expand_snippet(
             template.ok_or("unknown snippet in the requested scope")?,
@@ -95,7 +96,7 @@ impl AppState {
             .get_buffer(&buffer_id)
             .ok_or("focused manuscript buffer is unavailable")?;
         let source = buffer.lines().join("\n");
-        self.snippet_preview = Some(SnippetPreview {
+        self.snippet_state.set_preview(SnippetPreview {
             buffer_id,
             name: name.to_owned(),
             scope: scope.to_owned(),
@@ -116,7 +117,8 @@ impl AppState {
     ) -> Result<bool, Box<dyn std::error::Error>> {
         if let Some(rest) = cmd.strip_prefix("snippet ") {
             let (name, body) = rest.split_once(' ').ok_or("use snippet NAME TEXT")?;
-            self.snippets.insert(name.to_owned(), body.to_owned());
+            self.snippet_state
+                .set_project(name.to_owned(), body.to_owned());
             self.persist_editor_tools()?;
             self.message = format!("Snippet {name} saved in this project");
         } else if let Some(rest) = cmd.strip_prefix("snippet-user-set ") {
@@ -125,30 +127,32 @@ impl AppState {
                 .ok_or("use snippet-user-set NAME TEXT")?;
             let name = name.to_owned();
             let body = body.to_owned();
-            let mut snippets = self.user_snippets.clone();
+            let mut snippets = self.snippet_state.personal().clone();
             snippets.insert(name.clone(), body);
-            save_user_snippets_file(&self.user_snippets_path, &snippets)?;
-            self.user_snippets = snippets;
+            save_user_snippets_file(self.snippet_state.personal_path(), &snippets)?;
+            self.snippet_state.replace_personal(snippets);
             self.message = format!("Saved personal snippet {name}");
         } else if let Some(name) = cmd.strip_prefix("snippet-user-remove ") {
             let name = name.trim();
-            let mut snippets = self.user_snippets.clone();
+            let mut snippets = self.snippet_state.personal().clone();
             if snippets.remove(name).is_none() {
                 return Err("unknown personal snippet".into());
             }
-            save_user_snippets_file(&self.user_snippets_path, &snippets)?;
-            self.user_snippets = snippets;
+            save_user_snippets_file(self.snippet_state.personal_path(), &snippets)?;
+            self.snippet_state.replace_personal(snippets);
             self.message = format!("Removed personal snippet {name}");
         } else if cmd == "snippet-list" {
             let mut rows = self
-                .snippets
+                .snippet_state
+                .project()
                 .keys()
                 .map(|name| format!("{name} [project]"))
                 .collect::<Vec<_>>();
             rows.extend(
-                self.user_snippets
+                self.snippet_state
+                    .personal()
                     .keys()
-                    .filter(|name| !self.snippets.contains_key(*name))
+                    .filter(|name| !self.snippet_state.project().contains_key(*name))
                     .map(|name| format!("{name} [personal]")),
             );
             self.message = if rows.is_empty() {

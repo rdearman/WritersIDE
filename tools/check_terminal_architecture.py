@@ -146,6 +146,33 @@ def main() -> int:
             "pending semantic-index and publication manuscript-input lifecycles must stay behind DocumentInsertionState"
         )
 
+    snippet_state = (ROOT / "apps/terminal/src/snippet_state.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        app_state is None
+        or "snippet_state: SnippetState" not in app_state.group("body")
+        or re.search(
+            r"^\s{4}(?:snippets|user_snippets|user_snippets_path|snippet_preview|snippet_chooser)\s*:",
+            app_state.group("body"),
+            re.MULTILINE,
+        )
+        or not all(
+            operation in snippet_state
+            for operation in (
+                "struct SnippetState",
+                "fn project(",
+                "fn personal(",
+                "fn set_preview(",
+                "fn clear_preview(",
+                "fn take_chooser(",
+            )
+        )
+    ):
+        errors.append(
+            "snippet definitions and temporary snippet UI lifecycle must remain behind SnippetState"
+        )
+
     find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
         encoding="utf-8"
     )

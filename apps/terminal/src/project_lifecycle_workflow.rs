@@ -30,7 +30,7 @@ impl AppState {
         self.keybinding_manager = None;
         self.macro_preview = None;
         self.find_replace_state.set_multi_preview(None);
-        self.snippet_preview = None;
+        self.snippet_state.clear_preview();
         self.pending_command_sequence = None;
         if self.writing_challenge.is_active() {
             self.project_transition.set_quit_requested(false);

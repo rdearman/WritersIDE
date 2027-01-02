@@ -4640,6 +4640,17 @@ application regression passed. The broader workspace and T4 suites were not
 run for this bounded extraction.
 
 
+### Snippet state ownership boundary
+
+Project and personal snippet definitions, the personal snippet path, and the
+temporary insertion chooser/preview now share `SnippetState`. `AppState` no
+longer stores these five related concerns as independent fields. Insertion,
+preview freshness checks, cancellation, project switching, and the existing
+editor-tools persistence format remain on their original workflow paths. The
+focused snippet tests passed (3/3), including chooser access and pane-targeted
+preview invalidation.
+
+
 ### Remaining storage boundary constraint
 
 The storage crate root remains oversized and requires a staged extraction

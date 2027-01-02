@@ -541,7 +541,7 @@ fn editor_tools_persist_and_native_extra_cursors_edit_together() {
     state.persist_editor_tools().unwrap();
     let reopened = WriterApp::open_project(root.path().join("Book")).unwrap();
     let loaded = AppState::new(reopened, default_bindings());
-    assert!(loaded.snippets.contains_key("greeting"));
+    assert!(loaded.snippet_state.project().contains_key("greeting"));
     assert_eq!(
         loaded.macros["shout"],
         [
@@ -561,18 +561,18 @@ fn snippet_preview_is_cancelable_stale_safe_and_undoable() {
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
     state
-        .snippets
-        .insert("greeting".into(), "Project: ${name}!${cursor}".into());
+        .snippet_state
+        .set_project("greeting".into(), "Project: ${name}!${cursor}".into());
     state
-        .user_snippets
-        .insert("greeting".into(), "Personal: ${name}!${cursor}".into());
+        .snippet_state
+        .set_personal("greeting".into(), "Personal: ${name}!${cursor}".into());
 
     state
         .execute_legacy_palette_command("snippet-preview greeting name=Hana")
         .unwrap();
     assert_eq!(state.editor.join("\n"), "");
     assert_eq!(
-        state.snippet_preview.as_ref().unwrap().proposed,
+        state.snippet_state.preview().unwrap().proposed,
         "Project: Hana!"
     );
     handle(
@@ -581,14 +581,14 @@ fn snippet_preview_is_cancelable_stale_safe_and_undoable() {
     )
     .unwrap();
     assert!(state.menu_state.is_open());
-    assert!(state.snippet_preview.is_some());
+    assert!(state.snippet_state.preview().is_some());
     handle(
         &mut state,
         KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE),
     )
     .unwrap();
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-    assert!(state.snippet_preview.is_none());
+    assert!(state.snippet_state.preview().is_none());
     assert_eq!(state.editor.join("\n"), "");
 
     state
@@ -608,7 +608,7 @@ fn snippet_preview_is_cancelable_stale_safe_and_undoable() {
         .execute_legacy_palette_command("snippet-user-preview greeting name=Hana")
         .unwrap();
     assert_eq!(
-        state.snippet_preview.as_ref().unwrap().proposed,
+        state.snippet_state.preview().unwrap().proposed,
         "Personal: Hana!"
     );
     handle(
@@ -1342,9 +1342,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         format_clipboard: None,
         outline_clipboard_state: OutlineClipboardState::default(),
         pending_terminal_clipboard: None,
-        snippets: BTreeMap::new(),
-        user_snippets: BTreeMap::new(),
-        user_snippets_path: PathBuf::new(),
+        snippet_state: SnippetState::default(),
         registers: BTreeMap::new(),
         macros: BTreeMap::new(),
         recording_macro: None,
@@ -1357,8 +1355,6 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         kill_ring_state: KillRingState::default(),
         macro_preview: None,
         find_replace_state: FindReplaceState::default(),
-        snippet_preview: None,
-        snippet_chooser: None,
         special_character_picker: None,
         structural_conversion: None,
         bulk_node_insert: None,
@@ -4406,9 +4402,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         format_clipboard: None,
         outline_clipboard_state: OutlineClipboardState::default(),
         pending_terminal_clipboard: None,
-        snippets: BTreeMap::new(),
-        user_snippets: BTreeMap::new(),
-        user_snippets_path: PathBuf::new(),
+        snippet_state: SnippetState::default(),
         registers: BTreeMap::new(),
         macros: BTreeMap::new(),
         recording_macro: None,
@@ -4421,8 +4415,6 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         kill_ring_state: KillRingState::default(),
         macro_preview: None,
         find_replace_state: FindReplaceState::default(),
-        snippet_preview: None,
-        snippet_chooser: None,
         special_character_picker: None,
         structural_conversion: None,
         bulk_node_insert: None,
@@ -4543,9 +4535,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         format_clipboard: None,
         outline_clipboard_state: OutlineClipboardState::default(),
         pending_terminal_clipboard: None,
-        snippets: BTreeMap::new(),
-        user_snippets: BTreeMap::new(),
-        user_snippets_path: PathBuf::new(),
+        snippet_state: SnippetState::default(),
         registers: BTreeMap::new(),
         macros: BTreeMap::new(),
         recording_macro: None,
@@ -4558,8 +4548,6 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         kill_ring_state: KillRingState::default(),
         macro_preview: None,
         find_replace_state: FindReplaceState::default(),
-        snippet_preview: None,
-        snippet_chooser: None,
         special_character_picker: None,
         structural_conversion: None,
         bulk_node_insert: None,
@@ -4703,8 +4691,12 @@ fn insert_menu_offers_a_snippet_chooser_and_moves_configuration_to_tools() {
     let directory = tempfile::tempdir().unwrap();
     let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.snippets.insert("greeting".into(), "Hello".into());
-    state.user_snippets.insert("greeting".into(), "Hi".into());
+    state
+        .snippet_state
+        .set_project("greeting".into(), "Hello".into());
+    state
+        .snippet_state
+        .replace_personal(BTreeMap::from([("greeting".into(), "Hi".into())]));
 
     let insert = MENU_CATEGORIES
         .iter()
@@ -4774,10 +4766,10 @@ fn insert_menu_offers_a_snippet_chooser_and_moves_configuration_to_tools() {
     state
         .dispatch_registered_command_id("edit.snippet-insert")
         .unwrap();
-    assert_eq!(state.snippet_chooser.as_ref().unwrap().choices.len(), 2);
+    assert_eq!(state.snippet_state.chooser().unwrap().choices.len(), 2);
     state.handle_snippet_chooser_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
     state.handle_snippet_chooser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-    assert!(state.snippet_chooser.is_none());
+    assert!(state.snippet_state.chooser().is_none());
     assert_eq!(state.prompt, "snippet-user-insert greeting ");
     assert!(state.editor.iter().all(String::is_empty));
     state

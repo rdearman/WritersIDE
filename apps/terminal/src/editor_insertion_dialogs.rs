@@ -5,17 +5,23 @@ use super::*;
 impl AppState {
     pub(super) fn open_snippet_chooser(&mut self) {
         let mut choices = self
-            .snippets
+            .snippet_state
+            .project()
             .keys()
             .map(|name| SnippetChoice {
                 name: name.clone(),
                 personal: false,
             })
             .collect::<Vec<_>>();
-        choices.extend(self.user_snippets.keys().map(|name| SnippetChoice {
-            name: name.clone(),
-            personal: true,
-        }));
+        choices.extend(
+            self.snippet_state
+                .personal()
+                .keys()
+                .map(|name| SnippetChoice {
+                    name: name.clone(),
+                    personal: true,
+                }),
+        );
         choices.sort_by(|left, right| {
             left.name
                 .cmp(&right.name)
@@ -26,7 +32,7 @@ impl AppState {
                 "No snippets are available. Use Tools > Manage Snippets to add one.".into();
             return;
         }
-        self.snippet_chooser = Some(SnippetChooser {
+        self.snippet_state.set_chooser(SnippetChooser {
             choices,
             selected: 0,
         });
@@ -218,7 +224,7 @@ impl AppState {
     }
 
     pub(super) fn handle_snippet_chooser_key(&mut self, key: KeyEvent) {
-        let Some(mut chooser) = self.snippet_chooser.take() else {
+        let Some(mut chooser) = self.snippet_state.take_chooser() else {
             return;
         };
         match key.code {
@@ -229,11 +235,11 @@ impl AppState {
                 } else {
                     chooser.selected - 1
                 };
-                self.snippet_chooser = Some(chooser);
+                self.snippet_state.set_chooser(chooser);
             }
             KeyCode::Down if !chooser.choices.is_empty() => {
                 chooser.selected = (chooser.selected + 1) % chooser.choices.len();
-                self.snippet_chooser = Some(chooser);
+                self.snippet_state.set_chooser(chooser);
             }
             KeyCode::Enter => {
                 if let Some(choice) = chooser.choices.get(chooser.selected) {
@@ -255,7 +261,7 @@ impl AppState {
                     );
                 }
             }
-            _ => self.snippet_chooser = Some(chooser),
+            _ => self.snippet_state.set_chooser(chooser),
         }
     }
 }

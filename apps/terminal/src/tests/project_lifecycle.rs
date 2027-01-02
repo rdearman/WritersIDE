@@ -1775,7 +1775,7 @@ fn user_snippets_round_trip_and_project_names_take_precedence() {
     let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
     let scene = app.create_scene(chapter, "Scene", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.user_snippets_path = path.clone();
+    state.snippet_state.set_personal_path(path.clone());
     state
         .execute_legacy_palette_command("snippet-user-set greeting Personal: ${name}!${cursor}")
         .unwrap();
@@ -4413,9 +4413,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         format_clipboard: None,
         outline_clipboard_state: OutlineClipboardState::default(),
         pending_terminal_clipboard: None,
-        snippets: BTreeMap::new(),
-        user_snippets: BTreeMap::new(),
-        user_snippets_path: PathBuf::new(),
+        snippet_state: SnippetState::default(),
         registers: BTreeMap::new(),
         macros: BTreeMap::new(),
         recording_macro: None,
@@ -4428,8 +4426,6 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         kill_ring_state: KillRingState::default(),
         macro_preview: None,
         find_replace_state: FindReplaceState::default(),
-        snippet_preview: None,
-        snippet_chooser: None,
         special_character_picker: None,
         structural_conversion: None,
         bulk_node_insert: None,
@@ -5391,9 +5387,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         format_clipboard: None,
         outline_clipboard_state: OutlineClipboardState::default(),
         pending_terminal_clipboard: None,
-        snippets: BTreeMap::new(),
-        user_snippets: BTreeMap::new(),
-        user_snippets_path: PathBuf::new(),
+        snippet_state: SnippetState::default(),
         registers: BTreeMap::new(),
         macros: BTreeMap::new(),
         recording_macro: None,
@@ -5406,8 +5400,6 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         kill_ring_state: KillRingState::default(),
         macro_preview: None,
         find_replace_state: FindReplaceState::default(),
-        snippet_preview: None,
-        snippet_chooser: None,
         special_character_picker: None,
         structural_conversion: None,
         bulk_node_insert: None,

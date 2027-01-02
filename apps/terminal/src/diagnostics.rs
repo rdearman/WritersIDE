@@ -1117,10 +1117,14 @@ fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
         unicode_policy_dialog,
         manuscript_status_settings,
         macro_preview,
-        snippet_preview,
-        snippet_chooser,
         special_character_picker,
     );
+    if state.snippet_state.preview().is_some() {
+        active.push("snippet_preview");
+    }
+    if state.snippet_state.has_chooser() {
+        active.push("snippet_chooser");
+    }
     if state.find_replace_state.has_multi_preview() {
         active.push("multi-replace-preview");
     }

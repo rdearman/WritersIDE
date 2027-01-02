@@ -265,6 +265,8 @@ use scene_projection_state::SceneProjectionState;
 use tutorial_session_state::TutorialSessionState;
 mod scene_query_state;
 use scene_query_state::SceneQueryBuilderState;
+mod snippet_state;
+use snippet_state::{SnippetChoice, SnippetChooser, SnippetPreview, SnippetState};
 mod tutorial_content;
 mod tutorial_interaction;
 mod tutorial_session_state;
@@ -1069,9 +1071,7 @@ struct AppState {
     format_clipboard: Option<pane_registry::InlineFormatState>,
     outline_clipboard_state: OutlineClipboardState,
     pending_terminal_clipboard: Option<String>,
-    snippets: BTreeMap<String, String>,
-    user_snippets: BTreeMap<String, String>,
-    user_snippets_path: PathBuf,
+    snippet_state: SnippetState,
     registers: BTreeMap<String, String>,
     macros: BTreeMap<String, Vec<story_core::EditMacroOp>>,
     recording_macro: Option<(String, Vec<story_core::EditMacroOp>)>,
@@ -1083,8 +1083,6 @@ struct AppState {
     passage_marks: PassageMarkState,
     kill_ring_state: KillRingState,
     macro_preview: Option<MacroPreview>,
-    snippet_preview: Option<SnippetPreview>,
-    snippet_chooser: Option<SnippetChooser>,
     special_character_picker: Option<SpecialCharacterPicker>,
     find_replace_state: FindReplaceState,
     writing_challenge: WritingChallengeState,
@@ -1281,8 +1279,8 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         find_panel: state.find_replace_state.is_open(),
         macro_preview: state.macro_preview.is_some(),
         replace_preview: state.find_replace_state.has_multi_preview(),
-        snippet_chooser: state.snippet_chooser.is_some(),
-        snippet_preview: state.snippet_preview.is_some(),
+        snippet_chooser: state.snippet_state.has_chooser(),
+        snippet_preview: state.snippet_state.preview().is_some(),
         structural_conversion: state.structural_conversion.is_some(),
         bulk_node_insert: state.bulk_node_insert.is_some(),
         unicode_paste_review: state.unicode_paste_review.is_some(),
@@ -2285,29 +2283,6 @@ struct MacroPreview {
 }
 
 #[derive(Clone, Debug)]
-struct SnippetPreview {
-    buffer_id: String,
-    name: String,
-    scope: String,
-    source: String,
-    proposed: String,
-    cursor_byte: usize,
-    expansion_cursor_byte: usize,
-}
-
-#[derive(Clone, Debug)]
-struct SnippetChoice {
-    name: String,
-    personal: bool,
-}
-
-#[derive(Clone, Debug)]
-struct SnippetChooser {
-    choices: Vec<SnippetChoice>,
-    selected: usize,
-}
-
-#[derive(Clone, Debug)]
 struct SpecialCharacterPicker {
     query: String,
     selected: usize,
@@ -2662,8 +2637,8 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.series_form.is_some()
         || state.macro_preview.is_some()
         || state.find_replace_state.has_multi_preview()
-        || state.snippet_preview.is_some()
-        || state.snippet_chooser.is_some()
+        || state.snippet_state.preview().is_some()
+        || state.snippet_state.has_chooser()
         || state.special_character_picker.is_some();
     let modal_is_open = modal_is_open
         || state.scene_open_picker.is_some()
@@ -5276,9 +5251,7 @@ impl AppState {
             format_clipboard: None,
             outline_clipboard_state: OutlineClipboardState::default(),
             pending_terminal_clipboard: None,
-            snippets: tools.snippets,
-            user_snippets,
-            user_snippets_path,
+            snippet_state: SnippetState::new(tools.snippets, user_snippets, user_snippets_path),
             registers: tools.registers,
             macros: tools.macros,
             recording_macro: None,
@@ -5291,8 +5264,6 @@ impl AppState {
             kill_ring_state: KillRingState::from_entries(tools.kill_ring),
             macro_preview: None,
             find_replace_state: FindReplaceState::default(),
-            snippet_preview: None,
-            snippet_chooser: None,
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
@@ -5326,7 +5297,7 @@ impl AppState {
         let path = directory.join("editor-tools.json");
         let bytes = serde_json::to_vec_pretty(&EditorToolsFile {
             version: 1,
-            snippets: self.snippets.clone(),
+            snippets: self.snippet_state.project().clone(),
             registers: self.registers.clone(),
             macros: self.macros.clone(),
             command_macros: self.command_macros.clone(),
@@ -9858,7 +9829,7 @@ fn draw_multi_replace_preview_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) 
 }
 
 fn draw_snippet_preview_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(preview) = &s.snippet_preview else {
+    let Some(preview) = s.snippet_state.preview() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
@@ -9907,7 +9878,7 @@ fn draw_snippet_preview_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
 }
 
 fn draw_snippet_chooser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(chooser) = &s.snippet_chooser else {
+    let Some(chooser) = s.snippet_state.chooser() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
@@ -12104,7 +12075,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         return Ok(false);
     }
-    if s.snippet_chooser.is_some() {
+    if s.snippet_state.has_chooser() {
         s.handle_snippet_chooser_key(k);
         return Ok(false);
     }
@@ -12120,10 +12091,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         s.handle_recent_project_picker_key(k)?;
         return Ok(false);
     }
-    if let Some(preview) = s.snippet_preview.clone() {
+    if let Some(preview) = s.snippet_state.preview().cloned() {
         match k.code {
             KeyCode::Enter => {
-                s.snippet_preview = None;
+                s.snippet_state.clear_preview();
                 let current = s
                     .editor
                     .get_buffer(&preview.buffer_id)
@@ -12156,7 +12127,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 s.message = format!("Inserted {} snippet {}", preview.scope, preview.name);
             }
             KeyCode::Esc => {
-                s.snippet_preview = None;
+                s.snippet_state.clear_preview();
                 s.message = "Cancelled snippet preview; manuscript unchanged".into();
             }
             _ => {}

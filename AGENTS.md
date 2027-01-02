@@ -356,6 +356,11 @@ indicate a credible data-integrity risk. Do not weaken tests.
   `apps/terminal/src/document_insertion_state.rs`. Consumers must use its
   lifecycle methods so cancellation, retry and continuation do not own
   unrelated pending-input fields directly in `AppState`.
+- Keep project/personal snippet definitions and the preview/chooser lifecycle
+  behind `SnippetState` in `apps/terminal/src/snippet_state.rs`. Persisted
+  editor-tool JSON stays format-compatible; consumers use state projections
+  and lifecycle operations instead of duplicating snippet/session fields in
+  `AppState`.
 - Keep stable project-symbol inventory and Emacs TAGS export in
   `story-app/src/symbol_export.rs`; `WriterApp` remains the façade and the
   export must continue to use its existing project-safe atomic file writer.
