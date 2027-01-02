@@ -399,6 +399,10 @@ mod project_git_workflow;
 mod project_lifecycle_workflow;
 mod project_transition_state;
 use project_transition_state::ProjectTransitionState;
+mod project_action_dialog_state;
+use project_action_dialog_state::{
+    PendingCrossReferencePassage, ProjectActionDialogState, SeriesActionForm, SeriesFormKind,
+};
 mod project_session_state;
 use project_session_state::ProjectSessionState;
 mod recent_projects_state;
@@ -978,8 +982,7 @@ struct AppState {
     pane_layout: Option<pane_layout::PaneLayout>,
     restore_pane_layout: Option<pane_layout::PaneLayout>,
     scrivener_import_state: ScrivenerImportState,
-    series_form: Option<SeriesActionForm>,
-    book_type_dialog: Option<story_core::BookType>,
+    project_action_dialogs: ProjectActionDialogState,
     recent_project_picker_state: RecentProjectPickerState,
     recent_projects: RecentProjectsState,
     /// Shared last-used directory for every file-browser workflow. The
@@ -1147,7 +1150,7 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         command_palette: state.command_palette_state.is_open(),
         recent_projects: state.recent_project_picker_state.is_open(),
         file_browser: state.file_browser.is_some(),
-        series_form: state.series_form.is_some(),
+        series_form: state.project_action_dialogs.has_series_form(),
         find_panel: state.find_replace_state.is_open(),
         macro_preview: state.macro_preview_state.is_open(),
         replace_preview: state.find_replace_state.has_multi_preview(),
@@ -1373,106 +1376,6 @@ enum ScrivenerImportTarget {
     Standalone,
     CurrentProject,
     Series,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum SeriesFormKind {
-    CreateSeries,
-    CreateSeriesThenImport,
-    SelectSeries,
-    AddCurrentBook,
-    NewBook,
-    CreateStoryLink,
-    CreateCrossReference,
-    DeleteStoryLink,
-    SetStoryStart,
-    SetStoryDeadline,
-    SetActiveStoryDeadline,
-    CreateWritingGoal,
-    CreateTimedStoryEvent,
-    EditStoryEventChronology,
-}
-
-impl SeriesFormKind {
-    fn fields(self) -> &'static [&'static str] {
-        match self {
-            Self::CreateSeries | Self::CreateSeriesThenImport => {
-                &["Series directory", "Series title"]
-            }
-            Self::SelectSeries => &["Series directory"],
-            Self::AddCurrentBook => &["Book title"],
-            Self::NewBook => &["Book folder", "Book title"],
-            Self::CreateStoryLink => &[
-                "Source entity name",
-                "Target entity name",
-                "Relationship type",
-                "Label (optional)",
-            ],
-            Self::CreateCrossReference => &[
-                "Destination item",
-                "Destination passage (optional; Scene targets only)",
-                "Label (optional)",
-            ],
-            Self::DeleteStoryLink => &[
-                "Source entity name",
-                "Target entity name",
-                "Relationship type",
-            ],
-            Self::SetStoryStart => &["Fictional start date and time (YYYY-MM-DD HH:MM)"],
-            Self::SetStoryDeadline => &[
-                "Deadline name",
-                "Fictional deadline date and time (YYYY-MM-DD HH:MM)",
-            ],
-            Self::SetActiveStoryDeadline => &["Active deadline name"],
-            Self::CreateWritingGoal => &[
-                "Goal title",
-                "Start date (YYYY-MM-DD)",
-                "End date (YYYY-MM-DD)",
-                "Target words",
-                "Baseline words",
-                "Time zone (UTC or fixed offset)",
-                "Success metric (raw or real)",
-                "Scope (project or current scene)",
-            ],
-            Self::CreateTimedStoryEvent => &[
-                "Event title",
-                "Start story time (tick, ?, ~nominal,lower,upper, or lower..upper)",
-                "End story time (tick, ?, ~nominal,lower,upper, or lower..upper)",
-                "Source-time description",
-            ],
-            Self::EditStoryEventChronology => &[
-                "Story event",
-                "Start story time (tick, ?, ~nominal,lower,upper, or lower..upper)",
-                "End story time (tick, ?, ~nominal,lower,upper, or lower..upper)",
-                "Source-time description",
-            ],
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-struct SeriesActionForm {
-    kind: SeriesFormKind,
-    values: Vec<String>,
-    input: String,
-    entity_choices: Vec<(String, story_core::EntityRef)>,
-    selected_entities: Vec<story_core::EntityRef>,
-    source_passage: Option<PendingCrossReferencePassage>,
-    event_choices: Vec<(String, story_core::EventId)>,
-    selected_event: Option<story_core::EventId>,
-    selected_choice: usize,
-}
-
-#[derive(Clone, Debug)]
-struct PendingCrossReferencePassage {
-    scene_id: story_core::SceneId,
-    buffer_id: String,
-    buffer_revision: u64,
-    start_byte: u64,
-    end_byte: u64,
-    quote: String,
-    prefix: String,
-    suffix: String,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2303,7 +2206,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.menu_state.is_open()
         || state.find_replace_state.is_open()
         || state.keybinding_manager.is_some()
-        || state.series_form.is_some()
+        || state.project_action_dialogs.has_series_form()
         || state.macro_preview_state.is_open()
         || state.find_replace_state.has_multi_preview()
         || state.snippet_state.preview().is_some()
@@ -4883,8 +4786,7 @@ impl AppState {
             writing_activity: WritingActivityState::from_active(writing_session),
             destructive_actions: DestructiveActionState::default(),
             scrivener_import_state: ScrivenerImportState::default(),
-            series_form: None,
-            book_type_dialog: None,
+            project_action_dialogs: ProjectActionDialogState::default(),
             recent_project_picker_state: RecentProjectPickerState::default(),
             recent_projects: RecentProjectsState::default(),
             file_browser_location: FileBrowserLocationState::default(),
@@ -11929,10 +11831,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         return Ok(false);
     }
-    if s.book_type_dialog.is_some() {
+    if s.project_action_dialogs.has_book_type() {
         match k.code {
             KeyCode::Esc => {
-                s.book_type_dialog = None;
+                s.project_action_dialogs.clear_book_type();
                 s.message = "Book type unchanged".into();
             }
             KeyCode::Up | KeyCode::Down => {
@@ -11941,17 +11843,20 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     story_core::BookType::Nonfiction,
                     story_core::BookType::Custom,
                 ];
-                let current = s.book_type_dialog.unwrap_or(story_core::BookType::Fiction);
+                let current = s
+                    .project_action_dialogs
+                    .book_type()
+                    .unwrap_or(story_core::BookType::Fiction);
                 let index = types.iter().position(|kind| *kind == current).unwrap_or(0);
                 let next = if k.code == KeyCode::Up {
                     (index + types.len() - 1) % types.len()
                 } else {
                     (index + 1) % types.len()
                 };
-                s.book_type_dialog = Some(types[next]);
+                s.project_action_dialogs.set_book_type(types[next]);
             }
             KeyCode::Enter => {
-                if let Some(book_type) = s.book_type_dialog.take() {
+                if let Some(book_type) = s.project_action_dialogs.take_book_type() {
                     match s.app.set_project_book_type(book_type) {
                         Ok(()) => {
                             s.message = format!(
@@ -11960,7 +11865,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             );
                         }
                         Err(error) => {
-                            s.book_type_dialog = Some(book_type);
+                            s.project_action_dialogs.set_book_type(book_type);
                             s.message = format!("Book type was not changed: {error}");
                         }
                     }
@@ -11974,7 +11879,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         s.handle_keybinding_manager_key(k)?;
         return Ok(false);
     }
-    if s.series_form.is_some() {
+    if s.project_action_dialogs.has_series_form() {
         if s.handle_context_command_key(k, "dialog")? {
             return Ok(false);
         }

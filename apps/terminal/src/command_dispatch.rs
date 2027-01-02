@@ -66,7 +66,7 @@ impl AppState {
             CommandAction::OpenChallengeSetup => self.open_challenge_setup()?,
             CommandAction::ChangeProjectType => match self.app.get_project() {
                 Ok(project) => {
-                    self.book_type_dialog = Some(project.book_type);
+                    self.project_action_dialogs.set_book_type(project.book_type);
                     self.menu_state.close();
                     self.command_palette_state.close();
                     self.message = "Book Type · ↑/↓ choose · Enter applies · Esc cancels".into();

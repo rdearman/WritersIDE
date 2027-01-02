@@ -26,7 +26,7 @@ impl AppState {
         self.recent_project_picker_state.clear();
         self.find_replace_state.close_panel();
         self.menu_state.close();
-        self.series_form = None;
+        self.project_action_dialogs.clear_series_form();
         self.keybinding_manager = None;
         self.macro_preview_state.clear();
         self.find_replace_state.set_multi_preview(None);

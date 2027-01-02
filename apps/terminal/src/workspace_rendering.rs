@@ -1089,10 +1089,10 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.file_browser.is_some() {
         draw_file_browser_overlay(f, s);
     }
-    if s.series_form.is_some() {
+    if s.project_action_dialogs.has_series_form() {
         draw_series_form_overlay(f, s);
     }
-    if let Some(book_type) = s.book_type_dialog {
+    if let Some(book_type) = s.project_action_dialogs.book_type() {
         draw_book_type_dialog(f, book_type);
     }
     if s.keybinding_manager.is_some() {

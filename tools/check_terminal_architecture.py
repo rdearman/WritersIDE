@@ -368,6 +368,43 @@ def main() -> int:
             "pending plugin invocation handoff must remain behind PluginInvocationState"
         )
 
+    project_action_dialog_state = (
+        ROOT / "apps/terminal/src/project_action_dialog_state.rs"
+    ).read_text(encoding="utf-8")
+    project_action_owner = re.search(
+        r"struct ProjectActionDialogState\s*\{(?P<body>.*?)\n\}",
+        project_action_dialog_state,
+        re.DOTALL,
+    )
+    if (
+        analytics_app_state is None
+        or "project_action_dialogs: ProjectActionDialogState"
+        not in analytics_app_state.group("body")
+        or re.search(
+            r"^\s{4}(?:series_form|book_type_dialog)\s*:",
+            analytics_app_state.group("body"),
+            re.MULTILINE,
+        )
+        or project_action_owner is None
+        or re.search(
+            r"pub\(super\)\s+(?:series_form|book_type)\s*:",
+            project_action_owner.group("body"),
+        )
+        or not all(
+            operation in project_action_dialog_state
+            for operation in (
+                "fn set_series_form(",
+                "fn take_series_form(",
+                "fn clear_series_form(",
+                "fn set_book_type(",
+                "fn take_book_type(",
+            )
+        )
+    ):
+        errors.append(
+            "series/story and book-type dialogue lifecycles must remain behind ProjectActionDialogState"
+        )
+
     editor_automation_state = (
         ROOT / "apps/terminal/src/editor_automation_state.rs"
     ).read_text(encoding="utf-8")

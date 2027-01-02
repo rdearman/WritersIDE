@@ -153,17 +153,18 @@ impl AppState {
         }
         if command_id == "series.import-scrivener" {
             if self.selected_series_root.is_none() {
-                self.series_form = Some(SeriesActionForm {
-                    kind: SeriesFormKind::CreateSeriesThenImport,
-                    values: Vec::new(),
-                    input: String::new(),
-                    entity_choices: Vec::new(),
-                    selected_entities: Vec::new(),
-                    source_passage: None,
-                    event_choices: Vec::new(),
-                    selected_event: None,
-                    selected_choice: 0,
-                });
+                self.project_action_dialogs
+                    .set_series_form(SeriesActionForm {
+                        kind: SeriesFormKind::CreateSeriesThenImport,
+                        values: Vec::new(),
+                        input: String::new(),
+                        entity_choices: Vec::new(),
+                        selected_entities: Vec::new(),
+                        source_passage: None,
+                        event_choices: Vec::new(),
+                        selected_event: None,
+                        selected_choice: 0,
+                    });
                 self.menu_state.close();
                 self.message = "Create a series, then choose the Scrivener source · Enter continues · Esc cancels".into();
                 return Ok(());
@@ -245,43 +246,44 @@ impl AppState {
         } else {
             None
         };
-        self.series_form = Some(SeriesActionForm {
-            kind,
-            values: Vec::new(),
-            input: String::new(),
-            entity_choices: if kind == SeriesFormKind::CreateCrossReference {
-                story_link_scene_choices(
-                    &self.app,
-                    cross_reference_source.expect("cross-reference source was resolved"),
-                )?
-            } else if matches!(
+        self.project_action_dialogs
+            .set_series_form(SeriesActionForm {
                 kind,
-                SeriesFormKind::CreateStoryLink | SeriesFormKind::DeleteStoryLink
-            ) {
-                story_link_entity_choices(&self.app)?
-            } else {
-                Vec::new()
-            },
-            selected_entities: if kind == SeriesFormKind::CreateCrossReference {
-                vec![story_core::EntityRef::Scene(
-                    cross_reference_source.expect("cross-reference source was resolved"),
-                )]
-            } else {
-                Vec::new()
-            },
-            source_passage,
-            event_choices: if kind == SeriesFormKind::EditStoryEventChronology {
-                self.app
-                    .list_events()?
-                    .into_iter()
-                    .map(|event| (event.title, event.id))
-                    .collect()
-            } else {
-                Vec::new()
-            },
-            selected_event: None,
-            selected_choice: 0,
-        });
+                values: Vec::new(),
+                input: String::new(),
+                entity_choices: if kind == SeriesFormKind::CreateCrossReference {
+                    story_link_scene_choices(
+                        &self.app,
+                        cross_reference_source.expect("cross-reference source was resolved"),
+                    )?
+                } else if matches!(
+                    kind,
+                    SeriesFormKind::CreateStoryLink | SeriesFormKind::DeleteStoryLink
+                ) {
+                    story_link_entity_choices(&self.app)?
+                } else {
+                    Vec::new()
+                },
+                selected_entities: if kind == SeriesFormKind::CreateCrossReference {
+                    vec![story_core::EntityRef::Scene(
+                        cross_reference_source.expect("cross-reference source was resolved"),
+                    )]
+                } else {
+                    Vec::new()
+                },
+                source_passage,
+                event_choices: if kind == SeriesFormKind::EditStoryEventChronology {
+                    self.app
+                        .list_events()?
+                        .into_iter()
+                        .map(|event| (event.title, event.id))
+                        .collect()
+                } else {
+                    Vec::new()
+                },
+                selected_event: None,
+                selected_choice: 0,
+            });
         self.menu_state.close();
         self.message = if kind == SeriesFormKind::CreateCrossReference {
             "Choose a target Scene, Chapter, or Section · type to filter · ↑/↓ choose · Enter selects · Esc cancels"
@@ -318,7 +320,7 @@ impl AppState {
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
         diagnostics::handler("modal", "handle_series_form_key");
-        let Some(mut form) = self.series_form.take() else {
+        let Some(mut form) = self.project_action_dialogs.take_series_form() else {
             return Ok(());
         };
         let entity_picker = matches!(
@@ -338,7 +340,7 @@ impl AppState {
                     let options = filtered_story_link_choices(&form);
                     if options.is_empty() {
                         self.message = "No matching existing story entities · change the filter or Esc cancels".into();
-                        self.series_form = Some(form);
+                        self.project_action_dialogs.set_series_form(form);
                         return Ok(());
                     }
                     let selected = form.selected_choice.min(options.len() - 1);
@@ -356,7 +358,7 @@ impl AppState {
                     } else {
                         "Choose a relationship type · Enter continues · Esc cancels".into()
                     };
-                    self.series_form = Some(form);
+                    self.project_action_dialogs.set_series_form(form);
                     return Ok(());
                 }
                 if event_picker {
@@ -364,7 +366,7 @@ impl AppState {
                     if options.is_empty() {
                         self.message =
                             "No matching story event · change the filter or Esc cancels".into();
-                        self.series_form = Some(form);
+                        self.project_action_dialogs.set_series_form(form);
                         return Ok(());
                     }
                     let selected = form.selected_choice.min(options.len() - 1);
@@ -374,7 +376,7 @@ impl AppState {
                     self.message =
                         "Event selected · enter start, end, and source-time description · Enter saves"
                             .into();
-                    self.series_form = Some(form);
+                    self.project_action_dialogs.set_series_form(form);
                     return Ok(());
                 }
                 let optional_label = match form.kind {
@@ -388,7 +390,7 @@ impl AppState {
                 };
                 if form.input.trim().is_empty() && !optional_label {
                     self.message = "This field is required".into();
-                    self.series_form = Some(form);
+                    self.project_action_dialogs.set_series_form(form);
                     return Ok(());
                 }
                 form.values.push(form.input.trim().to_owned());
@@ -414,50 +416,50 @@ impl AppState {
                         self.message = format!("Action failed: {error}");
                     }
                 } else {
-                    self.series_form = Some(form);
+                    self.project_action_dialogs.set_series_form(form);
                 }
             }
             KeyCode::Backspace => {
                 form.input.pop();
                 form.selected_choice = 0;
-                self.series_form = Some(form);
+                self.project_action_dialogs.set_series_form(form);
             }
             KeyCode::Up if entity_picker => {
                 let count = filtered_story_link_choices(&form).len();
                 if count > 0 {
                     form.selected_choice = form.selected_choice.saturating_sub(1);
                 }
-                self.series_form = Some(form);
+                self.project_action_dialogs.set_series_form(form);
             }
             KeyCode::Up if event_picker => {
                 let count = filtered_story_event_choices(&form).len();
                 if count > 0 {
                     form.selected_choice = form.selected_choice.saturating_sub(1);
                 }
-                self.series_form = Some(form);
+                self.project_action_dialogs.set_series_form(form);
             }
             KeyCode::Down if entity_picker => {
                 let count = filtered_story_link_choices(&form).len();
                 if count > 0 {
                     form.selected_choice = (form.selected_choice + 1).min(count - 1);
                 }
-                self.series_form = Some(form);
+                self.project_action_dialogs.set_series_form(form);
             }
             KeyCode::Down if event_picker => {
                 let count = filtered_story_event_choices(&form).len();
                 if count > 0 {
                     form.selected_choice = (form.selected_choice + 1).min(count - 1);
                 }
-                self.series_form = Some(form);
+                self.project_action_dialogs.set_series_form(form);
             }
             KeyCode::Char(character)
                 if key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT =>
             {
                 form.input.push(character);
                 form.selected_choice = 0;
-                self.series_form = Some(form);
+                self.project_action_dialogs.set_series_form(form);
             }
-            _ => self.series_form = Some(form),
+            _ => self.project_action_dialogs.set_series_form(form),
         }
         Ok(())
     }

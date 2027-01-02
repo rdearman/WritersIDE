@@ -1121,9 +1121,9 @@ fn cancelling_series_menu_form_does_not_create_any_project_files() {
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.series_form.is_some());
+    assert!(state.project_action_dialogs.has_series_form());
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-    assert!(state.series_form.is_none());
+    assert!(!state.project_action_dialogs.has_series_form());
     assert!(!series_path.exists());
 }
 
@@ -4378,8 +4378,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         writing_activity: WritingActivityState::default(),
         destructive_actions: DestructiveActionState::default(),
         scrivener_import_state: ScrivenerImportState::default(),
-        series_form: None,
-        book_type_dialog: None,
+        project_action_dialogs: ProjectActionDialogState::default(),
         recent_project_picker_state: RecentProjectPickerState::default(),
         recent_projects: RecentProjectsState::default(),
         file_browser_location: FileBrowserLocationState::default(),
@@ -5323,8 +5322,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         writing_activity: WritingActivityState::default(),
         destructive_actions: DestructiveActionState::default(),
         scrivener_import_state: ScrivenerImportState::default(),
-        series_form: None,
-        book_type_dialog: None,
+        project_action_dialogs: ProjectActionDialogState::default(),
         recent_project_picker_state: RecentProjectPickerState::default(),
         recent_projects: RecentProjectsState::default(),
         file_browser_location: FileBrowserLocationState::default(),

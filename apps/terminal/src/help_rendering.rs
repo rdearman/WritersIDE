@@ -25,7 +25,7 @@ pub(super) fn context_help_panel(state: &AppState) -> HelpPanel {
         format!("{} menu", MENU_CATEGORIES[menu.top])
     } else if state.find_replace_state.is_open() {
         "Search dialogue".to_owned()
-    } else if state.series_form.is_some()
+    } else if state.project_action_dialogs.has_series_form()
         || state.file_browser.is_some()
         || state.keybinding_manager.is_some()
     {

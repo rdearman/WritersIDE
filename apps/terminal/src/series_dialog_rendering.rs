@@ -93,7 +93,7 @@ pub(super) fn draw_series_book_removal_overlay(f: &mut ratatui::Frame<'_>, s: &A
 }
 
 pub(super) fn draw_series_form_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(form) = s.series_form.as_ref() else {
+    let Some(form) = s.project_action_dialogs.series_form() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());

@@ -1411,7 +1411,7 @@ fn edit_menu_creates_story_link_from_named_entities_without_uuid_syntax() {
     .unwrap();
     assert!(state.menu_state.is_closed());
     assert_eq!(
-        state.series_form.as_ref().unwrap().kind,
+        state.project_action_dialogs.series_form().unwrap().kind,
         SeriesFormKind::CreateStoryLink
     );
     enter_series_form_values(
@@ -6375,7 +6375,11 @@ fn story_link_form_selects_existing_entities_from_a_searchable_list() {
         .handle_series_form_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
     assert_eq!(
-        state.series_form.as_ref().unwrap().selected_entities[0],
+        state
+            .project_action_dialogs
+            .series_form()
+            .unwrap()
+            .selected_entities[0],
         story_core::EntityRef::Scene(one)
     );
     for ch in "Discovery".chars() {

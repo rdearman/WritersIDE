@@ -65,7 +65,7 @@ fn insert_cross_reference_uses_the_current_scene_and_a_guided_target_picker() {
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    let form = state.series_form.as_ref().unwrap();
+    let form = state.project_action_dialogs.series_form().unwrap();
     assert_eq!(form.kind, SeriesFormKind::CreateCrossReference);
     assert_eq!(
         form.selected_entities,
@@ -84,7 +84,11 @@ fn insert_cross_reference_uses_the_current_scene_and_a_guided_target_picker() {
             )
         ]
     );
-    state.series_form.as_mut().unwrap().selected_choice = 1;
+    state
+        .project_action_dialogs
+        .series_form_mut()
+        .unwrap()
+        .selected_choice = 1;
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -142,7 +146,12 @@ fn insert_cross_reference_uses_the_current_scene_and_a_guided_target_picker() {
 
     state.start_series_form("xref.create").unwrap();
     assert_eq!(
-        state.series_form.as_ref().unwrap().entity_choices[0].1,
+        state
+            .project_action_dialogs
+            .series_form()
+            .unwrap()
+            .entity_choices[0]
+            .1,
         story_core::EntityRef::Structural(chapter)
     );
     handle(
@@ -801,7 +810,7 @@ fn command_registry_has_stable_unique_ids_and_compile_taxonomy() {
     state
         .dispatch_registered_command_id("writing.goal-create")
         .unwrap();
-    let form = state.series_form.as_ref().unwrap();
+    let form = state.project_action_dialogs.series_form().unwrap();
     assert_eq!(form.kind, SeriesFormKind::CreateWritingGoal);
     assert_eq!(form.kind.fields().len(), 8);
     assert_eq!(
@@ -2332,7 +2341,7 @@ fn series_import_offers_inline_series_creation_while_other_actions_explain_prere
     select_series_menu_action(&mut state, "series.import-scrivener").unwrap();
     assert!(state.menu_state.is_closed());
     assert_eq!(
-        state.series_form.as_ref().unwrap().kind,
+        state.project_action_dialogs.series_form().unwrap().kind,
         SeriesFormKind::CreateSeriesThenImport
     );
     assert!(state.message.contains("Create a series"));

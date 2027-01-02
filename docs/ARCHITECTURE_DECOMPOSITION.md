@@ -5102,3 +5102,16 @@ The pending validated external-plugin run now belongs to
 terminal event loop takes it once for runtime execution; `AppState` no longer
 owns an untyped optional request slot. The pending invocation record remains
 defined in the plugin runtime module.
+
+### Project action dialogue state ownership
+
+Series management, story relationships, cross-references, fictional chronology,
+writing goals, timed story events, and the project book-type chooser now share
+`ProjectActionDialogState`. `AppState` no longer stores the form and book-type
+slots directly. Callers use typed set/take/clear/read operations, and the
+architecture guard protects the boundary. The terminal crate compiled and the
+serial series workflow tests passed (11 tests). The focused cross-reference
+tests exposed one existing failure in the ambiguous-target test: it expected
+the duplicate-passage diagnostic but did not receive it. The distinct
+cross-reference workflow passed; the diagnostic mismatch is recorded as an
+outstanding behavior to investigate separately.
