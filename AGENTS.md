@@ -221,6 +221,8 @@ indicate a credible data-integrity risk. Do not weaken tests.
   suppressions and source fingerprints in `story-app/src/compile_diagnostics.rs`.
   Keep derived processing inputs and extraction-proposal/knowledge-claim
   workflows in `story-app/src/processing.rs`.
+  Keep story-app regression cases grouped by subsystem under `src/tests/`; do
+  not grow another embedded test monolith in `lib.rs`.
   Retain shared atomic primitives at the crate root only when multiple
   subsystems use them.
 - Keep saved scene-query/search workflows and author-saved analysis report

@@ -574,6 +574,20 @@ def main() -> int:
         errors.append(
             "staged and Org document import regression tests must remain in tests/document_import.rs"
         )
+    compilation_tests = (
+        ROOT / "crates/story-app/src/tests/compilation.rs"
+    ).read_text(encoding="utf-8")
+    story_app_test_module = story_app_root.split("mod tests {", 1)[-1]
+    if (
+        "mod compilation;" not in story_app_test_module
+        or "fn compile_artifact_exposes_portable_markdown_and_source_map()"
+        not in compilation_tests
+        or "fn compile_artifact_exposes_portable_markdown_and_source_map()"
+        in story_app_test_module
+    ):
+        errors.append(
+            "compile and publication regression tests must remain grouped in story-app tests/compilation.rs"
+        )
 
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(
         encoding="utf-8"

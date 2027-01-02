@@ -4379,3 +4379,17 @@ processing-input projection methods through crate-visible interfaces.
 passed. The architecture guard checks that representative processing and
 extraction operations stay out of `lib.rs`. No full regression qualification
 or human acceptance is claimed.
+
+### Story-app compilation test boundary
+
+The compile/artifact/profile/diagnostic regression cases were moved unchanged
+from the embedded `story-app` crate-root test module to
+`story-app/src/tests/compilation.rs`. Test names and assertions are preserved;
+the shared fixture and imports remain available through the existing parent
+test module. The architecture guard prevents the representative publication
+test from returning to the root test block.
+
+The focused tests `compile_artifact_exposes_portable_markdown_and_source_map`
+and `compile_configuration_paths_cannot_escape_managed_output_or_follow_symlinks`
+passed under their new `tests::compilation` module path. This is test
+organization only and does not claim broader regression qualification.
