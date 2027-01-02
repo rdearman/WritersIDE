@@ -1115,7 +1115,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.bulk_node_insert.is_some() {
         draw_bulk_node_insert_overlay(f, s);
     }
-    if s.challenge_setup.is_some() {
+    if s.writing_challenge.setup().is_some() {
         draw_challenge_setup_overlay(f, s);
     }
     if s.challenge_draft_picker.is_some() {

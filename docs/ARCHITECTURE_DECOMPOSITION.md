@@ -4182,8 +4182,8 @@ storage services. The state is still coordinated by `AppState`, so this is a
 bounded state-ownership improvement, not a claim that all query workflow
 coupling has been removed.
 
-The regenerated static inventory contains 118 `AppState` fields: 27 with
-explicit owner hints and 91 awaiting field-level review. The inventory counts
+At this checkpoint, the regenerated static inventory contained 118 `AppState`
+fields: 27 with explicit owner hints and 91 awaiting field-level review. The inventory counts
 lexical candidates, not proven Rust dataflow. The architecture guard rejects
 the former query fields and checks for the typed owner. Terminal compilation,
 the query-owner lifecycle unit test, and the guard passed. The production PTY
@@ -4191,3 +4191,24 @@ journey `saved_scene_status_query_is_created_and_applied_through_production_menu
 did not complete within the observed run window and was interrupted; its
 result is incomplete, not a pass or a confirmed application failure. No
 complete PTY/T4 qualification or human acceptance is claimed.
+
+### Write or Die setup and session state
+
+The optional challenge-setup dialogue moved into the existing
+`WritingChallengeState` beside the active session. The challenge workflow
+uses setup open/read/edit/take/close operations, and rendering receives a
+read-only setup projection. This removes the second, independently managed
+Write or Die root field and makes setup cancellation and validation recovery
+part of the challenge state lifecycle. It does not change challenge defaults,
+timing, persistence, or input behavior.
+
+`cargo check -p writers-ide-terminal` passed after the migration. A focused
+setup-owner unit test was added, but two serial test attempts lost their
+process output after reporting test-binary compilation; no conclusive test
+result is available, so that test remains unverified. The
+production challenge workflow was not rerun for this state-only migration.
+The architecture guard now rejects a direct `challenge_setup` field on
+`AppState` and checks that `WritingChallengeState` owns setup operations; the
+guard passed after the migration. The current static inventory contains 117
+root fields, 27 with explicit owner hints and 90 awaiting field-level review.
+Full integrated regression and human acceptance remain outstanding.

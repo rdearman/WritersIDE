@@ -110,7 +110,7 @@ def main() -> int:
         r"scene_move_target|structural_move_target|last_file_browser_directory|"
         r"horizontal_split_ratio|vertical_split_ratio|recent_projects_path|"
         r"kill_ring|kill_ring_index|last_yank|outline_clipboard|find_panel|active_challenge|menu|prose_move_target|pending_custom_field_definition|command_palette|pending_scene_query_name|pending_scene_query_custom_field|pending_scene_query_filters|"
-        r"pending_replace|multi_replace_preview|replace_preview_target|replace_preview_match)\s*:",
+        r"pending_replace|multi_replace_preview|replace_preview_target|replace_preview_match|challenge_setup)\s*:",
         app_state.group("body"),
         re.MULTILINE,
     ):
@@ -214,6 +214,9 @@ def main() -> int:
         for item in (
             "struct WritingChallengeState",
             "fn active_mut(",
+            "fn setup_mut(",
+            "fn open_setup(",
+            "fn take_setup(",
             "fn is_active(",
             "fn start(",
             "fn finish(",

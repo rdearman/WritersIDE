@@ -6464,7 +6464,6 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         special_character_picker: None,
         structural_conversion: None,
         bulk_node_insert: None,
-        challenge_setup: None,
         challenge_draft_picker: None,
         challenge_draft_save: None,
         scene_open_picker: None,

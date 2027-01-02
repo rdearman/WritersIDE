@@ -139,14 +139,14 @@ pub(super) fn handle_dialog_key(
         }
         return Ok(true);
     }
-    if s.challenge_setup.is_some() {
+    if s.writing_challenge.setup().is_some() {
         match k.code {
             KeyCode::Esc => {
-                s.challenge_setup = None;
+                s.writing_challenge.close_setup();
                 s.message = "Write or Die setup cancelled · no challenge started".into();
             }
             KeyCode::Tab | KeyCode::BackTab => {
-                if let Some(dialog) = s.challenge_setup.as_mut() {
+                if let Some(dialog) = s.writing_challenge.setup_mut() {
                     dialog.focus = if k.code == KeyCode::BackTab
                         || k.modifiers.contains(KeyModifiers::SHIFT)
                     {
@@ -157,11 +157,12 @@ pub(super) fn handle_dialog_key(
                 }
             }
             KeyCode::Up | KeyCode::Down | KeyCode::Char(' ')
-                if s.challenge_setup
+                if s.writing_challenge
+                    .setup()
                     .as_ref()
                     .is_some_and(|dialog| matches!(dialog.focus, 2 | 6)) =>
             {
-                if let Some(dialog) = s.challenge_setup.as_mut() {
+                if let Some(dialog) = s.writing_challenge.setup_mut() {
                     if dialog.focus == 2 {
                         dialog.mode = if dialog.mode == "pressure" {
                             "kamikaze"
@@ -195,7 +196,7 @@ pub(super) fn handle_dialog_key(
                 }
             }
             KeyCode::Backspace => {
-                if let Some(dialog) = s.challenge_setup.as_mut() {
+                if let Some(dialog) = s.writing_challenge.setup_mut() {
                     match dialog.focus {
                         0 => {
                             dialog.target_words.pop();
@@ -217,7 +218,7 @@ pub(super) fn handle_dialog_key(
                 }
             }
             KeyCode::Char('a') if k.modifiers.contains(KeyModifiers::CONTROL) => {
-                if let Some(dialog) = s.challenge_setup.as_mut() {
+                if let Some(dialog) = s.writing_challenge.setup_mut() {
                     match dialog.focus {
                         0 => dialog.target_words.clear(),
                         1 => dialog.duration_minutes.clear(),
@@ -228,21 +229,21 @@ pub(super) fn handle_dialog_key(
                     }
                 }
             }
-            KeyCode::Enter => match s.challenge_setup.as_ref().map(|dialog| dialog.focus) {
+            KeyCode::Enter => match s.writing_challenge.setup().map(|dialog| dialog.focus) {
                 Some(7) => s.finish_challenge_setup()?,
                 Some(8) => {
-                    s.challenge_setup = None;
+                    s.writing_challenge.close_setup();
                     s.message = "Write or Die setup cancelled · no challenge started".into();
                 }
                 Some(2 | 6) => {}
                 _ => {
-                    if let Some(dialog) = s.challenge_setup.as_mut() {
+                    if let Some(dialog) = s.writing_challenge.setup_mut() {
                         dialog.focus = (dialog.focus + 1) % 9;
                     }
                 }
             },
             KeyCode::Char(character) if !k.modifiers.contains(KeyModifiers::CONTROL) => {
-                if let Some(dialog) = s.challenge_setup.as_mut() {
+                if let Some(dialog) = s.writing_challenge.setup_mut() {
                     match dialog.focus {
                         0 if character.is_ascii_digit() => dialog.target_words.push(character),
                         1 if character.is_ascii_digit() => dialog.duration_minutes.push(character),
@@ -276,7 +277,7 @@ impl AppState {
             .collect();
         self.menu_state.close();
         self.command_palette_state.close();
-        self.challenge_setup = Some(ChallengeSetupDialog {
+        self.writing_challenge.open_setup(ChallengeSetupDialog {
             target_words: "500".into(),
             duration_minutes: "10".into(),
             mode: "pressure".into(),
@@ -413,7 +414,7 @@ impl AppState {
     }
 
     pub(super) fn finish_challenge_setup(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(dialog) = self.challenge_setup.take() else {
+        let Some(dialog) = self.writing_challenge.take_setup() else {
             return Ok(());
         };
         let target = dialog
@@ -448,12 +449,12 @@ impl AppState {
             grace_pauses,
             deletion_words,
         ) else {
-            self.challenge_setup = Some(dialog);
+            self.writing_challenge.open_setup(dialog);
             self.message = "Enter positive target, duration, inactivity and deletion values; grace pauses may be 0–255".into();
             return Ok(());
         };
         let Some(seconds) = minutes.checked_mul(60) else {
-            self.challenge_setup = Some(dialog);
+            self.writing_challenge.open_setup(dialog);
             self.message = "Challenge duration is too large".into();
             return Ok(());
         };
@@ -471,7 +472,7 @@ impl AppState {
             dialog.mode
         );
         if let Err(error) = self.command() {
-            self.challenge_setup = Some(dialog);
+            self.writing_challenge.open_setup(dialog);
             self.message = format!("Write or Die could not start: {error}");
         }
         Ok(())
@@ -731,7 +732,7 @@ impl AppState {
 
 // Terminal renderers for the challenge setup and recovery workflows.
 pub(super) fn draw_challenge_setup_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(dialog) = &s.challenge_setup else {
+    let Some(dialog) = s.writing_challenge.setup() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());

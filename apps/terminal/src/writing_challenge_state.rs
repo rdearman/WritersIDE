@@ -5,6 +5,19 @@ use std::time::Instant;
 use story_core::SceneId;
 
 #[derive(Clone, Debug)]
+pub(super) struct ChallengeSetupDialog {
+    pub(super) target_words: String,
+    pub(super) duration_minutes: String,
+    pub(super) mode: String,
+    pub(super) inactivity_seconds: String,
+    pub(super) grace_pauses: String,
+    pub(super) deletion_words: String,
+    pub(super) destinations: Vec<(SceneId, String)>,
+    pub(super) destination: Option<SceneId>,
+    pub(super) focus: usize,
+}
+
+#[derive(Clone, Debug)]
 pub(super) struct ActiveWritingChallenge {
     pub(super) id: String,
     pub(super) buffer_id: String,
@@ -37,6 +50,7 @@ pub(super) struct ActiveWritingChallenge {
 #[derive(Clone, Debug, Default)]
 pub(super) struct WritingChallengeState {
     active: Option<ActiveWritingChallenge>,
+    setup: Option<ChallengeSetupDialog>,
 }
 
 impl WritingChallengeState {
@@ -63,11 +77,31 @@ impl WritingChallengeState {
     pub(super) fn finish(&mut self) {
         self.active = None;
     }
+
+    pub(super) fn setup(&self) -> Option<&ChallengeSetupDialog> {
+        self.setup.as_ref()
+    }
+
+    pub(super) fn setup_mut(&mut self) -> Option<&mut ChallengeSetupDialog> {
+        self.setup.as_mut()
+    }
+
+    pub(super) fn open_setup(&mut self, setup: ChallengeSetupDialog) {
+        self.setup = Some(setup);
+    }
+
+    pub(super) fn take_setup(&mut self) -> Option<ChallengeSetupDialog> {
+        self.setup.take()
+    }
+
+    pub(super) fn close_setup(&mut self) {
+        self.setup = None;
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ActiveWritingChallenge, WritingChallengeState};
+    use super::{ActiveWritingChallenge, ChallengeSetupDialog, WritingChallengeState};
     use crate::{EditorDisplay, Workspace, pane_registry};
     use std::time::Instant;
 
@@ -106,6 +140,7 @@ mod tests {
     fn challenge_owner_controls_active_lifecycle_and_allows_timing_updates() {
         let mut state = WritingChallengeState::default();
         assert!(state.is_idle());
+        assert!(state.setup().is_none());
         assert!(state.active().is_none());
 
         state.start(challenge());
@@ -119,5 +154,44 @@ mod tests {
 
         state.finish();
         assert!(state.is_idle());
+    }
+
+    #[test]
+    fn challenge_owner_controls_setup_dialog_lifecycle() {
+        let mut state = WritingChallengeState::default();
+        let setup = ChallengeSetupDialog {
+            target_words: "500".into(),
+            duration_minutes: "25".into(),
+            mode: "pressure".into(),
+            inactivity_seconds: "10".into(),
+            grace_pauses: "1".into(),
+            deletion_words: "1".into(),
+            destinations: Vec::new(),
+            destination: None,
+            focus: 0,
+        };
+        state.open_setup(setup);
+        assert_eq!(
+            state.setup().map(|dialog| dialog.target_words.as_str()),
+            Some("500")
+        );
+        state.setup_mut().unwrap().focus = 3;
+        assert_eq!(state.setup().unwrap().focus, 3);
+        assert_eq!(state.take_setup().unwrap().focus, 3);
+        assert!(state.setup().is_none());
+
+        state.open_setup(ChallengeSetupDialog {
+            target_words: "300".into(),
+            duration_minutes: "15".into(),
+            mode: "pressure".into(),
+            inactivity_seconds: "10".into(),
+            grace_pauses: "1".into(),
+            deletion_words: "1".into(),
+            destinations: Vec::new(),
+            destination: None,
+            focus: 0,
+        });
+        state.close_setup();
+        assert!(state.setup().is_none());
     }
 }

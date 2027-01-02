@@ -193,6 +193,10 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep the saved Scene Query builder name, custom-field selection and
   accumulated conditions together in `SceneQueryBuilderState`. Clear or mutate
   them through its focused builder operations rather than unrelated root fields.
+- Keep Write or Die setup-dialog state with the active challenge lifecycle in
+  `WritingChallengeState`; the challenge setup and runtime are one subsystem,
+  not independent `AppState` fields. UI rendering may use a read-only setup
+  projection and the challenge workflow may use its typed setup operations.
 - Treat `PaneState` identity as registry-owned. Read a live identity through
   `PaneState::id()` and change a registered identity only through
   `PaneStates::reassign_identity()`, which updates focus, preferred-peer,

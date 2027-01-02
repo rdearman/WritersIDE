@@ -259,7 +259,9 @@ use tutorial_interaction::{
     tutorial_lesson_complete, tutorial_next_action, tutorial_next_action_for_progress,
 };
 use writing_activity_state::{ActiveWritingSession, WritingActivityState};
-use writing_challenge_state::{ActiveWritingChallenge, WritingChallengeState};
+use writing_challenge_state::{
+    ActiveWritingChallenge, ChallengeSetupDialog, WritingChallengeState,
+};
 mod outline_cache;
 mod outline_dialog_rendering;
 mod outline_inspector;
@@ -849,19 +851,6 @@ struct BulkNodeInsertDialog {
 }
 
 #[derive(Clone, Debug)]
-struct ChallengeSetupDialog {
-    target_words: String,
-    duration_minutes: String,
-    mode: String,
-    inactivity_seconds: String,
-    grace_pauses: String,
-    deletion_words: String,
-    destinations: Vec<(SceneId, String)>,
-    destination: Option<SceneId>,
-    focus: usize,
-}
-
-#[derive(Clone, Debug)]
 struct ChallengeDraftPicker {
     drafts: Vec<ChallengeDraftFile>,
     selected: usize,
@@ -1163,7 +1152,6 @@ struct AppState {
     pending_structural_node_removal: Option<StructuralNodeRemovalDialog>,
     structural_conversion: Option<StructuralConversionDialog>,
     bulk_node_insert: Option<BulkNodeInsertDialog>,
-    challenge_setup: Option<ChallengeSetupDialog>,
     challenge_draft_picker: Option<ChallengeDraftPicker>,
     challenge_draft_save: Option<ChallengeDraftSaveDialog>,
     scene_open_picker: Option<SceneOpenPicker>,
@@ -5428,7 +5416,6 @@ impl AppState {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
-            challenge_setup: None,
             challenge_draft_picker: None,
             challenge_draft_save: None,
             scene_open_picker: None,
