@@ -4435,6 +4435,16 @@ domain module.
 `git diff --check` passed. This does not claim full regression qualification
 or human acceptance.
 
+### Story-app processing regression module
+
+The six embedded tests for revision-checked suggestion application, optional
+processing transclusion and extraction-proposal review were moved unchanged
+to `story-app/src/tests/processing.rs`. Their names and assertion bodies are
+preserved, and the architecture guard requires this group to remain outside
+the crate-root test block. All six `cargo test -p story-app processing::`
+tests passed. This changes test organization only; it does not claim broader
+regression qualification.
+
 ### Background print worker ownership
 
 `AppState` previously stored the pending printer worker's channel receiver

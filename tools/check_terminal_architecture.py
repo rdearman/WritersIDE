@@ -668,6 +668,23 @@ def main() -> int:
         errors.append(
             "compile and publication regression tests must remain grouped in story-app tests/compilation.rs"
         )
+    processing_tests = (
+        ROOT / "crates/story-app/src/tests/processing.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod processing;" not in story_app_root
+        or "fn optional_processing_transclusion_expands_a_derived_compile_view()"
+        not in processing_tests
+        or "fn extracted_claims_require_current_exact_evidence_before_authoritative_promotion()"
+        not in processing_tests
+        or "fn optional_processing_transclusion_expands_a_derived_compile_view()"
+        in story_app_root
+        or "fn extracted_claims_require_current_exact_evidence_before_authoritative_promotion()"
+        in story_app_root
+    ):
+        errors.append(
+            "processing, proposal and knowledge-extraction regressions must remain grouped in story-app tests/processing.rs"
+        )
     scene_merge_tests = (
         ROOT / "crates/story-app/src/tests/scene_merge.rs"
     ).read_text(encoding="utf-8")
