@@ -1,8 +1,43 @@
 //! Ephemeral challenge-session state and its start/finish lifecycle.
 
 use super::{EditorDisplay, Workspace, pane_registry};
+use serde::{Deserialize, Serialize};
 use std::time::Instant;
 use story_core::SceneId;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct ChallengeDraftFile {
+    pub(super) version: u16,
+    pub(super) challenge_id: String,
+    pub(super) text: String,
+    pub(super) target_words: u32,
+    pub(super) mode: String,
+    pub(super) duration_seconds: u32,
+    pub(super) words_deleted: u32,
+    pub(super) pauses_consumed: u32,
+    #[serde(default)]
+    pub(super) destination_scene: Option<SceneId>,
+    pub(super) started_at: i64,
+    pub(super) updated_at: i64,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct ChallengeDraftPicker {
+    pub(super) drafts: Vec<ChallengeDraftFile>,
+    pub(super) selected: usize,
+    pub(super) confirming_discard: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct ChallengeDraftSaveDialog {
+    pub(super) draft: ChallengeDraftFile,
+    pub(super) chapters: Vec<(story_core::NodeId, String)>,
+    pub(super) selected_chapter: usize,
+    pub(super) title: String,
+    pub(super) title_cursor: usize,
+    pub(super) title_selection_anchor: Option<usize>,
+    pub(super) editing_title: bool,
+}
 
 #[derive(Clone, Debug)]
 pub(super) struct ChallengeSetupDialog {
@@ -51,6 +86,8 @@ pub(super) struct ActiveWritingChallenge {
 pub(super) struct WritingChallengeState {
     active: Option<ActiveWritingChallenge>,
     setup: Option<ChallengeSetupDialog>,
+    draft_picker: Option<ChallengeDraftPicker>,
+    draft_save: Option<ChallengeDraftSaveDialog>,
 }
 
 impl WritingChallengeState {
@@ -96,6 +133,42 @@ impl WritingChallengeState {
 
     pub(super) fn close_setup(&mut self) {
         self.setup = None;
+    }
+
+    pub(super) fn draft_picker(&self) -> Option<&ChallengeDraftPicker> {
+        self.draft_picker.as_ref()
+    }
+
+    pub(super) fn draft_picker_mut(&mut self) -> Option<&mut ChallengeDraftPicker> {
+        self.draft_picker.as_mut()
+    }
+
+    pub(super) fn open_draft_picker(&mut self, picker: ChallengeDraftPicker) {
+        self.draft_picker = Some(picker);
+    }
+
+    pub(super) fn close_draft_picker(&mut self) {
+        self.draft_picker = None;
+    }
+
+    pub(super) fn draft_save(&self) -> Option<&ChallengeDraftSaveDialog> {
+        self.draft_save.as_ref()
+    }
+
+    pub(super) fn draft_save_mut(&mut self) -> Option<&mut ChallengeDraftSaveDialog> {
+        self.draft_save.as_mut()
+    }
+
+    pub(super) fn open_draft_save(&mut self, dialog: ChallengeDraftSaveDialog) {
+        self.draft_save = Some(dialog);
+    }
+
+    pub(super) fn close_draft_save(&mut self) {
+        self.draft_save = None;
+    }
+
+    pub(super) fn has_draft_dialog(&self) -> bool {
+        self.draft_picker.is_some() || self.draft_save.is_some()
     }
 }
 

@@ -4,14 +4,14 @@ pub(super) fn handle_dialog_key(
     s: &mut AppState,
     k: crossterm::event::KeyEvent,
 ) -> Result<bool, Box<dyn std::error::Error>> {
-    if s.challenge_draft_picker.is_some() {
+    if s.writing_challenge.draft_picker().is_some() {
         match k.code {
             KeyCode::Esc => {
-                s.challenge_draft_picker = None;
+                s.writing_challenge.close_draft_picker();
                 s.message = "Recovered drafts left unchanged".into();
             }
             KeyCode::Up | KeyCode::Down => {
-                if let Some(picker) = s.challenge_draft_picker.as_mut() {
+                if let Some(picker) = s.writing_challenge.draft_picker_mut() {
                     if picker.confirming_discard {
                         picker.confirming_discard = false;
                     } else if !picker.drafts.is_empty() {
@@ -25,66 +25,66 @@ pub(super) fn handle_dialog_key(
             }
             KeyCode::Char('s' | 'S')
                 if !s
-                    .challenge_draft_picker
-                    .as_ref()
+                    .writing_challenge
+                    .draft_picker()
                     .is_some_and(|p| p.confirming_discard) =>
             {
                 s.start_challenge_draft_save()?;
             }
             KeyCode::Char('a' | 'A')
                 if !s
-                    .challenge_draft_picker
-                    .as_ref()
+                    .writing_challenge
+                    .draft_picker()
                     .is_some_and(|p| p.confirming_discard) =>
             {
                 let draft = s
-                    .challenge_draft_picker
-                    .as_ref()
+                    .writing_challenge
+                    .draft_picker()
                     .and_then(|picker| picker.drafts.get(picker.selected))
                     .cloned();
                 if let Some(draft) = draft {
                     s.append_challenge_draft_to_scene(&draft)?;
                     if draft.destination_scene.is_some() {
-                        s.challenge_draft_picker = None;
+                        s.writing_challenge.close_draft_picker();
                     }
                 }
             }
             KeyCode::Char('d' | 'D') => {
-                if let Some(picker) = s.challenge_draft_picker.as_mut() {
+                if let Some(picker) = s.writing_challenge.draft_picker_mut() {
                     picker.confirming_discard = true;
                 }
             }
             KeyCode::Char('y' | 'Y')
-                if s.challenge_draft_picker
-                    .as_ref()
+                if s.writing_challenge
+                    .draft_picker()
                     .is_some_and(|p| p.confirming_discard) =>
             {
                 let id = s
-                    .challenge_draft_picker
-                    .as_ref()
+                    .writing_challenge
+                    .draft_picker()
                     .and_then(|picker| picker.drafts.get(picker.selected))
                     .map(|draft| draft.challenge_id.clone());
                 if let Some(id) = id {
                     remove_challenge_draft(s.app.project_root(), &id)?;
-                    if let Some(picker) = s.challenge_draft_picker.as_mut() {
+                    if let Some(picker) = s.writing_challenge.draft_picker_mut() {
                         picker.drafts.remove(picker.selected);
                         picker.confirming_discard = false;
                         if picker.selected >= picker.drafts.len() {
                             picker.selected = picker.drafts.len().saturating_sub(1);
                         }
                         if picker.drafts.is_empty() {
-                            s.challenge_draft_picker = None;
+                            s.writing_challenge.close_draft_picker();
                             s.message = "Recovered challenge draft discarded".into();
                         }
                     }
                 }
             }
             KeyCode::Char('n' | 'N')
-                if s.challenge_draft_picker
-                    .as_ref()
+                if s.writing_challenge
+                    .draft_picker()
                     .is_some_and(|p| p.confirming_discard) =>
             {
-                if let Some(picker) = s.challenge_draft_picker.as_mut() {
+                if let Some(picker) = s.writing_challenge.draft_picker_mut() {
                     picker.confirming_discard = false;
                 }
             }
@@ -92,23 +92,23 @@ pub(super) fn handle_dialog_key(
         }
         return Ok(true);
     }
-    if s.challenge_draft_save.is_some() {
+    if s.writing_challenge.draft_save().is_some() {
         let editing_title = s
-            .challenge_draft_save
-            .as_ref()
+            .writing_challenge
+            .draft_save()
             .is_some_and(|d| d.editing_title);
         match k.code {
             KeyCode::Esc => {
-                s.challenge_draft_save = None;
+                s.writing_challenge.close_draft_save();
                 s.open_challenge_draft_picker()?;
             }
             KeyCode::Tab | KeyCode::BackTab => {
-                if let Some(dialog) = s.challenge_draft_save.as_mut() {
+                if let Some(dialog) = s.writing_challenge.draft_save_mut() {
                     dialog.editing_title = !dialog.editing_title;
                 }
             }
             KeyCode::Up | KeyCode::Down if !editing_title => {
-                if let Some(dialog) = s.challenge_draft_save.as_mut()
+                if let Some(dialog) = s.writing_challenge.draft_save_mut()
                     && !dialog.chapters.is_empty()
                 {
                     dialog.selected_chapter = if k.code == KeyCode::Up {
@@ -120,12 +120,12 @@ pub(super) fn handle_dialog_key(
             }
             KeyCode::Enter if editing_title => s.save_challenge_draft_as_scene()?,
             KeyCode::Enter => {
-                if let Some(dialog) = s.challenge_draft_save.as_mut() {
+                if let Some(dialog) = s.writing_challenge.draft_save_mut() {
                     dialog.editing_title = true;
                 }
             }
             _ if editing_title => {
-                if let Some(dialog) = s.challenge_draft_save.as_mut() {
+                if let Some(dialog) = s.writing_challenge.draft_save_mut() {
                     let _ = edit_single_line(
                         &mut dialog.title,
                         &mut dialog.title_cursor,
@@ -305,18 +305,19 @@ impl AppState {
         }
         self.menu_state.close();
         self.command_palette_state.close();
-        self.challenge_draft_picker = Some(ChallengeDraftPicker {
-            drafts,
-            selected: 0,
-            confirming_discard: false,
-        });
+        self.writing_challenge
+            .open_draft_picker(ChallengeDraftPicker {
+                drafts,
+                selected: 0,
+                confirming_discard: false,
+            });
         Ok(())
     }
 
     pub(super) fn start_challenge_draft_save(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(draft) = self
-            .challenge_draft_picker
-            .as_ref()
+            .writing_challenge
+            .draft_picker()
             .and_then(|picker| picker.drafts.get(picker.selected))
             .cloned()
         else {
@@ -334,23 +335,24 @@ impl AppState {
             self.message = "Create a Chapter before saving this draft as a new Scene".into();
             return Ok(());
         }
-        self.challenge_draft_save = Some(ChallengeDraftSaveDialog {
-            draft,
-            chapters,
-            selected_chapter: 0,
-            title: "Recovered Challenge Draft".into(),
-            title_cursor: grapheme_count("Recovered Challenge Draft"),
-            title_selection_anchor: None,
-            editing_title: false,
-        });
-        self.challenge_draft_picker = None;
+        self.writing_challenge
+            .open_draft_save(ChallengeDraftSaveDialog {
+                draft,
+                chapters,
+                selected_chapter: 0,
+                title: "Recovered Challenge Draft".into(),
+                title_cursor: grapheme_count("Recovered Challenge Draft"),
+                title_selection_anchor: None,
+                editing_title: false,
+            });
+        self.writing_challenge.close_draft_picker();
         Ok(())
     }
 
     pub(super) fn save_challenge_draft_as_scene(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(dialog) = self.challenge_draft_save.as_ref().cloned() else {
+        let Some(dialog) = self.writing_challenge.draft_save().cloned() else {
             return Ok(());
         };
         let Some((chapter, _)) = dialog.chapters.get(dialog.selected_chapter) else {
@@ -378,7 +380,7 @@ impl AppState {
             return Err(error.into());
         }
         remove_challenge_draft(self.app.project_root(), &draft.challenge_id)?;
-        self.challenge_draft_save = None;
+        self.writing_challenge.close_draft_save();
         self.refresh()?;
         self.message = format!(
             "Recovered draft saved as ‘{}’ in Chapter ‘{}’",
@@ -838,7 +840,7 @@ pub(super) fn draw_challenge_setup_overlay(f: &mut ratatui::Frame<'_>, s: &AppSt
 }
 
 pub(super) fn draw_challenge_draft_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(picker) = &s.challenge_draft_picker else {
+    let Some(picker) = s.writing_challenge.draft_picker() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
@@ -906,7 +908,7 @@ pub(super) fn draw_challenge_draft_picker_overlay(f: &mut ratatui::Frame<'_>, s:
 }
 
 pub(super) fn draw_challenge_draft_save_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(dialog) = &s.challenge_draft_save else {
+    let Some(dialog) = s.writing_challenge.draft_save() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());

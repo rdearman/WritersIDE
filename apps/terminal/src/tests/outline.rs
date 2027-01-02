@@ -6454,8 +6454,6 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         find_replace_state: FindReplaceState::default(),
         special_character_picker_state: SpecialCharacterPickerState::default(),
         outline_dialog_state: OutlineDialogState::default(),
-        challenge_draft_picker: None,
-        challenge_draft_save: None,
         scene_open_picker_state: SceneOpenPickerState::default(),
         character_choice_picker: None,
         scene_status_picker: None,

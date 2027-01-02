@@ -1122,10 +1122,10 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.writing_challenge.setup().is_some() {
         draw_challenge_setup_overlay(f, s);
     }
-    if s.challenge_draft_picker.is_some() {
+    if s.writing_challenge.draft_picker().is_some() {
         draw_challenge_draft_picker_overlay(f, s);
     }
-    if s.challenge_draft_save.is_some() {
+    if s.writing_challenge.draft_save().is_some() {
         draw_challenge_draft_save_overlay(f, s);
     }
     if s.scene_open_picker_state.is_open() {

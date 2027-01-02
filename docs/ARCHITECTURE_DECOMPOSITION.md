@@ -4882,6 +4882,16 @@ longer read or assign a top-level `AppState` option. Missing recent projects
 remain visible and the picker retains its existing selection behavior.
 
 
+### Write-or-Die recovery dialogue ownership
+
+Recovered-draft selection and save-as-Scene dialogues now belong to the
+existing `WritingChallengeState`, alongside challenge setup and active-session
+state. The owner controls both modal lifecycles and keeps the serialized draft
+record type with the challenge subsystem. Recovery-file operations and
+author-visible actions are unchanged; the production project-reopen draft
+recovery workflow passed after the move.
+
+
 ### Passage anchors, semantic index entries and story links
 
 The `WriterApp` façade operations for passage anchors, semantic index entries

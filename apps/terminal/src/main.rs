@@ -295,7 +295,8 @@ use tutorial_interaction::{
 };
 use writing_activity_state::{ActiveWritingSession, WritingActivityState};
 use writing_challenge_state::{
-    ActiveWritingChallenge, ChallengeSetupDialog, WritingChallengeState,
+    ActiveWritingChallenge, ChallengeDraftFile, ChallengeDraftPicker, ChallengeDraftSaveDialog,
+    ChallengeSetupDialog, WritingChallengeState,
 };
 mod outline_cache;
 mod outline_dialog_state;
@@ -873,24 +874,6 @@ enum ConvertibleOutlineKind {
 }
 
 #[derive(Clone, Debug)]
-struct ChallengeDraftPicker {
-    drafts: Vec<ChallengeDraftFile>,
-    selected: usize,
-    confirming_discard: bool,
-}
-
-#[derive(Clone, Debug)]
-struct ChallengeDraftSaveDialog {
-    draft: ChallengeDraftFile,
-    chapters: Vec<(story_core::NodeId, String)>,
-    selected_chapter: usize,
-    title: String,
-    title_cursor: usize,
-    title_selection_anchor: Option<usize>,
-    editing_title: bool,
-}
-
-#[derive(Clone, Debug)]
 struct SceneStatusPicker {
     scenes: Vec<SceneId>,
     title: String,
@@ -982,8 +965,6 @@ struct AppState {
     writing_activity: WritingActivityState,
     destructive_actions: DestructiveActionState,
     outline_dialog_state: OutlineDialogState,
-    challenge_draft_picker: Option<ChallengeDraftPicker>,
-    challenge_draft_save: Option<ChallengeDraftSaveDialog>,
     scene_open_picker_state: SceneOpenPickerState,
     character_choice_picker: Option<CharacterChoicePicker>,
     scene_status_picker: Option<SceneStatusPicker>,
@@ -1218,22 +1199,6 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         editor_focus_mode: state.editor_focus_mode,
         pane_count: state.pane_states.panes().len(),
     }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-struct ChallengeDraftFile {
-    version: u16,
-    challenge_id: String,
-    text: String,
-    target_words: u32,
-    mode: String,
-    duration_seconds: u32,
-    words_deleted: u32,
-    pauses_consumed: u32,
-    #[serde(default)]
-    destination_scene: Option<SceneId>,
-    started_at: i64,
-    updated_at: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -2549,8 +2514,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.analytics_export_picker.is_some()
         || state.analytics_report_dialog.is_some()
         || state.outline_dialog_state.is_open()
-        || state.challenge_draft_picker.is_some()
-        || state.challenge_draft_save.is_some()
+        || state.writing_challenge.has_draft_dialog()
         || state.scene_status_picker.is_some()
         || state.unicode_dialog_state.scope_picker().is_some()
         || state.unicode_dialog_state.paste_review().is_some()
@@ -5164,8 +5128,6 @@ impl AppState {
             find_replace_state: FindReplaceState::default(),
             special_character_picker_state: SpecialCharacterPickerState::default(),
             outline_dialog_state: OutlineDialogState::default(),
-            challenge_draft_picker: None,
-            challenge_draft_save: None,
             scene_open_picker_state: SceneOpenPickerState::default(),
             character_choice_picker: None,
             scene_status_picker: None,
