@@ -227,6 +227,20 @@ def main() -> int:
         )
 
     story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(encoding="utf-8")
+    outline_operations = (
+        ROOT / "crates/story-app/src/outline_operations.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod outline_operations;" not in story_app_root
+        or "pub fn create_structural_nodes_batch(" not in outline_operations
+        or "pub fn move_structural_node_with_history(" not in outline_operations
+        or "pub fn duplicate_outline_items(" not in outline_operations
+        or "pub fn create_structural_nodes_batch(" in story_app_root
+        or "pub fn duplicate_outline_items(" in story_app_root
+    ):
+        errors.append(
+            "structural outline use cases must remain in story-app outline_operations, not the façade root"
+        )
     writer_app = re.search(
         r"pub\s+struct\s+WriterApp\s*\{(?P<body>.*?)\n\}",
         story_app_root,

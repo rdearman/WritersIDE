@@ -4212,3 +4212,24 @@ The architecture guard now rejects a direct `challenge_setup` field on
 guard passed after the migration. The current static inventory contains 117
 root fields, 27 with explicit owner hints and 90 awaiting field-level review.
 Full integrated regression and human acceptance remain outstanding.
+
+### Story application structural outline use cases
+
+The contiguous structural-outline use cases were extracted from
+`story-app/src/lib.rs` into `story-app/src/outline_operations.rs`. The module
+owns the `WriterApp` implementations for structural creation and batch
+generation, promotion/removal and restoration, ordered movement and history,
+grouping, and subtree duplication. The public façade remains available and
+storage access continues through the existing `WriterApp`/`ProjectStore`
+boundary. Project creation/opening and scene/document operations were left in
+the root because they are separate lifecycle and prose concerns. Explicit
+imports are used; no wildcard import or `include!` boundary was added.
+
+The application root fell from 13,319 to 12,855 lines. The focused
+`story-app` test `outline_batch_duplication_archives_earlier_copies_if_a_later_copy_fails`
+passed, and `cargo check -p story-app` passed. The architecture guard now
+checks that representative outline use cases remain in the new module. The
+storage root is still approximately 34,623 lines and currently has separate
+author changes in the worktree; its decomposition remains an open task and
+those changes were not touched. These results do not constitute workspace or
+T4 qualification.

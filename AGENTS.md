@@ -197,6 +197,16 @@ indicate a credible data-integrity risk. Do not weaken tests.
   `WritingChallengeState`; the challenge setup and runtime are one subsystem,
   not independent `AppState` fields. UI rendering may use a read-only setup
   projection and the challenge workflow may use its typed setup operations.
+- Keep `story-app/src/lib.rs` as the application façade and shared domain types.
+  New or extracted project use cases belong in a cohesive child module such as
+  `outline_operations`, with the public `WriterApp` API preserved where callers
+  depend on it. Do not move persistence or domain rules back into the terminal
+  frontend, and do not replace the root with another all-purpose module.
+- Keep `story-storage/src/lib.rs` as a storage façade. Extract persistence
+  responsibilities only into cohesive modules with explicit repository or
+  transaction boundaries; preserve schema, transaction and recovery behavior.
+  Avoid editing a concurrently author-modified storage root without first
+  reconciling those changes.
 - Treat `PaneState` identity as registry-owned. Read a live identity through
   `PaneState::id()` and change a registered identity only through
   `PaneStates::reassign_identity()`, which updates focus, preferred-peer,
