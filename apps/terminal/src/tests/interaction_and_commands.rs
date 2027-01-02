@@ -2976,12 +2976,12 @@ fn window_prefix_p_opens_a_selectable_layout_dialog_and_enter_loads_it() {
     let scene = app.create_scene(chapter, "Draft", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 0,
         width: 160,
         height: 50,
-    };
+    });
     state.save_named_window_layout("Writing").unwrap();
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
@@ -3595,7 +3595,7 @@ fn manual_layout_operations_reject_unregistered_layout_leaves_atomically() {
             1,
             pane_layout::Orientation::Vertical,
             5_000,
-            state.pane_bounds,
+            state.pane_layout_state.bounds(),
             18,
             6,
         )

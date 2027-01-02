@@ -1314,7 +1314,6 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         command_palette: None,
         width: 80,
         editor_focus_mode: false,
-        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
@@ -1401,12 +1400,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         pane_states: PaneStates::for_workspace(Workspace::Editor),
         pane_layout: None,
         restore_pane_layout: None,
-        pane_bounds: pane_layout::PaneRect {
-            x: 0,
-            y: 1,
-            width: 80,
-            height: 18,
-        },
+        pane_layout_state: PaneLayoutState::default(),
     };
     state.selected = 1;
     state.set_focused_scene_identity(scene);
@@ -1535,18 +1529,18 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
     assert_eq!(state.writing_activity.counters().0, 1);
     state.workspace = Workspace::Editor;
     state.editor_focus_mode = true;
-    state.pane_layout_ratios.set(55, 65);
+    state.pane_layout_state.set_ratios(55, 65);
     state.scroll = 13;
     state.save_session().unwrap();
     state.workspace = Workspace::Dashboard;
     state.scroll = 0;
-    state.pane_layout_ratios = PaneLayoutRatios::default();
+    state.pane_layout_state.set_ratios(60, 60);
     state.writing_activity.reset_counters();
     state.restore_session().unwrap();
     assert_eq!(state.workspace, Workspace::Editor);
     assert!(state.editor_focus_mode);
     assert_eq!(state.scroll, 13);
-    assert_eq!(state.pane_layout_ratios.values(), (55, 65));
+    assert_eq!(state.pane_layout_state.ratios(), (55, 65));
     state.mode = None;
     handle(
         &mut state,
@@ -1558,7 +1552,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         KeyEvent::new(KeyCode::Down, KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert_eq!(state.pane_layout_ratios.values(), (60, 70));
+    assert_eq!(state.pane_layout_state.ratios(), (60, 70));
     assert!(!state.writing_activity.is_enabled());
     assert_eq!(state.writing_activity.counters(), (1, 3, 0));
     let mut stale =
@@ -2046,12 +2040,12 @@ fn editor_display_preferences_preserve_peer_modes_and_migrate_legacy_sessions() 
     let scene = app.create_scene(chapter, "Scene", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -2110,12 +2104,12 @@ fn maximized_peer_editor_keeps_semantic_formatting_and_its_caret() {
     let mut state = AppState::new(app, default_bindings());
     state.editor_preferences.rendered_markdown = true;
     state.open_scene(first).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 120,
         height: 40,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -4391,7 +4385,6 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         command_palette: None,
         width: 80,
         editor_focus_mode: false,
-        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
@@ -4478,12 +4471,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         pane_states: PaneStates::for_workspace(Workspace::Editor),
         pane_layout: None,
         restore_pane_layout: None,
-        pane_bounds: pane_layout::PaneRect {
-            x: 0,
-            y: 1,
-            width: 80,
-            height: 18,
-        },
+        pane_layout_state: PaneLayoutState::default(),
     };
     state.set_focused_scene_identity(scene);
     state.editor.saved_hash = saved_hash;
@@ -4557,7 +4545,6 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         command_palette: None,
         width: 80,
         editor_focus_mode: false,
-        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
@@ -4644,12 +4631,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         pane_states: PaneStates::for_workspace(Workspace::Editor),
         pane_layout: None,
         restore_pane_layout: None,
-        pane_bounds: pane_layout::PaneRect {
-            x: 0,
-            y: 1,
-            width: 80,
-            height: 18,
-        },
+        pane_layout_state: PaneLayoutState::default(),
     };
     state.editor.saved_hash = String::new();
     state.editor.dirty = false;
@@ -5163,12 +5145,12 @@ fn external_text_file_opens_read_only_and_copies_selected_text_into_manuscript()
     let original = fs::read(&external).unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 0,
         width: 160,
         height: 48,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();

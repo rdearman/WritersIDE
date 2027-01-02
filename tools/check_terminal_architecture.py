@@ -221,6 +221,32 @@ def main() -> int:
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(
         encoding="utf-8"
     )
+    app_state = re.search(
+        r"struct\s+AppState\s*\{(?P<body>.*?)\n\}",
+        terminal_root,
+        re.DOTALL,
+    )
+    layout_owner = re.search(
+        r"struct\s+PaneLayoutState\s*\{(?P<body>.*?)\n\}",
+        pane_layout_state,
+        re.DOTALL,
+    )
+    if (
+        app_state is None
+        or re.search(
+            r"^\s+(?:pane_bounds|pane_layout_ratios)\s*:",
+            app_state.group("body"),
+            re.MULTILINE,
+        )
+        or not re.search(r"^\s+pane_layout_state\s*:\s*PaneLayoutState", app_state.group("body"), re.MULTILINE)
+        or layout_owner is None
+        or not re.search(r"^\s+bounds\s*:", layout_owner.group("body"), re.MULTILINE)
+        or not re.search(r"^\s+ratios\s*:", layout_owner.group("body"), re.MULTILINE)
+    ):
+        errors.append(
+            "AppState pane geometry and split preferences must remain behind PaneLayoutState"
+        )
+
     ratios = re.search(
         r"struct\s+PaneLayoutRatios\s*\{(?P<body>.*?)\n\}",
         pane_layout_state,

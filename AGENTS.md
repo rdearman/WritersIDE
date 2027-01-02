@@ -180,9 +180,11 @@ indicate a credible data-integrity risk. Do not weaken tests.
   failure status together in `ProjectSessionState`; do not expose those raw
   fields to other subsystems. The architecture guard checks these ownership
   boundaries.
-- Keep pane split-ratio values behind `PaneLayoutRatios` operations and
-  projections. Session snapshots may retain serialized horizontal/vertical
-  fields for compatibility, but raw ratio state belongs to the layout owner.
+- Keep viewport bounds and pane split-ratio values together behind
+  `PaneLayoutState` operations and projections. Session snapshots may retain
+  serialized horizontal/vertical fields for compatibility, but raw geometry
+  and ratio state belongs to the layout owner. Do not add independent bounds
+  or ratio fields to `AppState`.
 - Keep the active Scene/structural destination-move identity in
   `OutlineMovementState`. The typed owner permits one destination move target
   at a time; do not reintroduce parallel raw target fields on `AppState`.

@@ -85,12 +85,12 @@ fn spelling_activity_closes_without_replacing_author_panes_and_refuses_a_full_la
         .unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 240,
         height: 60,
-    };
+    });
     let origin = state.focused_pane_id();
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
@@ -167,8 +167,18 @@ fn spelling_activity_closes_without_replacing_author_panes_and_refuses_a_full_la
         let layout = state.pane_layout.as_ref().unwrap();
         assert_eq!(layout.panes(), original_layout.panes());
         assert_eq!(
-            layout.rectangles(state.pane_states.focused_id(), state.pane_bounds, 18, 6),
-            original_layout.rectangles(state.pane_states.focused_id(), state.pane_bounds, 18, 6)
+            layout.rectangles(
+                state.pane_states.focused_id(),
+                state.pane_layout_state.bounds(),
+                18,
+                6
+            ),
+            original_layout.rectangles(
+                state.pane_states.focused_id(),
+                state.pane_layout_state.bounds(),
+                18,
+                6
+            )
         );
         for pane in original_layout.panes() {
             assert_eq!(layout.number(pane), original_layout.number(pane));
@@ -715,12 +725,12 @@ fn spelling_source_focus_prefers_origin_when_document_has_multiple_views() {
     state.open_scene(scene).unwrap();
     let first = state.focused_pane_id();
     let buffer_id = format!("scene:{scene}");
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();

@@ -3911,3 +3911,23 @@ assembly_compile_uses_alternate_order_and_exclusion_without_mutating_canonical_o
 -- --test-threads=1` passed, confirming alternate publication ordering and
 inclusion do not mutate canonical manuscript structure. The architecture
 guard checks this boundary.
+
+### AppState pane-layout ownership
+
+The viewport rectangle and the horizontal/vertical split preferences now live
+together in `PaneLayoutState`. `AppState` retains one owner value; rendering,
+pointer interaction, pane management and session persistence use typed
+`bounds`, `set_bounds`, `ratio_for`, `ratios`, `adjust_ratio` and `set_ratios`
+operations. The session snapshot continues to serialize its existing
+horizontal and vertical ratio fields, so the persisted compatibility format is
+unchanged. The pane-layout unit test exercises the owner without constructing
+the terminal application. The architecture guard rejects the old independent
+`pane_bounds` and `pane_layout_ratios` fields and requires both values to stay
+behind `PaneLayoutState`.
+
+The current source-reference inventory was regenerated after this change. It
+is a static reader/writer candidate report, not proof that each owner is
+exclusive; the ownership assignment was checked against the rendering,
+interaction, pane-management, session save/restore and test call sites. This
+slice intentionally leaves the active `PaneLayout` tree and pending restore
+tree as separate runtime/session concerns for a later ownership decision.

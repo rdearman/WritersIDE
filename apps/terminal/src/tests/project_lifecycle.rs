@@ -2520,12 +2520,12 @@ fn quit_confirmation_identifies_dirty_scratch_separately_from_project_edits() {
     state.open_scene(scene).unwrap();
     state.save_project().unwrap();
 
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 0,
         width: 160,
         height: 48,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -2732,12 +2732,12 @@ fn invalid_session_layout_is_not_restored() {
         let project = root.path().join("Session");
         let app = WriterApp::create_project(&project, "Session").unwrap();
         let mut state = AppState::new(app, default_bindings());
-        state.pane_bounds = pane_layout::PaneRect {
+        state.pane_layout_state.set_bounds(pane_layout::PaneRect {
             x: 0,
             y: 1,
             width: 120,
             height: 40,
-        };
+        });
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
@@ -2864,12 +2864,12 @@ fn opening_a_peer_scene_view_keeps_unsaved_text_and_document_undo() {
 
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 0,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -2952,12 +2952,12 @@ fn shared_document_display_modes_are_independent_and_survive_session_restore() {
     app.save_scene_text(scene, Some(&hash), source).unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -3205,12 +3205,12 @@ fn recursive_window_splits_close_and_restore_without_losing_documents() {
         .unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
 
     let view_menu = MENU_CATEGORIES
         .iter()
@@ -3342,12 +3342,12 @@ fn modern_session_restore_does_not_invent_a_scratch_scene_from_legacy_fields() {
     let mut state = AppState::new(app, default_bindings());
     let scratch = state.editor.create_scratch_buffer();
     state.set_focused_pane_source_key(scratch.clone());
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -3589,12 +3589,12 @@ fn maximize_menu_action_toggles_and_restores_the_exact_recursive_layout() {
     let scene = app.create_scene(chapter, "Draft", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 180,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -4385,7 +4385,6 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         command_palette: None,
         width: 80,
         editor_focus_mode: false,
-        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
@@ -4472,12 +4471,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         pane_states: PaneStates::for_workspace(Workspace::Outline),
         pane_layout: None,
         restore_pane_layout: None,
-        pane_bounds: pane_layout::PaneRect {
-            x: 0,
-            y: 1,
-            width: 80,
-            height: 18,
-        },
+        pane_layout_state: PaneLayoutState::default(),
     };
     state.selected = 1;
     state.editor.saved_hash = String::new();
@@ -5380,7 +5374,6 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         command_palette: None,
         width: 80,
         editor_focus_mode: false,
-        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
@@ -5467,12 +5460,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         pane_states: PaneStates::for_workspace(Workspace::Search),
         pane_layout: None,
         restore_pane_layout: None,
-        pane_bounds: pane_layout::PaneRect {
-            x: 0,
-            y: 1,
-            width: 80,
-            height: 18,
-        },
+        pane_layout_state: PaneLayoutState::default(),
     };
     state.editor.saved_hash = String::new();
     state.editor.dirty = false;

@@ -315,12 +315,12 @@ fn inactive_analytics_pane_uses_its_own_selection_snapshot_and_expansion() {
     let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
     app.create_scene(chapter, "Analysis scene", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -404,12 +404,12 @@ fn outline_timeline_search_and_diagnostics_can_open_and_restore_as_buffers() {
         .unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     for (command, expected_text) in [
         ("reference-outline", "Chapter One"),
         ("reference-timeline", "Moonstone discovery"),
@@ -3322,12 +3322,12 @@ fn timeline_navigation_uses_manuscript_pane_and_keeps_unsaved_buffer_and_timelin
     current_buffer.replace_lines(vec!["Uncommitted author prose".into()]);
     current_buffer.dirty = true;
 
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -3447,12 +3447,12 @@ fn timeline_drilldown_uses_the_preferred_editor_pane_without_touching_other_edit
     first_buffer.replace_lines(vec!["Unsaved first-pane prose".into()]);
     first_buffer.dirty = true;
 
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();

@@ -809,11 +809,11 @@ impl AppState {
         let mut layout = pane_layout::PaneLayout::single(root_pane_id)?;
         for pane_id in pane_ids.iter().skip(1).copied() {
             let rect = layout
-                .rectangles(root_pane_id, self.pane_bounds, 18, 6)
+                .rectangles(root_pane_id, self.pane_layout_state.bounds(), 18, 6)
                 .into_iter()
                 .find(|(id, _)| *id == root_pane_id)
                 .map(|(_, rect)| rect)
-                .unwrap_or(self.pane_bounds);
+                .unwrap_or(self.pane_layout_state.bounds());
             // Reconstruct retained geometry even when resize has hidden panes.
             layout.split_with_existing_id(
                 root_pane_id,
@@ -1012,11 +1012,11 @@ impl AppState {
         let mut layout = self.pane_layout.clone().unwrap_or_default();
         let focused = self.pane_states.focused_id();
         let bounds = layout
-            .rectangles(focused, self.pane_bounds, 18, 6)
+            .rectangles(focused, self.pane_layout_state.bounds(), 18, 6)
             .into_iter()
             .find(|(id, _)| *id == focused)
             .map(|(_, rect)| rect)
-            .unwrap_or(self.pane_bounds);
+            .unwrap_or(self.pane_layout_state.bounds());
         let new_pane_id = self.pane_states.allocate_id()?;
         layout.split_with_existing_id(focused, orientation, 5_000, bounds, 18, 6, new_pane_id)?;
         let new_id = new_pane_id;
@@ -2461,7 +2461,7 @@ impl AppState {
         &mut self,
         pane_id: u64,
     ) -> Result<(), pane_layout::LayoutError> {
-        let bounds = self.pane_bounds;
+        let bounds = self.pane_layout_state.bounds();
         let focused = self.pane_states.focused_id();
         let mut layout = self
             .pane_layout

@@ -1974,12 +1974,12 @@ fn outline_insert_key_dispatches_in_nonprimary_pane() {
     let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
     app.create_scene(chapter, "Scene", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 0,
         width: 140,
         height: 35,
-    };
+    });
     state
         .switch_view_in_focused_window(Workspace::Editor)
         .unwrap();
@@ -2697,7 +2697,7 @@ fn narrowed_outline_and_split_layout_restore_after_restart() {
         .execute_legacy_palette_command(&format!("narrow {second}"))
         .unwrap();
     state.selected = 0;
-    state.pane_layout_ratios.set(60, 40);
+    state.pane_layout_state.set_ratios(60, 40);
     state.save_session().unwrap();
 
     let mut reopened = AppState::new(
@@ -2723,7 +2723,7 @@ fn narrowed_outline_and_split_layout_restore_after_restart() {
             .collect::<Vec<_>>(),
         [first_scene, second_scene]
     );
-    assert_eq!(reopened.pane_layout_ratios.values(), (60, 40));
+    assert_eq!(reopened.pane_layout_state.ratios(), (60, 40));
 }
 
 #[test]
@@ -3222,7 +3222,12 @@ fn outline_scopes_and_scene_search_keep_peer_views_across_restore() {
                 .pane_layout
                 .as_ref()
                 .unwrap()
-                .rectangles(state.pane_states.focused_id(), state.pane_bounds, 18, 6)
+                .rectangles(
+                    state.pane_states.focused_id(),
+                    state.pane_layout_state.bounds(),
+                    18,
+                    6,
+                )
                 .into_iter()
                 .find(|(pane, _)| *pane == id)
                 .unwrap()
@@ -3691,7 +3696,12 @@ fn scene_cards_panes_keep_chapter_selection_and_rendering_after_restore() {
             .pane_layout
             .as_ref()
             .unwrap()
-            .rectangles(state.pane_states.focused_id(), state.pane_bounds, 18, 6)
+            .rectangles(
+                state.pane_states.focused_id(),
+                state.pane_layout_state.bounds(),
+                18,
+                6,
+            )
             .into_iter()
             .find(|(id, _)| *id == pane.pane_id)
             .unwrap();
@@ -3812,7 +3822,12 @@ fn outline_panes_keep_expansion_details_and_session_state_independent() {
         .pane_layout
         .as_ref()
         .unwrap()
-        .rectangles(state.pane_states.focused_id(), state.pane_bounds, 18, 6)
+        .rectangles(
+            state.pane_states.focused_id(),
+            state.pane_layout_state.bounds(),
+            18,
+            6,
+        )
         .into_iter()
         .find(|(id, _)| *id == 2)
         .unwrap();
@@ -3979,12 +3994,12 @@ fn scene_card_reference_follows_context_until_pinned_and_restores_mode() {
     opening.pov_character = Some(pov);
     app.update_scene_metadata(&opening).unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state.open_scene(first).unwrap();
     state
         .execute_legacy_palette_command("reference-follow-card")
@@ -4054,12 +4069,12 @@ fn following_scene_card_refreshes_when_its_registered_pane_becomes_root() {
     let first = app.create_scene(chapter, "Opening", 0).unwrap();
     let second = app.create_scene(chapter, "Arrival", 1).unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state.open_scene(first).unwrap();
     let row = state.app.get_scene(first).unwrap();
     let title = row.scene.title.clone();
@@ -4109,12 +4124,12 @@ fn last_reference_pane_can_return_to_the_interactive_outline() {
     let mut state = AppState::new(app, default_bindings());
     state.refresh().unwrap();
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -4165,18 +4180,20 @@ fn editor_outline_bootstrap_preserves_nonprimary_root_identity() {
     let directory = tempfile::tempdir().unwrap();
     let app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state.pane_states.reassign_identity(1, 17).unwrap();
     let root = state.pane_states.get_mut(17).unwrap();
     root.workspace = Workspace::Editor;
     state.pane_states.focus(17).unwrap();
 
-    state.ensure_editor_outline_pane(state.pane_bounds).unwrap();
+    state
+        .ensure_editor_outline_pane(state.pane_layout_state.bounds())
+        .unwrap();
 
     let layout = state.pane_layout.as_ref().unwrap();
     assert_eq!(layout.panes().len(), 2);
@@ -4209,12 +4226,12 @@ fn inactive_outline_pane_keeps_its_full_list_and_selected_item_panel() {
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
     assert_eq!(state.focused_scene_id(), Some(scene));
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -6365,7 +6382,6 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         command_palette: None,
         width: 80,
         editor_focus_mode: false,
-        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
@@ -6452,12 +6468,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         pane_states: PaneStates::for_workspace(Workspace::Outline),
         pane_layout: None,
         restore_pane_layout: None,
-        pane_bounds: pane_layout::PaneRect {
-            x: 0,
-            y: 1,
-            width: 80,
-            height: 18,
-        },
+        pane_layout_state: PaneLayoutState::default(),
     };
     state.editor.saved_hash = String::new();
     state.editor.dirty = false;
@@ -6764,7 +6775,7 @@ fn independent_outline_pane_restores_selection_by_identity_after_rows_shift() {
             1,
             pane_layout::Orientation::Vertical,
             5_000,
-            state.pane_bounds,
+            state.pane_layout_state.bounds(),
             18,
             6,
         )

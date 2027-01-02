@@ -625,12 +625,12 @@ fn approved_global_pane_shortcuts_route_input_to_independent_pane_buffers() {
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
     state.cursor = (0, 1);
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 0,
         width: 160,
         height: 50,
-    };
+    });
 
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
@@ -1161,9 +1161,12 @@ fn pane_frames_follow_keyboard_focus_and_survive_narrow_viewports() {
             .as_ref()
             .expect("every view has a pane layout");
         let buffer = terminal.backend().buffer();
-        for (id, rect) in
-            layout.rectangles(state.pane_states.focused_id(), state.pane_bounds, 18, 6)
-        {
+        for (id, rect) in layout.rectangles(
+            state.pane_states.focused_id(),
+            state.pane_layout_state.bounds(),
+            18,
+            6,
+        ) {
             let focused = id == state.pane_states.focused_id();
             for (x, y, expected) in [
                 (rect.x, rect.y, if focused { "╔" } else { "┌" }),
@@ -1322,12 +1325,12 @@ fn reference_buffers_switch_close_and_restore_by_stable_scene_id() {
         app.save_scene_text(scene, Some(&hash), prose).unwrap();
     }
     let mut state = AppState::new(app, default_bindings());
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state.refresh().unwrap();
     state.open_scene(first).unwrap();
     let execute = |state: &mut AppState, command: String| {
@@ -1543,12 +1546,12 @@ fn legacy_reference_session_restores_focus_by_pane_identity() {
     let reference = app.create_scene(chapter, "Reference", 1).unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(manuscript).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -1661,12 +1664,12 @@ fn focused_surviving_pane_shows_caret_and_newline_immediately() {
     app.save_scene_text(scene, Some(&hash), "abc").unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 0,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -1722,12 +1725,12 @@ fn shared_scene_panes_render_formatted_prose_consistently() {
         .unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 0,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -1807,12 +1810,12 @@ fn pane_reordering_moves_geometry_without_privileging_the_first_pane() {
     // documents here so this test verifies pane reordering without
     // accidentally asserting that duplicated scratch views are isolated.
     state.open_scene(scenes[0]).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 180,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -2135,17 +2138,22 @@ fn manuscript_mouse_position_is_resolved_for_any_focused_pane() {
         .editor
         .seed_loaded_buffer(unrelated_buffer_id, vec!["x".into()]);
     state.editor.activate(unrelated_buffer_id);
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 0,
         width: 120,
         height: 40,
-    };
+    });
     let rect = state
         .pane_layout
         .as_ref()
         .unwrap()
-        .rectangles(state.pane_states.focused_id(), state.pane_bounds, 18, 6)
+        .rectangles(
+            state.pane_states.focused_id(),
+            state.pane_layout_state.bounds(),
+            18,
+            6,
+        )
         .into_iter()
         .find(|(pane_id, _)| *pane_id == focused)
         .unwrap()
@@ -2387,7 +2395,7 @@ fn return_to_writing_focuses_editor_by_registered_pane_identity() {
             1,
             pane_layout::Orientation::Vertical,
             5_000,
-            state.pane_bounds,
+            state.pane_layout_state.bounds(),
             18,
             6,
         )
@@ -2512,12 +2520,12 @@ fn focus_other_pane_resolves_registered_views_without_reserved_pane_ids() {
     let directory = tempfile::tempdir().unwrap();
     let app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -2548,12 +2556,12 @@ fn unavailable_buffer_focus_restores_layout_without_changing_document_or_view() 
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(first).unwrap();
     state.refresh().unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -2605,12 +2613,12 @@ fn pane_identity_is_preserved_when_reusing_remapped_temporary_view() {
     let scene = app.create_scene(chapter, "Scene", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state.open_temporary_activity_buffer(
         "analysis",
         "analysis:first".into(),
@@ -2658,12 +2666,12 @@ fn pane_identity_recovers_a_session_with_colliding_view_ids() {
     let scene = app.create_scene(chapter, "Scene", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -2730,12 +2738,12 @@ fn pane_focus_does_not_require_available_session_storage() {
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
     state.cursor = (0, 3);
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -2809,7 +2817,12 @@ fn narrow_editor_bootstrap_uses_common_layout_and_restores_panes_on_resize() {
     assert_eq!(layout.pane_count(), 2);
     assert_eq!(
         layout
-            .rectangles(state.pane_states.focused_id(), state.pane_bounds, 18, 6)
+            .rectangles(
+                state.pane_states.focused_id(),
+                state.pane_layout_state.bounds(),
+                18,
+                6
+            )
             .len(),
         1
     );
@@ -2822,11 +2835,14 @@ fn narrow_editor_bootstrap_uses_common_layout_and_restores_panes_on_resize() {
         assert_eq!(
             state.pane_layout.as_ref().unwrap().rectangles(
                 state.pane_states.focused_id(),
-                state.pane_bounds,
+                state.pane_layout_state.bounds(),
                 18,
                 6
             ),
-            [(state.pane_states.focused_id(), state.pane_bounds)]
+            [(
+                state.pane_states.focused_id(),
+                state.pane_layout_state.bounds()
+            )]
         );
     }
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(180, 50)).unwrap();
@@ -2835,7 +2851,12 @@ fn narrow_editor_bootstrap_uses_common_layout_and_restores_panes_on_resize() {
     assert_eq!(layout.root(), &tree);
     assert_eq!(
         layout
-            .rectangles(state.pane_states.focused_id(), state.pane_bounds, 18, 6)
+            .rectangles(
+                state.pane_states.focused_id(),
+                state.pane_layout_state.bounds(),
+                18,
+                6
+            )
             .len(),
         2
     );
@@ -2873,12 +2894,12 @@ fn linked_scene_metadata_pane_is_metadata_only_interactive_and_follows_scene() {
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(first).unwrap();
     state.refresh().unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -2891,12 +2912,12 @@ fn linked_scene_metadata_pane_is_metadata_only_interactive_and_follows_scene() {
     state.refresh().unwrap();
     assert!(state.pane_states.get(character_pane_id).unwrap().workspace == Workspace::Characters);
 
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Horizontal)
         .unwrap();
@@ -3056,12 +3077,12 @@ fn focused_scene_reference_can_become_an_editable_scene_pane() {
         .unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(first).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -3105,12 +3126,12 @@ fn split_editor_panes_restore_distinct_scene_documents_and_cursors() {
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(first).unwrap();
     state.cursor = (0, 6);
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -3204,12 +3225,12 @@ fn reading_panes_restore_independent_document_and_navigation_state() {
         .unwrap();
 
     let mut state = AppState::new(app, default_bindings());
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -3371,12 +3392,12 @@ fn inactive_research_pane_renders_its_project_items() {
     app.create_issue("Verify tide records").unwrap();
     app.create_character("Ilyra Sen").unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 120,
         height: 40,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -3644,12 +3665,12 @@ fn splitting_a_registered_pane_preserves_its_identity_and_view_state() {
 
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -3847,12 +3868,12 @@ fn switch_view_search_reuses_the_focused_window_and_restores_its_source() {
     let scene = app.create_scene(chapter, "Draft", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 120,
         height: 40,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -4352,7 +4373,6 @@ fn editor_keeps_dirty_document_buffers_when_opening_another_scene() {
         command_palette: None,
         width: 80,
         editor_focus_mode: false,
-        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
@@ -4439,12 +4459,7 @@ fn editor_keeps_dirty_document_buffers_when_opening_another_scene() {
         pane_states: PaneStates::for_workspace(Workspace::Outline),
         pane_layout: None,
         restore_pane_layout: None,
-        pane_bounds: pane_layout::PaneRect {
-            x: 0,
-            y: 1,
-            width: 80,
-            height: 18,
-        },
+        pane_layout_state: PaneLayoutState::default(),
     };
     state.selected = 1;
     state.editor.saved_hash = String::new();
@@ -4678,7 +4693,6 @@ fn keyboard_save_is_not_a_quit_or_workspace_command() {
         command_palette: None,
         width: 80,
         editor_focus_mode: false,
-        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
@@ -4765,12 +4779,7 @@ fn keyboard_save_is_not_a_quit_or_workspace_command() {
         pane_states: PaneStates::for_workspace(Workspace::Dashboard),
         pane_layout: None,
         restore_pane_layout: None,
-        pane_bounds: pane_layout::PaneRect {
-            x: 0,
-            y: 1,
-            width: 80,
-            height: 18,
-        },
+        pane_layout_state: PaneLayoutState::default(),
     };
     state.editor.saved_hash = String::new();
     state.editor.dirty = false;
@@ -4863,7 +4872,6 @@ fn revisions_workspace_restores_only_the_selected_changed_hunk() {
         command_palette: None,
         width: 100,
         editor_focus_mode: false,
-        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
@@ -4950,12 +4958,7 @@ fn revisions_workspace_restores_only_the_selected_changed_hunk() {
         pane_states: PaneStates::for_workspace(Workspace::Revisions),
         pane_layout: None,
         restore_pane_layout: None,
-        pane_bounds: pane_layout::PaneRect {
-            x: 0,
-            y: 1,
-            width: 80,
-            height: 18,
-        },
+        pane_layout_state: PaneLayoutState::default(),
     };
     state.selected = 1;
     state.editor.saved_hash = String::new();
@@ -5202,7 +5205,6 @@ fn project_search_routes_each_story_entity_to_its_record_workspace() {
         command_palette: None,
         width: 80,
         editor_focus_mode: false,
-        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
@@ -5289,12 +5291,7 @@ fn project_search_routes_each_story_entity_to_its_record_workspace() {
         pane_states: PaneStates::for_workspace(Workspace::Search),
         pane_layout: None,
         restore_pane_layout: None,
-        pane_bounds: pane_layout::PaneRect {
-            x: 0,
-            y: 1,
-            width: 80,
-            height: 18,
-        },
+        pane_layout_state: PaneLayoutState::default(),
     };
     state.editor.saved_hash = String::new();
     state.editor.dirty = false;
@@ -5821,12 +5818,12 @@ fn split_workspace_identity_and_selection_survive_project_reopen() {
     let mut app = WriterApp::create_project(&project, "Novel").unwrap();
     app.create_chapter(None, "First Chapter", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -5918,7 +5915,7 @@ fn named_window_layouts_persist_split_tree_and_reconnect_views_by_source_key() {
             17,
             pane_layout::Orientation::Vertical,
             6_500,
-            state.pane_bounds,
+            state.pane_layout_state.bounds(),
             18,
             6,
         )
@@ -6038,7 +6035,7 @@ fn named_window_layouts_persist_split_tree_and_reconnect_views_by_source_key() {
             17,
             pane_layout::Orientation::Vertical,
             5_000,
-            state.pane_bounds,
+            state.pane_layout_state.bounds(),
             18,
             6,
             reference_id,
@@ -6099,7 +6096,7 @@ fn named_window_layout_load_missing_view_or_invalid_name_leaves_layout_unchanged
             1,
             pane_layout::Orientation::Vertical,
             5_000,
-            state.pane_bounds,
+            state.pane_layout_state.bounds(),
             18,
             6,
         )
@@ -6233,7 +6230,7 @@ fn editor_viewport_state_is_owned_by_the_focused_pane() {
             1,
             pane_layout::Orientation::Vertical,
             5_000,
-            state.pane_bounds,
+            state.pane_layout_state.bounds(),
             18,
             6,
         )

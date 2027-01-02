@@ -269,7 +269,7 @@ mod pane_layout_rendering;
 mod pane_layout_workflow;
 use pane_layout_rendering::draw_window_layout_picker_overlay;
 mod pane_layout_state;
-use pane_layout_state::PaneLayoutRatios;
+use pane_layout_state::PaneLayoutState;
 mod pane_navigation_state;
 use pane_navigation_state::{PaneNavigationState, WindowLayoutPickerState};
 mod pane_management;
@@ -1167,7 +1167,7 @@ struct AppState {
     command_palette: Option<CommandPaletteState>,
     width: usize,
     editor_focus_mode: bool,
-    pane_layout_ratios: PaneLayoutRatios,
+    pane_layout_state: PaneLayoutState,
     writing_activity: WritingActivityState,
     pending_reading_removal: Option<ReadingRemovalDialog>,
     pending_scene_removal: Option<SceneRemovalDialog>,
@@ -1228,7 +1228,6 @@ struct AppState {
     pane_navigation: PaneNavigationState,
     pane_layout: Option<pane_layout::PaneLayout>,
     restore_pane_layout: Option<pane_layout::PaneLayout>,
-    pane_bounds: pane_layout::PaneRect,
     pending_series_book_removal: Option<story_series::SeriesBook>,
     scrivener_import: Option<ScrivenerImportWizard>,
     series_form: Option<SeriesActionForm>,
@@ -3977,7 +3976,12 @@ fn focused_external_reference_area(state: &AppState) -> Option<Rect> {
     }
     if let Some(layout) = state.pane_layout.as_ref() {
         return layout
-            .rectangles(state.pane_states.focused_id(), state.pane_bounds, 18, 6)
+            .rectangles(
+                state.pane_states.focused_id(),
+                state.pane_layout_state.bounds(),
+                18,
+                6,
+            )
             .into_iter()
             .find(|(pane_id, _)| *pane_id == pane.id())
             .map(|(_, rect)| Rect::new(rect.x, rect.y, rect.width, rect.height));
@@ -5462,7 +5466,7 @@ impl AppState {
             command_palette: None,
             width: 80,
             editor_focus_mode: true,
-            pane_layout_ratios: PaneLayoutRatios::default(),
+            pane_layout_state: PaneLayoutState::default(),
             writing_activity: WritingActivityState::from_active(writing_session),
             pending_reading_removal: None,
             pending_scene_removal: None,
@@ -5552,12 +5556,6 @@ impl AppState {
             // lazily by an editor/reference compatibility path.
             pane_layout: Some(pane_layout::PaneLayout::default()),
             restore_pane_layout: None,
-            pane_bounds: pane_layout::PaneRect {
-                x: 0,
-                y: 1,
-                width: 80,
-                height: 18,
-            },
         }
     }
     fn persist_editor_tools(&self) -> Result<(), Box<dyn std::error::Error>> {
@@ -9257,12 +9255,12 @@ fn draw_search_workspace(
     let vertical = pane_direction(area.width as usize) == Direction::Vertical;
     let ratio = if vertical {
         state
-            .pane_layout_ratios
-            .for_orientation(pane_layout::Orientation::Vertical)
+            .pane_layout_state
+            .ratio_for(pane_layout::Orientation::Vertical)
     } else {
         state
-            .pane_layout_ratios
-            .for_orientation(pane_layout::Orientation::Horizontal)
+            .pane_layout_state
+            .ratio_for(pane_layout::Orientation::Horizontal)
     };
     let body = Layout::default()
         .direction(if vertical {
@@ -14504,7 +14502,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     {
         s.editor_focus_mode = !s.editor_focus_mode;
         if !s.editor_focus_mode
-            && let Err(error) = s.ensure_editor_outline_pane(s.pane_bounds)
+            && let Err(error) = s.ensure_editor_outline_pane(s.pane_layout_state.bounds())
         {
             s.message = format!("Could not restore the manuscript Outline pane: {error}");
             return Ok(false);
@@ -14528,8 +14526,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             _ => None,
         };
         if let Some((orientation, delta)) = adjustment {
-            s.pane_layout_ratios.adjust(orientation, delta);
-            let (horizontal, vertical) = s.pane_layout_ratios.values();
+            s.pane_layout_state.adjust_ratio(orientation, delta);
+            let (horizontal, vertical) = s.pane_layout_state.ratios();
             s.message = format!(
                 "Split ratio updated: horizontal {}%, vertical {}%",
                 horizontal, vertical

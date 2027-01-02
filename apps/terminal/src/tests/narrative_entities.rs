@@ -163,12 +163,12 @@ fn unfocused_relationship_matrix_renders_its_pane_owned_selection_and_content() 
     })
     .unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Horizontal)
         .unwrap();
@@ -559,12 +559,12 @@ fn plotline_event_and_object_reference_buffers_restore_by_stable_identity() {
         .create_story_object("The brass key", "Opens the western archive.")
         .unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .execute_legacy_palette_command(&format!("reference-plotline {plotline}"))
         .unwrap();
@@ -620,12 +620,12 @@ fn pane_identity_allocation_never_reuses_closed_pane_ids() {
     state.pane_states.replace_all(vec![restored_root]).unwrap();
     state.pane_states.focus(3).unwrap();
     state.pane_layout = None;
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     let mut retired = BTreeSet::new();
     for _ in 0..2 {
         state
@@ -666,7 +666,9 @@ fn pane_identity_allocation_never_reuses_closed_pane_ids() {
         default_bindings(),
     );
     reopened.restore_session().unwrap();
-    reopened.pane_bounds = state.pane_bounds;
+    reopened
+        .pane_layout_state
+        .set_bounds(state.pane_layout_state.bounds());
     reopened
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -1351,7 +1353,6 @@ fn editor_accepts_shifted_characters_and_moves_between_lines() {
         command_palette: None,
         width: 80,
         editor_focus_mode: false,
-        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
@@ -1438,12 +1439,7 @@ fn editor_accepts_shifted_characters_and_moves_between_lines() {
         pane_states: PaneStates::for_workspace(Workspace::Editor),
         pane_layout: None,
         restore_pane_layout: None,
-        pane_bounds: pane_layout::PaneRect {
-            x: 0,
-            y: 1,
-            width: 80,
-            height: 18,
-        },
+        pane_layout_state: PaneLayoutState::default(),
     };
     state.set_focused_scene_identity(scene);
     state.editor.saved_hash = saved_hash;
@@ -1660,7 +1656,6 @@ fn reading_entity_link_can_navigate_to_story_character() {
         command_palette: None,
         width: 80,
         editor_focus_mode: false,
-        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
@@ -1747,12 +1742,7 @@ fn reading_entity_link_can_navigate_to_story_character() {
         pane_states: PaneStates::for_workspace(Workspace::Reading),
         pane_layout: None,
         restore_pane_layout: None,
-        pane_bounds: pane_layout::PaneRect {
-            x: 0,
-            y: 1,
-            width: 80,
-            height: 18,
-        },
+        pane_layout_state: PaneLayoutState::default(),
     };
     state.editor.saved_hash = String::new();
     state.editor.dirty = false;

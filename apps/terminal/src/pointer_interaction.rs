@@ -21,7 +21,12 @@ pub(super) fn mouse_position_in_editor(
     let mut area = state.editor_screen_area;
     if let Some(layout) = state.pane_layout.as_ref() {
         let (_, rect) = layout
-            .rectangles(state.pane_states.focused_id(), state.pane_bounds, 18, 6)
+            .rectangles(
+                state.pane_states.focused_id(),
+                state.pane_layout_state.bounds(),
+                18,
+                6,
+            )
             .into_iter()
             .find(|(id, _)| *id == state.pane_states.focused_id())?;
         area = Rect::new(rect.x, rect.y, rect.width, rect.height);
@@ -210,7 +215,7 @@ pub(super) fn handle_author_mouse(
     if mouse.kind == MouseEventKind::Down(MouseButton::Left)
         && let Some(layout) = state.pane_layout.clone()
     {
-        let bounds = state.pane_bounds;
+        let bounds = state.pane_layout_state.bounds();
         if let Some((pane_id, _)) = layout
             .rectangles(state.pane_states.focused_id(), bounds, 18, 6)
             .into_iter()
@@ -295,7 +300,7 @@ pub(super) fn handle_author_mouse(
         return Ok(());
     }
 
-    let pane_bounds = state.pane_bounds;
+    let pane_bounds = state.pane_layout_state.bounds();
     let active_area = if let Some(layout) = state.pane_layout.as_ref() {
         let Some((_, rect)) = layout
             .rectangles(state.pane_states.focused_id(), pane_bounds, 18, 6)
@@ -321,12 +326,12 @@ pub(super) fn handle_author_mouse(
     let direction = pane_direction(active_area.width as usize);
     let ratio = if direction == Direction::Horizontal {
         state
-            .pane_layout_ratios
-            .for_orientation(pane_layout::Orientation::Horizontal)
+            .pane_layout_state
+            .ratio_for(pane_layout::Orientation::Horizontal)
     } else {
         state
-            .pane_layout_ratios
-            .for_orientation(pane_layout::Orientation::Vertical)
+            .pane_layout_state
+            .ratio_for(pane_layout::Orientation::Vertical)
     };
     let list_area = Layout::default()
         .direction(direction)

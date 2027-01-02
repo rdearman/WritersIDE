@@ -986,12 +986,12 @@ fn independent_panes_restore_and_save_distinct_direct_prose_buffers() {
 
     let mut state = AppState::new(app, default_bindings());
     state.open_content_unit(first).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 0,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -1356,12 +1356,12 @@ fn closing_the_first_pane_removes_only_its_view_and_other_pane_can_reopen_docume
     let scene = app.create_scene(chapter, "Draft", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 120,
         height: 40,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -1755,12 +1755,12 @@ fn assembly_draft_uses_its_own_buffer_and_preserves_unsaved_text() {
     let draft = app.create_assembly_draft(assembly).unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 1,
         width: 160,
         height: 50,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -2027,12 +2027,12 @@ fn focusing_nonfiction_panes_restores_direct_prose_from_the_registered_document(
 
     let mut state = AppState::new(app, default_bindings());
     state.open_content_unit(first).unwrap();
-    state.pane_bounds = pane_layout::PaneRect {
+    state.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: 0,
         y: 0,
         width: 160,
         height: 48,
-    };
+    });
     state
         .split_focused_window(pane_layout::Orientation::Vertical)
         .unwrap();
@@ -2153,12 +2153,12 @@ fn external_text_reuses_focused_pane_without_discarding_populated_scratch() {
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.pane_bounds = pane_layout::PaneRect {
+        state.pane_layout_state.set_bounds(pane_layout::PaneRect {
             x: 0,
             y: 0,
             width: 160,
             height: 48,
-        };
+        });
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();

@@ -134,8 +134,8 @@ impl AppState {
                 .get(focused_id)
                 .map_or(0, |pane| pane.reading_offset),
             editor_focus_mode: self.editor_focus_mode,
-            horizontal_split_ratio: self.pane_layout_ratios.values().0,
-            vertical_split_ratio: self.pane_layout_ratios.values().1,
+            horizontal_split_ratio: self.pane_layout_state.ratios().0,
+            vertical_split_ratio: self.pane_layout_state.ratios().1,
             assembly_draft: session_assembly_draft.map(|id| id.to_string()),
             planning_board_id: None,
             planning_board_view: None,
@@ -700,7 +700,7 @@ impl AppState {
                         .any(|node| node.id == *id && node.kind == "chapter")
                 })
         };
-        self.pane_layout_ratios = PaneLayoutRatios::new(
+        self.pane_layout_state.set_ratios(
             snapshot.horizontal_split_ratio,
             snapshot.vertical_split_ratio,
         );

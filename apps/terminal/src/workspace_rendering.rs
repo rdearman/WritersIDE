@@ -27,17 +27,17 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     let head = Paragraph::new(menu_bar_line(s, area.width as usize));
     f.render_widget(head, rows[0]);
     let mut active_workspace_area = rows[1];
-    s.pane_bounds = pane_layout::PaneRect {
+    s.pane_layout_state.set_bounds(pane_layout::PaneRect {
         x: rows[1].x,
         y: rows[1].y,
         width: rows[1].width,
         height: rows[1].height,
-    };
+    });
     // Every view uses common geometry. Older Writing sessions also need their
     // unregistered Scenes sidebar restored as an Outline pane.
     if s.pane_layout.is_none() {
         let result = if s.workspace == Workspace::Editor && !s.editor_focus_mode {
-            s.ensure_editor_outline_pane(s.pane_bounds)
+            s.ensure_editor_outline_pane(s.pane_layout_state.bounds())
         } else {
             s.ensure_manual_pane_layout()
         };
@@ -79,11 +79,11 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     let content_ratio = if s.workspace == Workspace::Analytics || focused_scene_metadata {
         100
     } else if pane_direction(active_workspace_area.width as usize) == Direction::Vertical {
-        s.pane_layout_ratios
-            .for_orientation(pane_layout::Orientation::Vertical)
+        s.pane_layout_state
+            .ratio_for(pane_layout::Orientation::Vertical)
     } else {
-        s.pane_layout_ratios
-            .for_orientation(pane_layout::Orientation::Horizontal)
+        s.pane_layout_state
+            .ratio_for(pane_layout::Orientation::Horizontal)
     };
     let body = if pane_direction(active_workspace_area.width as usize) == Direction::Vertical {
         Layout::default()

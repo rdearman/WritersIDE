@@ -580,15 +580,15 @@ pub(super) fn draw_outline_preview(
         (
             Direction::Vertical,
             state
-                .pane_layout_ratios
-                .for_orientation(pane_layout::Orientation::Vertical),
+                .pane_layout_state
+                .ratio_for(pane_layout::Orientation::Vertical),
         )
     } else {
         (
             Direction::Horizontal,
             state
-                .pane_layout_ratios
-                .for_orientation(pane_layout::Orientation::Horizontal),
+                .pane_layout_state
+                .ratio_for(pane_layout::Orientation::Horizontal),
         )
     };
     let body = Layout::default()
