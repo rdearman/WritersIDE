@@ -272,7 +272,12 @@ mod picture_edit_workflow;
 mod publication_command_workflow;
 mod scene_association_state;
 mod scene_open_picker_state;
+mod selection_picker_state;
 use scene_open_picker_state::SceneOpenPickerState;
+use selection_picker_state::{
+    CharacterChoiceField, CharacterChoicePicker, SceneStatusPicker, SceneStatusPickerPurpose,
+    SelectionPickerState,
+};
 mod scrivener_import_state;
 use scrivener_import_state::ScrivenerImportState;
 mod special_character_picker_state;
@@ -878,21 +883,6 @@ enum ConvertibleOutlineKind {
 }
 
 #[derive(Clone, Debug)]
-struct SceneStatusPicker {
-    scenes: Vec<SceneId>,
-    title: String,
-    choices: Vec<story_core::ManuscriptStatusDefinition>,
-    selected: usize,
-    purpose: SceneStatusPickerPurpose,
-}
-
-#[derive(Clone, Debug)]
-enum SceneStatusPickerPurpose {
-    EditScenes,
-    SaveQuery,
-}
-
-#[derive(Clone, Debug)]
 struct EditorPreferencesDialog {
     staged: EditorPreferences,
     selected: usize,
@@ -940,8 +930,7 @@ struct AppState {
     destructive_actions: DestructiveActionState,
     outline_dialog_state: OutlineDialogState,
     scene_open_picker_state: SceneOpenPickerState,
-    character_choice_picker: Option<CharacterChoicePicker>,
-    scene_status_picker: Option<SceneStatusPicker>,
+    selection_picker_state: SelectionPickerState,
     analytics_dialog_state: AnalyticsDialogState,
     unicode_dialog_state: UnicodeDialogState,
     editor_preferences_dialog: Option<EditorPreferencesDialog>,
@@ -1839,21 +1828,6 @@ struct RecentProjectsFile {
     paths: Vec<PathBuf>,
 }
 
-#[derive(Clone, Debug)]
-struct CharacterChoicePicker {
-    character: story_core::CharacterId,
-    choices: Vec<(String, Option<String>)>,
-    selected: usize,
-    field: CharacterChoiceField,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum CharacterChoiceField {
-    Role,
-    PrimaryPlotline,
-    Gender,
-}
-
 const CHARACTER_PROFILE_FIELD_COUNT: usize = 18;
 const CHARACTER_PROFILE_CUSTOM_METADATA_FIELD: usize = 4;
 const CHARACTER_PROFILE_FIELD_LABELS: [&str; CHARACTER_PROFILE_FIELD_COUNT] = [
@@ -2482,13 +2456,13 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.special_character_picker_state.is_open();
     let modal_is_open = modal_is_open
         || state.scene_open_picker_state.is_open()
-        || state.character_choice_picker.is_some();
+        || state.selection_picker_state.character_choice().is_some();
     let modal_is_open = modal_is_open
         || state.analytics_dialog_state.export_picker().is_some()
         || state.analytics_dialog_state.report_dialog().is_some()
         || state.outline_dialog_state.is_open()
         || state.writing_challenge.has_draft_dialog()
-        || state.scene_status_picker.is_some()
+        || state.selection_picker_state.scene_status().is_some()
         || state.unicode_dialog_state.scope_picker().is_some()
         || state.unicode_dialog_state.paste_review().is_some()
         || state.manuscript_status_settings.is_some();
@@ -5102,8 +5076,7 @@ impl AppState {
             special_character_picker_state: SpecialCharacterPickerState::default(),
             outline_dialog_state: OutlineDialogState::default(),
             scene_open_picker_state: SceneOpenPickerState::default(),
-            character_choice_picker: None,
-            scene_status_picker: None,
+            selection_picker_state: SelectionPickerState::default(),
             analytics_dialog_state: AnalyticsDialogState::default(),
             unicode_dialog_state: UnicodeDialogState::default(),
             editor_preferences_dialog: None,
@@ -9228,7 +9201,7 @@ fn wrap_multiline_editor_text(
 }
 
 fn draw_character_choice_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(picker) = &s.character_choice_picker else {
+    let Some(picker) = s.selection_picker_state.character_choice() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());

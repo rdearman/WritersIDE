@@ -1108,7 +1108,10 @@ fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
             $(if state.$field.is_some() { active.push(stringify!($field)); })*
         };
     }
-    modal!(series_form, scene_status_picker, manuscript_status_settings,);
+    modal!(series_form, manuscript_status_settings,);
+    if state.selection_picker_state.is_scene_status_open() {
+        active.push("scene_status_picker");
+    }
     if state.recent_project_picker_state.is_open() {
         active.push("recent_project_picker");
     }

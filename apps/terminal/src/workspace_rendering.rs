@@ -1131,10 +1131,10 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.scene_open_picker_state.is_open() {
         draw_scene_open_picker_overlay(f, s);
     }
-    if s.scene_status_picker.is_some() {
+    if s.selection_picker_state.scene_status().is_some() {
         draw_scene_status_picker_overlay(f, s);
     }
-    if s.character_choice_picker.is_some() {
+    if s.selection_picker_state.character_choice().is_some() {
         draw_character_choice_picker_overlay(f, s);
     }
     if s.analytics_dialog_state.export_picker().is_some() {

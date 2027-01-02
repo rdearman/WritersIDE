@@ -273,12 +273,13 @@ impl AppState {
                 })
                 .unwrap_or(choices.len().saturating_sub(1)),
         };
-        self.character_choice_picker = Some(CharacterChoicePicker {
-            character,
-            choices,
-            selected,
-            field,
-        });
+        self.selection_picker_state
+            .set_character_choice(CharacterChoicePicker {
+                character,
+                choices,
+                selected,
+                field,
+            });
         self.message = match field {
             CharacterChoiceField::Role => {
                 "Character role · ↑/↓ choose · Enter applies · Esc cancels".into()
@@ -297,7 +298,7 @@ impl AppState {
     pub(super) fn finish_character_choice_picker(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(picker) = self.character_choice_picker.take() else {
+        let Some(picker) = self.selection_picker_state.take_character_choice() else {
             return Ok(());
         };
         let Some((label, value)) = picker.choices.get(picker.selected).cloned() else {

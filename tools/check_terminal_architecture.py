@@ -154,6 +154,40 @@ def main() -> int:
             "analytics dialogue lifecycles must remain behind AnalyticsDialogState's typed accessors"
         )
 
+    selection_picker_state = (
+        ROOT / "apps/terminal/src/selection_picker_state.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        analytics_app_state is None
+        or "selection_picker_state: SelectionPickerState"
+        not in analytics_app_state.group("body")
+        or re.search(
+            r"^\s{4}(?:character_choice_picker|scene_status_picker)\s*:",
+            analytics_app_state.group("body"),
+            re.MULTILINE,
+        )
+        or not all(
+            operation in selection_picker_state
+            for operation in (
+                "struct SelectionPickerState",
+                "fn character_choice(",
+                "fn character_choice_mut(",
+                "fn take_character_choice(",
+                "fn scene_status(",
+                "fn scene_status_mut(",
+                "fn set_scene_status(",
+                "fn clear_scene_status(",
+            )
+        )
+        or re.search(
+            r"pub\(super\)\s+(?:character_choice|scene_status)\s*:",
+            selection_picker_state,
+        )
+    ):
+        errors.append(
+            "character-choice and scene-status selection dialogues must remain behind SelectionPickerState accessors"
+        )
+
     for path in rust_files:
         relative = path.relative_to(ROOT).as_posix()
         lines = path.read_text(encoding="utf-8").splitlines()

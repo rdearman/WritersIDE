@@ -4,14 +4,14 @@ pub(super) fn handle_picker_key(
     s: &mut AppState,
     k: KeyEvent,
 ) -> Result<bool, Box<dyn std::error::Error>> {
-    if s.character_choice_picker.is_some() {
+    if s.selection_picker_state.character_choice().is_some() {
         match k.code {
             KeyCode::Esc => {
-                s.character_choice_picker = None;
+                s.selection_picker_state.clear_character_choice();
                 s.message = "Character details unchanged".into();
             }
             KeyCode::Up | KeyCode::Down => {
-                if let Some(picker) = s.character_choice_picker.as_mut()
+                if let Some(picker) = s.selection_picker_state.character_choice_mut()
                     && !picker.choices.is_empty()
                 {
                     picker.selected = if k.code == KeyCode::Up {
@@ -26,13 +26,16 @@ pub(super) fn handle_picker_key(
         }
         return Ok(true);
     }
-    if s.scene_status_picker.is_some() {
+    if s.selection_picker_state.scene_status().is_some() {
         match k.code {
             KeyCode::Esc => {
-                let saving_query = s.scene_status_picker.as_ref().is_some_and(|picker| {
-                    matches!(picker.purpose, SceneStatusPickerPurpose::SaveQuery)
-                });
-                s.scene_status_picker = None;
+                let saving_query = s
+                    .selection_picker_state
+                    .scene_status()
+                    .is_some_and(|picker| {
+                        matches!(picker.purpose, SceneStatusPickerPurpose::SaveQuery)
+                    });
+                s.selection_picker_state.clear_scene_status();
                 if saving_query {
                     s.scene_query_builder.clear_name();
                     s.scene_query_builder.clear_custom_field();
@@ -43,7 +46,7 @@ pub(super) fn handle_picker_key(
                 }
             }
             KeyCode::Up | KeyCode::Down => {
-                if let Some(picker) = s.scene_status_picker.as_mut()
+                if let Some(picker) = s.selection_picker_state.scene_status_mut()
                     && !picker.choices.is_empty()
                 {
                     picker.selected = if k.code == KeyCode::Up {

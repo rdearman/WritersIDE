@@ -814,13 +814,17 @@ fn character_profile_opens_shared_custom_metadata_editor() {
     )
     .unwrap();
     assert_eq!(
-        state.character_choice_picker.as_ref().unwrap().field,
+        state
+            .selection_picker_state
+            .character_choice()
+            .unwrap()
+            .field,
         CharacterChoiceField::Gender
     );
     assert_eq!(
         state
-            .character_choice_picker
-            .as_ref()
+            .selection_picker_state
+            .character_choice()
             .unwrap()
             .choices
             .iter()
@@ -864,7 +868,11 @@ fn character_profile_opens_shared_custom_metadata_editor() {
     )
     .unwrap();
     assert_eq!(
-        state.character_choice_picker.as_ref().unwrap().selected,
+        state
+            .selection_picker_state
+            .character_choice()
+            .unwrap()
+            .selected,
         1,
         "the current Female value should be selected when editing again"
     );
@@ -1389,8 +1397,7 @@ fn editor_accepts_shifted_characters_and_moves_between_lines() {
         special_character_picker_state: SpecialCharacterPickerState::default(),
         outline_dialog_state: OutlineDialogState::default(),
         scene_open_picker_state: SceneOpenPickerState::default(),
-        character_choice_picker: None,
-        scene_status_picker: None,
+        selection_picker_state: SelectionPickerState::default(),
         analytics_dialog_state: AnalyticsDialogState::default(),
         unicode_dialog_state: UnicodeDialogState::default(),
         editor_preferences_dialog: None,
@@ -1663,8 +1670,7 @@ fn reading_entity_link_can_navigate_to_story_character() {
         special_character_picker_state: SpecialCharacterPickerState::default(),
         outline_dialog_state: OutlineDialogState::default(),
         scene_open_picker_state: SceneOpenPickerState::default(),
-        character_choice_picker: None,
-        scene_status_picker: None,
+        selection_picker_state: SelectionPickerState::default(),
         analytics_dialog_state: AnalyticsDialogState::default(),
         unicode_dialog_state: UnicodeDialogState::default(),
         editor_preferences_dialog: None,

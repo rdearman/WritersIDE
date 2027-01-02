@@ -5008,6 +5008,17 @@ inspect, edit, set and clear operations. Rendering, command dispatch, modal
 input handling, analytics workflows and test setup all use the owner. The
 saved-report build/edit/filter/drill-down regression passed after the move.
 
+### Character and scene-status picker ownership
+
+The Character role/plotline/gender picker and manuscript-status/query picker
+now live under `SelectionPickerState`. `AppState` no longer owns separate
+unrelated optional picker fields. Its owner provides typed inspect, mutate,
+set, take and clear operations; the picker records and their selection data
+are housed with that lifecycle. Character profile selection, Outliner status
+editing, saved-query setup, modal input, rendering and diagnostics use the
+owner. Existing character-gender and scene-status/query tests are the focused
+regression targets for this move.
+
 ### Story-storage custom metadata
 
 The custom-field definition lifecycle, owner applicability, typed values for

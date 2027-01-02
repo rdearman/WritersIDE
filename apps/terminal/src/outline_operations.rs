@@ -1677,13 +1677,14 @@ impl AppState {
         } else {
             format!("{} selected scenes", records.len())
         };
-        self.scene_status_picker = Some(SceneStatusPicker {
-            scenes,
-            title,
-            choices,
-            selected,
-            purpose: SceneStatusPickerPurpose::EditScenes,
-        });
+        self.selection_picker_state
+            .set_scene_status(SceneStatusPicker {
+                scenes,
+                title,
+                choices,
+                selected,
+                purpose: SceneStatusPickerPurpose::EditScenes,
+            });
         Ok(())
     }
 
@@ -1718,13 +1719,14 @@ impl AppState {
             return Ok(());
         }
         self.help_panel = None;
-        self.scene_status_picker = Some(SceneStatusPicker {
-            scenes: Vec::new(),
-            title: format!("Query · {name}"),
-            choices,
-            selected: 0,
-            purpose: SceneStatusPickerPurpose::SaveQuery,
-        });
+        self.selection_picker_state
+            .set_scene_status(SceneStatusPicker {
+                scenes: Vec::new(),
+                title: format!("Query · {name}"),
+                choices,
+                selected: 0,
+                purpose: SceneStatusPickerPurpose::SaveQuery,
+            });
         self.message =
             "Choose a scene status for this saved query · Enter saves · Esc cancels".into();
         Ok(())
@@ -2096,7 +2098,7 @@ impl AppState {
     }
 
     pub(super) fn finish_scene_status_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(picker) = self.scene_status_picker.as_ref() else {
+        let Some(picker) = self.selection_picker_state.scene_status() else {
             return Ok(());
         };
         let Some(choice) = picker.choices.get(picker.selected).cloned() else {
@@ -2105,7 +2107,7 @@ impl AppState {
         };
         let purpose = picker.purpose.clone();
         if matches!(purpose, SceneStatusPickerPurpose::SaveQuery) {
-            self.scene_status_picker = None;
+            self.selection_picker_state.clear_scene_status();
             self.finish_save_scene_query(story_core::SceneQueryFilter::Status(choice.status))?;
             self.message = format!(
                 "Added status condition {} · add another or save query",
@@ -2116,7 +2118,7 @@ impl AppState {
         let scenes = picker.scenes.clone();
         let title = picker.title.clone();
         self.app.update_scene_statuses(&scenes, choice.status)?;
-        self.scene_status_picker = None;
+        self.selection_picker_state.clear_scene_status();
         self.refresh()?;
         self.message = format!("{title} status set to {}", choice.label);
         Ok(())
