@@ -202,7 +202,7 @@ indicate a credible data-integrity risk. Do not weaken tests.
   serialized horizontal/vertical fields for compatibility, but raw geometry
   and ratio state belongs to the layout owner. Do not add independent bounds
   or ratio fields to `AppState`.
-- Keep the active Scene/structural destination-move identity in
+- Keep the active Scene/structural/prose destination-move identity in
   `OutlineMovementState`. The typed owner permits one destination move target
   at a time; do not reintroduce parallel raw target fields on `AppState`.
 - Keep the shared remembered file-dialog directory in

@@ -109,7 +109,7 @@ def main() -> int:
         r"temporary_project|project_persistence_failed|session_revision|scratch_guard|"
         r"scene_move_target|structural_move_target|last_file_browser_directory|"
             r"horizontal_split_ratio|vertical_split_ratio|recent_projects_path|"
-        r"kill_ring|kill_ring_index|last_yank|outline_clipboard|find_panel|active_challenge|menu|"
+        r"kill_ring|kill_ring_index|last_yank|outline_clipboard|find_panel|active_challenge|menu|prose_move_target|"
         r"pending_replace|multi_replace_preview|replace_preview_target|replace_preview_match)\s*:",
         app_state.group("body"),
         re.MULTILINE,

@@ -6374,7 +6374,6 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),
         outline_movement: OutlineMovementState::default(),
-        prose_move_target: None,
         editor: DocumentBuffers::from(vec![String::new()]),
         mode: None,
         prompt: String::new(),

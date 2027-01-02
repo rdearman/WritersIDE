@@ -4115,3 +4115,22 @@ Reference Library text after an idle Escape and observed an empty snapshot;
 the harness source was already author-modified and was not changed. This is
 an unresolved production workflow failure, with cause not established by this
 state extraction.
+
+### Unified outline destination identity
+
+The active prose-document destination was a second `AppState` target beside
+`OutlineMovementState`, although Scene, structural-node and prose-document
+relocation are mutually exclusive while the destination chooser is active.
+`OutlineMovementState` now represents all three identities with one typed
+target and exposes a content-unit projection to the existing prose movement
+workflow. Cancellation and failed movement clear that owner; starting another
+move replaces the previous target atomically. This removes the duplicate
+`prose_move_target` root field without changing move validation or persistence.
+
+The regenerated inventory now contains 120 root fields, with 24 named owner
+hints and 96 fields still awaiting review. The focused owner test covers
+exclusive Scene, structural and content-unit target projections; two existing
+Scene movement tests passed. The production PTY test
+`structural_move_to_reparents_a_chapter_branch_through_the_production_pty`
+passed. Terminal compilation and the architecture guard passed; human
+acceptance is outstanding.

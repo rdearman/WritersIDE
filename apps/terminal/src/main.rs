@@ -1139,7 +1139,6 @@ struct AppState {
     scenes: Vec<SceneRow>,
     removed_scene_rows: Vec<SceneRow>,
     outline_movement: OutlineMovementState,
-    prose_move_target: Option<story_core::ContentUnitId>,
     editor: DocumentBuffers,
     mode: Option<char>,
     prompt: String,
@@ -5365,7 +5364,6 @@ impl AppState {
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             outline_movement: OutlineMovementState::default(),
-            prose_move_target: None,
             editor: DocumentBuffers::default(),
             mode: None,
             prompt: String::new(),
@@ -12936,11 +12934,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             return Ok(false);
         }
         if s.mode == Some('M') {
-            if let Some(moving) = s.prose_move_target {
+            if let Some(moving) = s.outline_movement.content_unit_target() {
                 let destinations = s.content_unit_move_destinations(moving)?;
                 match k.code {
                     KeyCode::Esc => {
-                        s.prose_move_target = None;
+                        s.outline_movement.clear();
                         s.mode = None;
                         s.prompt.clear();
                         s.selected = outline_rows(s)
@@ -12965,7 +12963,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                     KeyCode::Enter if !destinations.is_empty() => {
                         if let Err(error) = s.commit_prose_move_to_selected_destination() {
-                            s.prose_move_target = None;
+                            s.outline_movement.clear();
                             s.mode = None;
                             s.prompt.clear();
                             s.message = format!("Prose document was not moved: {error}");

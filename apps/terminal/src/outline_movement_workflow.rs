@@ -56,8 +56,7 @@ impl AppState {
                 };
                 return Ok(());
             }
-            self.prose_move_target = Some(unit_id);
-            self.outline_movement.clear();
+            self.outline_movement.begin_content_unit(unit_id);
             self.selected = destinations
                 .iter()
                 .position(|(node, _)| Some(*node) == unit.parent_id)
@@ -371,7 +370,10 @@ impl AppState {
     pub(super) fn commit_prose_move_to_selected_destination(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let moving = self.prose_move_target.ok_or("no prose document selected")?;
+        let moving = self
+            .outline_movement
+            .content_unit_target()
+            .ok_or("no prose document selected")?;
         let destinations = self.content_unit_move_destinations(moving)?;
         let (parent, title) = destinations
             .get(self.selected)
@@ -390,7 +392,7 @@ impl AppState {
             .iter()
             .position(|row| *row == OutlineRow::ContentUnit(moving))
             .unwrap_or(self.selected);
-        self.prose_move_target = None;
+        self.outline_movement.clear();
         self.mode = None;
         self.prompt.clear();
         self.message = format!(
