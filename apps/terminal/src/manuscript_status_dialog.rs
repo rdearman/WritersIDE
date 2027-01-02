@@ -6,24 +6,25 @@ impl AppState {
     pub(super) fn open_manuscript_status_settings(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        self.manuscript_status_settings = Some(ManuscriptStatusSettings {
-            definitions: self.app.list_manuscript_statuses()?,
-            selected: 0,
-            editing_label: false,
-            adding_status: false,
-            new_status_label: String::new(),
-        });
+        self.settings_dialogs
+            .set_manuscript_status(ManuscriptStatusSettings {
+                definitions: self.app.list_manuscript_statuses()?,
+                selected: 0,
+                editing_label: false,
+                adding_status: false,
+                new_status_label: String::new(),
+            });
         Ok(())
     }
 
     pub(super) fn save_manuscript_status_settings(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(settings) = self.manuscript_status_settings.as_ref() else {
+        let Some(settings) = self.settings_dialogs.manuscript_status() else {
             return Ok(());
         };
         self.app.update_manuscript_statuses(&settings.definitions)?;
-        self.manuscript_status_settings = None;
+        self.settings_dialogs.clear_manuscript_status();
         self.message = "Manuscript status choices saved to this project".into();
         Ok(())
     }
@@ -33,7 +34,7 @@ pub(super) fn handle_key(
     s: &mut AppState,
     k: KeyEvent,
 ) -> Result<bool, Box<dyn std::error::Error>> {
-    if let Some(settings) = s.manuscript_status_settings.as_mut() {
+    if let Some(settings) = s.settings_dialogs.manuscript_status_mut() {
         if settings.adding_status {
             match k.code {
                 KeyCode::Esc => {
@@ -113,7 +114,7 @@ pub(super) fn handle_key(
         }
         match k.code {
             KeyCode::Esc => {
-                s.manuscript_status_settings = None;
+                s.settings_dialogs.clear_manuscript_status();
                 s.message = "Manuscript status changes cancelled".into();
             }
             KeyCode::Up => {
@@ -170,7 +171,7 @@ pub(super) fn handle_key(
 }
 
 pub(super) fn draw_manuscript_status_settings_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(settings) = &s.manuscript_status_settings else {
+    let Some(settings) = s.settings_dialogs.manuscript_status() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());

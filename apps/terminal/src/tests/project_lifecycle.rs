@@ -4408,9 +4408,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         selection_picker_state: SelectionPickerState::default(),
         analytics_dialog_state: AnalyticsDialogState::default(),
         unicode_dialog_state: UnicodeDialogState::default(),
-        editor_preferences_dialog: None,
-        grammar_provider_dialog: None,
-        manuscript_status_settings: None,
+        settings_dialogs: SettingsDialogState::default(),
         writing_challenge: WritingChallengeState::default(),
         scene_query_builder: SceneQueryBuilderState::default(),
         menu_state: MenuInteractionState::default(),
@@ -5351,9 +5349,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         selection_picker_state: SelectionPickerState::default(),
         analytics_dialog_state: AnalyticsDialogState::default(),
         unicode_dialog_state: UnicodeDialogState::default(),
-        editor_preferences_dialog: None,
-        grammar_provider_dialog: None,
-        manuscript_status_settings: None,
+        settings_dialogs: SettingsDialogState::default(),
         writing_challenge: WritingChallengeState::default(),
         menu_state: MenuInteractionState::default(),
         pane_navigation: PaneNavigationState::default(),
@@ -6681,12 +6677,16 @@ fn automatic_backup_preferences_are_discoverable_configurable_and_persisted() {
         .dispatch_registered(CommandAction::OpenBackupPreferences)
         .unwrap();
     assert_eq!(
-        state.editor_preferences_dialog.as_ref().unwrap().selected,
+        state
+            .settings_dialogs
+            .editor_preferences()
+            .unwrap()
+            .selected,
         10
     );
 
     let external = directory.path().join("mounted-backups");
-    let dialog = state.editor_preferences_dialog.as_mut().unwrap();
+    let dialog = state.settings_dialogs.editor_preferences_mut().unwrap();
     dialog.staged.backup_interval_minutes = 30;
     dialog.staged.backup_retention = 12;
     dialog.staged.backup_destination = external.to_string_lossy().into_owned();

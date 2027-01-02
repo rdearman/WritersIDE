@@ -1518,7 +1518,7 @@ fn grammar_settings_are_visible_editable_and_persisted_per_project() {
     state
         .execute_legacy_palette_command("grammar-settings")
         .unwrap();
-    assert!(state.grammar_provider_dialog.is_some());
+    assert!(state.settings_dialogs.grammar_provider().is_some());
     state
         .handle_grammar_provider_dialog_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
         .unwrap();
@@ -1576,8 +1576,8 @@ fn grammar_settings_are_visible_editable_and_persisted_per_project() {
         .unwrap();
     assert!(
         state
-            .grammar_provider_dialog
-            .as_ref()
+            .settings_dialogs
+            .grammar_provider()
             .is_some_and(|dialog| {
                 dialog.provider == story_analysis::GrammarProviderKind::LanguageTool
                     && dialog.endpoint == "http://127.0.0.1:8090"
@@ -1598,8 +1598,8 @@ fn grammar_settings_are_visible_editable_and_persisted_per_project() {
     );
     state.open_grammar_rules_dialog().unwrap();
     let dialog = state
-        .grammar_provider_dialog
-        .as_mut()
+        .settings_dialogs
+        .grammar_provider_mut()
         .unwrap()
         .rules
         .as_mut()

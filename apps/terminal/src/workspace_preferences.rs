@@ -139,20 +139,21 @@ impl AppState {
         let display = self.editor_display();
         staged.show_formatting_marks = display.show_formatting_marks;
         staged.rendered_markdown = display.rendered_markdown;
-        self.editor_preferences_dialog = Some(EditorPreferencesDialog {
-            backup_destination_cursor: grapheme_count(&staged.backup_destination),
-            staged,
-            selected: 0,
-            editing_custom_date: false,
-            editing_backup_destination: false,
-        });
+        self.settings_dialogs
+            .set_editor_preferences(EditorPreferencesDialog {
+                backup_destination_cursor: grapheme_count(&staged.backup_destination),
+                staged,
+                selected: 0,
+                editing_custom_date: false,
+                editing_backup_destination: false,
+            });
         self.menu_state.close();
         self.message =
             "Editor Preferences · arrows change a choice · Enter saves · Esc cancels".into();
     }
     pub(super) fn open_backup_preferences_dialog(&mut self) {
         self.open_editor_preferences_dialog();
-        if let Some(dialog) = self.editor_preferences_dialog.as_mut() {
+        if let Some(dialog) = self.settings_dialogs.editor_preferences_mut() {
             dialog.selected = 10;
         }
         self.message = "Automatic Backup Preferences · periodic backups default to every 15 minutes · Enter saves".into();
@@ -161,7 +162,7 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(mut dialog) = self.editor_preferences_dialog.take() else {
+        let Some(mut dialog) = self.settings_dialogs.take_editor_preferences() else {
             return Ok(());
         };
         if dialog.editing_backup_destination {
@@ -244,7 +245,7 @@ impl AppState {
                 }
                 _ => {}
             }
-            self.editor_preferences_dialog = Some(dialog);
+            self.settings_dialogs.set_editor_preferences(dialog);
             return Ok(());
         }
         if dialog.editing_custom_date {
@@ -269,7 +270,7 @@ impl AppState {
                 KeyCode::Char(ch) if !ch.is_control() => dialog.staged.custom_date_format.push(ch),
                 _ => {}
             }
-            self.editor_preferences_dialog = Some(dialog);
+            self.settings_dialogs.set_editor_preferences(dialog);
             return Ok(());
         }
         match key.code {
@@ -401,7 +402,7 @@ impl AppState {
             }
             _ => {}
         }
-        self.editor_preferences_dialog = Some(dialog);
+        self.settings_dialogs.set_editor_preferences(dialog);
         Ok(())
     }
 }

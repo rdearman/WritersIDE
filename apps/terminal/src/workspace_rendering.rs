@@ -1149,14 +1149,14 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.unicode_dialog_state.policy_dialog().is_some() {
         draw_unicode_policy_dialog_overlay(f, s);
     }
-    if s.editor_preferences_dialog.is_some() {
+    if s.settings_dialogs.editor_preferences().is_some() {
         draw_editor_preferences_dialog_overlay(f, s);
     }
-    if s.grammar_provider_dialog.is_some() {
+    if s.settings_dialogs.grammar_provider().is_some() {
         draw_grammar_provider_dialog_overlay(f, s);
     }
     draw_spelling_suggestions_overlay(f, s);
-    if s.manuscript_status_settings.is_some() {
+    if s.settings_dialogs.manuscript_status().is_some() {
         draw_manuscript_status_settings_overlay(f, s);
     }
     if s.command_palette_state.is_open() {

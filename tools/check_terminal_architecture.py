@@ -435,6 +435,34 @@ def main() -> int:
             "series/story and book-type dialogue lifecycles must remain behind ProjectActionDialogState"
         )
 
+    settings_dialog_state = (
+        ROOT / "apps/terminal/src/settings_dialog_state.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        analytics_app_state is None
+        or "settings_dialogs: SettingsDialogState" not in analytics_app_state.group("body")
+        or re.search(
+            r"^\s{4}(?:editor_preferences_dialog|grammar_provider_dialog|"
+            r"manuscript_status_settings)\s*:",
+            analytics_app_state.group("body"),
+            re.MULTILINE,
+        )
+        or not all(
+            operation in settings_dialog_state
+            for operation in (
+                "fn set_editor_preferences(",
+                "fn take_editor_preferences(",
+                "fn set_grammar_provider(",
+                "fn take_grammar_provider(",
+                "fn set_manuscript_status(",
+                "fn clear_manuscript_status(",
+            )
+        )
+    ):
+        errors.append(
+            "editor, grammar-provider, and manuscript-status dialogue lifecycles must remain behind SettingsDialogState"
+        )
+
     editor_automation_state = (
         ROOT / "apps/terminal/src/editor_automation_state.rs"
     ).read_text(encoding="utf-8")

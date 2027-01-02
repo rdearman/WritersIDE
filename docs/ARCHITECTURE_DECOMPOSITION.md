@@ -5159,3 +5159,11 @@ capture/filter/confirmation lifecycle now live under
 `KeybindingInteractionState`. Input routing and shortcut-dialog workflows use
 typed take/set/clear operations, while renderers receive a read-only manager
 view. `AppState` no longer owns these two independent optional lifecycles.
+
+### Settings dialogue ownership
+
+Editor preferences, grammar-provider/rule, and manuscript-status editor
+lifecycle slots now belong to `SettingsDialogState`. Their existing workflow
+modules continue to handle validation and persistence, while rendering and
+diagnostics read through the typed owner. Test setup no longer initializes
+three unrelated `AppState` options independently.

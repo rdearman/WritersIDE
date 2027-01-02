@@ -445,6 +445,10 @@ use series_dialog_rendering::{
     draw_series_form_overlay,
 };
 mod session_lifecycle;
+mod settings_dialog_state;
+use settings_dialog_state::{
+    EditorPreferencesDialog, ManuscriptStatusSettings, SettingsDialogState,
+};
 mod session_recovery;
 mod session_snapshot;
 mod terminal_runtime;
@@ -909,24 +913,6 @@ enum ConvertibleOutlineKind {
     Scene,
 }
 
-#[derive(Clone, Debug)]
-struct EditorPreferencesDialog {
-    staged: EditorPreferences,
-    selected: usize,
-    editing_custom_date: bool,
-    editing_backup_destination: bool,
-    backup_destination_cursor: usize,
-}
-
-#[derive(Clone, Debug)]
-struct ManuscriptStatusSettings {
-    definitions: Vec<story_core::ManuscriptStatusDefinition>,
-    selected: usize,
-    editing_label: bool,
-    adding_status: bool,
-    new_status_label: String,
-}
-
 struct AppState {
     app: WriterApp,
     project_session: ProjectSessionState,
@@ -960,9 +946,7 @@ struct AppState {
     selection_picker_state: SelectionPickerState,
     analytics_dialog_state: AnalyticsDialogState,
     unicode_dialog_state: UnicodeDialogState,
-    editor_preferences_dialog: Option<EditorPreferencesDialog>,
-    grammar_provider_dialog: Option<GrammarProviderDialog>,
-    manuscript_status_settings: Option<ManuscriptStatusSettings>,
+    settings_dialogs: SettingsDialogState,
     function_bindings: Vec<(u8, Workspace)>,
     command_bindings: CommandBindings,
     context_command_bindings: Vec<ContextCommandBinding>,
@@ -2206,7 +2190,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.selection_picker_state.scene_status().is_some()
         || state.unicode_dialog_state.scope_picker().is_some()
         || state.unicode_dialog_state.paste_review().is_some()
-        || state.manuscript_status_settings.is_some();
+        || state.settings_dialogs.manuscript_status().is_some();
     let modal_is_open = modal_is_open || tutorial_modal_open;
     if let Some(help) = command_for_effective_shortcut(state, key)
         .filter(|command| command.action == CommandAction::Help)
@@ -4806,9 +4790,7 @@ impl AppState {
             selection_picker_state: SelectionPickerState::default(),
             analytics_dialog_state: AnalyticsDialogState::default(),
             unicode_dialog_state: UnicodeDialogState::default(),
-            editor_preferences_dialog: None,
-            grammar_provider_dialog: None,
-            manuscript_status_settings: None,
+            settings_dialogs: SettingsDialogState::default(),
             writing_challenge: WritingChallengeState::default(),
             menu_state: MenuInteractionState::default(),
             pane_navigation: PaneNavigationState::default(),
@@ -9015,7 +8997,7 @@ fn draw_character_choice_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
 }
 
 fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(dialog) = &s.editor_preferences_dialog else {
+    let Some(dialog) = s.settings_dialogs.editor_preferences() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
@@ -9890,12 +9872,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         s.handle_unicode_policy_dialog_key(k)?;
         return Ok(false);
     }
-    if s.editor_preferences_dialog.is_some() {
+    if s.settings_dialogs.editor_preferences().is_some() {
         diagnostics::handler("modal", "handle_editor_preferences_dialog_key");
         s.handle_editor_preferences_dialog_key(k)?;
         return Ok(false);
     }
-    if s.grammar_provider_dialog.is_some() {
+    if s.settings_dialogs.grammar_provider().is_some() {
         diagnostics::handler("modal", "handle_grammar_provider_dialog_key");
         s.handle_grammar_provider_dialog_key(k)?;
         return Ok(false);
@@ -9923,7 +9905,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     if analytics_report_dialog::handle_key(s, k)? {
         return Ok(false);
     }
-    if s.manuscript_status_settings.is_some() {
+    if s.settings_dialogs.manuscript_status().is_some() {
         return manuscript_status_dialog::handle_key(s, k);
     }
 

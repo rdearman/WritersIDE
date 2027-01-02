@@ -1091,7 +1091,7 @@ fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
     if state.keybinding_interaction.manager_is_open() {
         active.push("keybinding-manager");
     }
-    if state.editor_preferences_dialog.is_some() {
+    if state.settings_dialogs.editor_preferences().is_some() {
         active.push("editor-preferences");
     }
     if state.pane_navigation.has_layout_picker() {
@@ -1103,15 +1103,12 @@ fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
     if state.command_palette_state.is_open() {
         active.push("command_palette");
     }
-    macro_rules! modal {
-        ($($field:ident),* $(,)?) => {
-            $(if state.$field.is_some() { active.push(stringify!($field)); })*
-        };
-    }
     if state.project_action_dialogs.has_series_form() {
         active.push("series_form");
     }
-    modal!(manuscript_status_settings,);
+    if state.settings_dialogs.manuscript_status().is_some() {
+        active.push("manuscript_status_settings");
+    }
     if state.selection_picker_state.is_scene_status_open() {
         active.push("scene_status_picker");
     }

@@ -26,14 +26,15 @@ impl AppState {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let config = self.app.proofreading_config()?;
         let endpoint_cursor = grapheme_count(&config.grammar.language_tool_endpoint);
-        self.grammar_provider_dialog = Some(GrammarProviderDialog {
-            provider: config.grammar.provider,
-            endpoint: config.grammar.language_tool_endpoint,
-            selected: 0,
-            endpoint_cursor,
-            editing_endpoint: false,
-            rules: None,
-        });
+        self.settings_dialogs
+            .set_grammar_provider(GrammarProviderDialog {
+                provider: config.grammar.provider,
+                endpoint: config.grammar.language_tool_endpoint,
+                selected: 0,
+                endpoint_cursor,
+                editing_endpoint: false,
+                rules: None,
+            });
         self.menu_state.close();
         self.message = "Grammar Engine Settings · ↑/↓ choose · ←/→ change engine · Enter edits endpoint · Ctrl+S saves · Esc cancels".into();
         Ok(())
@@ -49,21 +50,22 @@ impl AppState {
         names.extend(config.grammar.rule_overrides.keys().cloned());
         names.sort();
         names.dedup();
-        self.grammar_provider_dialog = Some(GrammarProviderDialog {
-            provider: config.grammar.provider,
-            endpoint: config.grammar.language_tool_endpoint,
-            selected: 0,
-            endpoint_cursor: 0,
-            editing_endpoint: false,
-            rules: Some(GrammarRuleDialog {
-                names,
-                overrides: config.grammar.rule_overrides,
+        self.settings_dialogs
+            .set_grammar_provider(GrammarProviderDialog {
+                provider: config.grammar.provider,
+                endpoint: config.grammar.language_tool_endpoint,
                 selected: 0,
-                filter: String::new(),
-                adding_rule: false,
-                new_rule: String::new(),
-            }),
-        });
+                endpoint_cursor: 0,
+                editing_endpoint: false,
+                rules: Some(GrammarRuleDialog {
+                    names,
+                    overrides: config.grammar.rule_overrides,
+                    selected: 0,
+                    filter: String::new(),
+                    adding_rule: false,
+                    new_rule: String::new(),
+                }),
+            });
         self.menu_state.close();
         self.message = "Grammar Rules · type to filter · Space toggles · Ctrl+N adds an ID · Ctrl+S saves · Esc closes".into();
         Ok(())
@@ -73,7 +75,7 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(mut dialog) = self.grammar_provider_dialog.take() else {
+        let Some(mut dialog) = self.settings_dialogs.take_grammar_provider() else {
             return Ok(());
         };
         if dialog.rules.is_some() {
@@ -147,7 +149,7 @@ impl AppState {
                 }
                 _ => {}
             }
-            self.grammar_provider_dialog = Some(dialog);
+            self.settings_dialogs.set_grammar_provider(dialog);
             return Ok(());
         }
         match key.code {
@@ -193,7 +195,7 @@ impl AppState {
             }
             _ => {}
         }
-        self.grammar_provider_dialog = Some(dialog);
+        self.settings_dialogs.set_grammar_provider(dialog);
         Ok(())
     }
 
@@ -203,7 +205,7 @@ impl AppState {
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let Some(mut dialog) = parent.rules.take() else {
-            self.grammar_provider_dialog = Some(parent);
+            self.settings_dialogs.set_grammar_provider(parent);
             return Ok(());
         };
         if dialog.adding_rule {
@@ -317,13 +319,13 @@ impl AppState {
             }
         }
         parent.rules = Some(dialog);
-        self.grammar_provider_dialog = Some(parent);
+        self.settings_dialogs.set_grammar_provider(parent);
         Ok(())
     }
 }
 
 pub(super) fn draw_grammar_provider_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(dialog) = &s.grammar_provider_dialog else {
+    let Some(dialog) = s.settings_dialogs.grammar_provider() else {
         return;
     };
     if dialog.rules.is_some() {
