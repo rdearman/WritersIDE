@@ -306,6 +306,9 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep processing, suggestion-application, and extraction-proposal regression
   coverage in `story-app/src/tests/processing.rs` so those workflows can be
   selected independently from compilation and project lifecycle tests.
+- Keep analytics and saved-report regression coverage in
+  `story-app/src/tests/analysis.rs`; keep report semantics testable without
+  compiling the crate-root test block.
 - Keep the pending background system-print worker and its completion polling
   behind `PrintExecutionState` in `apps/terminal/src/print_workflow.rs`; do
   not expose the receiver as an `AppState` field.

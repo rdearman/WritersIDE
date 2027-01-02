@@ -685,6 +685,23 @@ def main() -> int:
         errors.append(
             "processing, proposal and knowledge-extraction regressions must remain grouped in story-app tests/processing.rs"
         )
+    analysis_tests = (ROOT / "crates/story-app/src/tests/analysis.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod analysis;" not in story_app_root
+        or "fn analytics_reads_relationships_without_mutating_story_data()"
+        not in analysis_tests
+        or "fn saved_analysis_report_can_be_edited_renamed_and_deleted_safely()"
+        not in analysis_tests
+        or "fn analytics_reads_relationships_without_mutating_story_data()"
+        in story_app_root
+        or "fn saved_analysis_report_can_be_edited_renamed_and_deleted_safely()"
+        in story_app_root
+    ):
+        errors.append(
+            "analytics and saved-report regression tests must remain grouped in story-app tests/analysis.rs"
+        )
     scene_merge_tests = (
         ROOT / "crates/story-app/src/tests/scene_merge.rs"
     ).read_text(encoding="utf-8")

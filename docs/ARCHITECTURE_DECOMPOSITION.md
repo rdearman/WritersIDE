@@ -4483,3 +4483,11 @@ removes another transient document operation from the AppState field list
 without changing split semantics. The production PTY test
 `production_pty_splits_a_scene_through_the_edit_menu_and_persists_both_documents`
 passed after the state move.
+
+### Story-app analysis regression module
+
+Five analytics and saved-report tests were moved unchanged into
+`story-app/src/tests/analysis.rs`, preserving their names and assertions. The
+architecture guard keeps this group outside the crate-root test block. All
+five `cargo test -p story-app tests::analysis::` cases passed; full regression
+qualification remains outstanding.
