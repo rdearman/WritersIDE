@@ -1885,7 +1885,7 @@ fn temporary_marks_navigate_during_session_but_do_not_persist() {
         .execute_legacy_palette_command("mark-set bridge")
         .unwrap();
     assert!(state.message.contains("temporary"));
-    assert_eq!(state.ephemeral_marks.len(), 1);
+    assert_eq!(state.passage_marks.temporary().len(), 1);
     assert!(state.editor.get_buffer(&first_buffer_id).unwrap().dirty);
 
     state.open_scene(second).unwrap();
@@ -1908,7 +1908,7 @@ fn temporary_marks_navigate_during_session_but_do_not_persist() {
     state
         .execute_legacy_palette_command("mark-clear bridge")
         .unwrap();
-    assert!(state.ephemeral_marks.is_empty());
+    assert!(state.passage_marks.temporary_is_empty());
 
     state
         .execute_legacy_palette_command("mark-set bridge")
@@ -1917,7 +1917,7 @@ fn temporary_marks_navigate_during_session_but_do_not_persist() {
         WriterApp::open_project(state.app.project_root()).unwrap(),
         default_bindings(),
     );
-    assert!(reopened.ephemeral_marks.is_empty());
+    assert!(reopened.passage_marks.temporary_is_empty());
     assert!(
         reopened
             .execute_legacy_palette_command("mark-jump bridge")
@@ -4427,8 +4427,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         text_expansion: TextExpansionConfig::default(),
         user_text_expansion: TextExpansionConfig::default(),
         editor_preferences: EditorPreferences::default(),
-        bookmarks: BTreeMap::new(),
-        ephemeral_marks: BTreeMap::new(),
+        passage_marks: PassageMarkState::default(),
         kill_ring_state: KillRingState::default(),
         macro_preview: None,
         find_replace_state: FindReplaceState::default(),
@@ -5409,8 +5408,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         text_expansion: TextExpansionConfig::default(),
         user_text_expansion: TextExpansionConfig::default(),
         editor_preferences: EditorPreferences::default(),
-        bookmarks: BTreeMap::new(),
-        ephemeral_marks: BTreeMap::new(),
+        passage_marks: PassageMarkState::default(),
         kill_ring_state: KillRingState::default(),
         macro_preview: None,
         find_replace_state: FindReplaceState::default(),

@@ -332,3 +332,6 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep AppState collection caches behind cohesive owners. Consumers should use
   read-only projections; cache mutations should be semantic owner operations
   keyed by stable identity, not direct row edits from unrelated workflows.
+- Keep persistent manuscript passage bookmarks separate from session-only
+  marks behind `PassageMarkState`; preserve the existing editor-tools file
+  format and never serialize temporary marks.

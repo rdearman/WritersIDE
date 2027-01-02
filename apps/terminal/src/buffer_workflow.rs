@@ -533,7 +533,7 @@ impl AppState {
             if quote.is_empty() {
                 return Err("bookmark a non-empty selection or current line".into());
             }
-            state.bookmarks.insert(
+            state.passage_marks.insert_saved(
                 name.to_owned(),
                 EditorBookmark {
                     scene_id,
@@ -545,7 +545,8 @@ impl AppState {
             state.message = format!("Saved manuscript bookmark {name}");
         } else if cmd == "manuscript-bookmark-list" {
             state.message = state
-                .bookmarks
+                .passage_marks
+                .saved()
                 .iter()
                 .map(|(name, bookmark)| {
                     format!(
@@ -558,8 +559,8 @@ impl AppState {
                 .join(" | ");
         } else if let Some(name) = cmd.strip_prefix("manuscript-bookmark-jump ") {
             let bookmark = state
-                .bookmarks
-                .get(name.trim())
+                .passage_marks
+                .saved_mark(name.trim())
                 .ok_or("unknown manuscript bookmark")?
                 .clone();
             let buffer_id = format!("scene:{}", bookmark.scene_id);
@@ -621,7 +622,7 @@ impl AppState {
                 let offset = editor_position_byte(buffer.lines(), state.cursor.0, 0);
                 (offset, buffer.lines()[state.cursor.0].clone())
             };
-            state.ephemeral_marks.insert(
+            state.passage_marks.insert_temporary(
                 name.to_owned(),
                 EditorBookmark {
                     scene_id,
@@ -633,7 +634,8 @@ impl AppState {
                 format!("Set temporary mark {name}; it lasts for this terminal session");
         } else if cmd == "mark-list" {
             let marks = state
-                .ephemeral_marks
+                .passage_marks
+                .temporary()
                 .iter()
                 .map(|(name, mark)| {
                     format!(
@@ -656,8 +658,8 @@ impl AppState {
         } else if let Some(name) = cmd.strip_prefix("mark-jump ") {
             let name = name.trim();
             let mark = state
-                .ephemeral_marks
-                .get(name)
+                .passage_marks
+                .temporary_mark(name)
                 .ok_or("unknown temporary mark in this terminal session")?
                 .clone();
             let buffer_id = format!("scene:{}", mark.scene_id);
@@ -694,7 +696,7 @@ impl AppState {
             state.message = format!("Jumped to temporary mark {name}");
         } else if let Some(name) = cmd.strip_prefix("mark-clear ") {
             let name = name.trim();
-            if state.ephemeral_marks.remove(name).is_none() {
+            if state.passage_marks.remove_temporary(name).is_none() {
                 return Err("unknown temporary mark in this terminal session".into());
             }
             state.message = format!("Cleared temporary mark {name}");

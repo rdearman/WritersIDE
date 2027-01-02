@@ -4535,3 +4535,22 @@ workflows from mutating cached row details. The architecture guard rejects raw
 `scenes` and `removed_scene_rows` fields on AppState, and the access inventory
 records the new owner. Focused terminal verification is recorded with the
 implementation commit; this extraction is not a full regression qualification.
+
+
+### Passage bookmark and temporary-mark ownership
+
+Named persistent passage bookmarks and session-only marks now live in
+`PassageMarkState`. It provides read-only access for listing/jumping and
+separate insert/remove operations for the two lifetimes. `EditorToolsFile`
+remains the serialization DTO: only persistent bookmarks are written to the
+existing project-local JSON format, while temporary marks are recreated empty
+for each terminal session. The AppState inventory and guard enforce this
+boundary. Existing persistence, scene-move and CRLF workflow tests are retained.
+
+Focused passage-mark verification on this checkpoint:
+`CARGO_BUILD_JOBS=1 cargo test -p writers-ide-terminal bookmarks`,
+`CARGO_BUILD_JOBS=1 cargo test -p writers-ide-terminal named_manuscript_bookmark`,
+and `CARGO_BUILD_JOBS=1 cargo test -p writers-ide-terminal temporary_marks` all
+passed. These confirm CRLF/unopened-document resolution, persistent bookmark
+survival across restart and scene movement, and non-persistence of temporary
+marks. They are focused workflow tests, not T4 qualification.

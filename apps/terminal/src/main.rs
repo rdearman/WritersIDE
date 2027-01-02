@@ -292,7 +292,9 @@ mod pane_layout_rendering;
 mod pane_layout_workflow;
 use pane_layout_rendering::draw_window_layout_picker_overlay;
 mod pane_layout_state;
+mod passage_mark_state;
 use pane_layout_state::PaneLayoutState;
+use passage_mark_state::PassageMarkState;
 mod pane_navigation_state;
 use pane_navigation_state::{PaneNavigationState, WindowLayoutPickerState};
 mod pane_management;
@@ -1115,8 +1117,7 @@ struct AppState {
     text_expansion: TextExpansionConfig,
     user_text_expansion: TextExpansionConfig,
     editor_preferences: EditorPreferences,
-    bookmarks: BTreeMap<String, EditorBookmark>,
-    ephemeral_marks: BTreeMap<String, EditorBookmark>,
+    passage_marks: PassageMarkState,
     kill_ring_state: KillRingState,
     macro_preview: Option<MacroPreview>,
     snippet_preview: Option<SnippetPreview>,
@@ -5320,8 +5321,7 @@ impl AppState {
             text_expansion,
             user_text_expansion,
             editor_preferences,
-            bookmarks: tools.bookmarks,
-            ephemeral_marks: BTreeMap::new(),
+            passage_marks: PassageMarkState::from_saved(tools.bookmarks),
             kill_ring_state: KillRingState::from_entries(tools.kill_ring),
             macro_preview: None,
             find_replace_state: FindReplaceState::default(),
@@ -5365,7 +5365,7 @@ impl AppState {
             macros: self.macros.clone(),
             command_macros: self.command_macros.clone(),
             recording_command_macro: self.recording_command_macro.clone(),
-            bookmarks: self.bookmarks.clone(),
+            bookmarks: self.passage_marks.saved().clone(),
             kill_ring: self.kill_ring_state.entries().to_vec(),
         })?;
         let mut temporary = tempfile::NamedTempFile::new_in(&directory)?;

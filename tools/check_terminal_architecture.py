@@ -837,6 +837,22 @@ def main() -> int:
             "AppState scene rows must stay behind SceneProjectionState with read-only projections and semantic updates"
         )
 
+    passage_mark_state = (ROOT / "apps/terminal/src/passage_mark_state.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        app_state is None
+        or re.search(r"^\s+(?:bookmarks|ephemeral_marks)\s*:", app_state.group("body"), re.MULTILINE)
+        or not re.search(r"^\s+passage_marks\s*:\s*PassageMarkState", app_state.group("body"), re.MULTILINE)
+        or not all(
+            item in passage_mark_state
+            for item in ("struct PassageMarkState", "fn saved(", "fn saved_mark(", "fn insert_saved(", "fn temporary(", "fn temporary_mark(", "fn insert_temporary(", "fn remove_temporary(")
+        )
+    ):
+        errors.append(
+            "AppState passage bookmarks and temporary marks must remain behind PassageMarkState"
+        )
+
     ratios = re.search(
         r"struct\s+PaneLayoutRatios\s*\{(?P<body>.*?)\n\}",
         pane_layout_state,
