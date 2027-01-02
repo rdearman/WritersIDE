@@ -605,6 +605,19 @@ def main() -> int:
         errors.append(
             "scene split/merge persistence regressions must remain grouped in tests/scene_merge.rs"
         )
+    project_model_tests = (
+        ROOT / "crates/story-app/src/tests/project_model.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod project_model;" not in story_app_test_module
+        or "fn chronology_is_disabled_by_default_and_preferences_survive_reopen_and_relocation()"
+        not in project_model_tests
+        or "fn chronology_is_disabled_by_default_and_preferences_survive_reopen_and_relocation()"
+        in story_app_test_module
+    ):
+        errors.append(
+            "project chronology, configuration and continuous-manuscript regressions must remain in tests/project_model.rs"
+        )
 
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(
         encoding="utf-8"

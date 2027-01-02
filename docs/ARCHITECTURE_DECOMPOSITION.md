@@ -4406,3 +4406,10 @@ read-only/in-place restore were moved unchanged into the existing
 `story-app/src/tests/project_history.rs`. The focused archived-scene and
 restore-preview journeys passed under `tests::project_history`; the guard now
 checks that the restore-preview case stays outside `lib.rs`.
+
+The contiguous chronology, project-language and template persistence tests,
+plus continuous-manuscript source-order tests, now live in
+`story-app/src/tests/project_model.rs`. The focused chronology-preference and
+continuous-source-order tests passed under `tests::project_model`. Test names
+and assertions were retained; the architecture guard checks that the
+representative chronology test stays out of the crate-root test block.
