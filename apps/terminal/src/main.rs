@@ -120,7 +120,9 @@ use story_document::spelling::{
     load_project_dictionary as load_project_spelling_dictionary,
     suggestions as spelling_suggestions,
 };
-use story_plugin_host::{PermissionRequest, PluginHost};
+#[cfg(test)]
+use story_plugin_host::PermissionRequest;
+use story_plugin_host::PluginHost;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 use workspace_preferences::{
@@ -347,7 +349,11 @@ mod pointer_interaction;
 use pointer_interaction::handle_author_mouse;
 mod pane_rendering;
 use pane_rendering::pane_frame;
+mod plugin_command_ui_state;
 mod plugin_commands;
+use plugin_command_ui_state::{
+    PluginCommandChoice, PluginCommandUiState, PluginParameterDialog, PluginShortcutDialog,
+};
 #[cfg(test)]
 use plugin_commands::plugin_permission_review_message;
 mod plugin_configuration;
@@ -982,11 +988,7 @@ struct AppState {
     file_browser: Option<FileBrowserState>,
     grammar_worker: Option<GrammarBackgroundWorker>,
     plugin_host: Option<PluginHost>,
-    plugin_host_error: Option<String>,
-    plugin_permission_review: Option<PluginPermissionReview>,
-    plugin_command_choices: Vec<PluginCommandChoice>,
-    plugin_parameter_dialog: Option<PluginParameterDialog>,
-    plugin_shortcut_dialog: Option<PluginShortcutDialog>,
+    plugin_command_ui: PluginCommandUiState,
     plugin_proposal_state: PluginProposalState,
     pending_plugin_run: Option<PendingPluginInvocation>,
 }
@@ -1624,28 +1626,6 @@ struct HelpPanel {
     scroll: usize,
 }
 
-#[derive(Clone, Debug)]
-struct PluginPermissionReview {
-    plugin_id: String,
-    permissions: Vec<PermissionRequest>,
-    approved: BTreeSet<PermissionRequest>,
-    trust_unsandboxed: bool,
-    selected: usize,
-}
-
-#[derive(Clone, Debug)]
-struct PluginCommandChoice {
-    plugin_id: String,
-    command_id: String,
-    label: String,
-    context: String,
-    menu: Option<String>,
-    parameters: Vec<story_plugin_host::PluginParameter>,
-    requires: Vec<String>,
-    terminal_access: bool,
-    shortcuts: Vec<String>,
-}
-
 fn parse_plugin_custom_metadata_owner(
     kind: &str,
     identity: &str,
@@ -1659,24 +1639,6 @@ fn parse_plugin_custom_metadata_owner(
         "character" => story_core::CustomFieldOwner::Character(story_core::CharacterId(identity)),
         _ => return Err("unsupported custom metadata owner kind".into()),
     })
-}
-
-#[derive(Clone, Debug)]
-struct PluginParameterDialog {
-    choice: PluginCommandChoice,
-    values: Vec<serde_json::Value>,
-    selected: usize,
-    edit_buffer: Option<String>,
-    configure: bool,
-    local_ai_model: bool,
-}
-
-#[derive(Clone, Debug)]
-struct PluginShortcutDialog {
-    plugin_id: String,
-    choices: Vec<PluginCommandChoice>,
-    selected: usize,
-    capturing: bool,
 }
 
 const COMPILE_CONFIGURATION_PRESETS: &[(&str, &str)] = &[
@@ -4935,11 +4897,7 @@ impl AppState {
             file_browser: None,
             grammar_worker: None,
             plugin_host,
-            plugin_host_error,
-            plugin_permission_review: None,
-            plugin_command_choices: Vec::new(),
-            plugin_parameter_dialog: None,
-            plugin_shortcut_dialog: None,
+            plugin_command_ui: PluginCommandUiState::with_host_error(plugin_host_error),
             plugin_proposal_state: PluginProposalState::default(),
             pending_plugin_run: None,
             function_bindings,
@@ -10189,10 +10147,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         && s.menu_state.is_closed()
         && let Some(choice) = s.plugin_command_for_shortcut(k)
     {
-        s.plugin_command_choices = vec![choice];
+        s.plugin_command_ui.set_command_choices(vec![choice]);
         s.help_panel = Some(HelpPanel {
             title: "Plugin Commands".into(),
-            lines: vec![s.plugin_command_choices[0].label.clone()],
+            lines: vec![s.plugin_command_ui.command_choices()[0].label.clone()],
             scroll: 0,
         });
         s.handle_plugin_command_picker_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))?;

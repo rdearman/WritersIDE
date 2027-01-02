@@ -92,14 +92,16 @@ impl AppState {
             .collect()
     }
     pub(super) fn open_plugin_command_picker(&mut self) {
-        self.plugin_parameter_dialog = None;
-        self.plugin_command_choices = self.available_plugin_command_choices("");
+        self.plugin_command_ui.clear_parameter_dialog();
+        self.plugin_command_ui
+            .set_command_choices(self.available_plugin_command_choices(""));
         self.help_panel = Some(HelpPanel {
             title: "Plugin Commands".into(),
-            lines: if self.plugin_command_choices.is_empty() {
+            lines: if self.plugin_command_ui.command_choices().is_empty() {
                 vec!["No enabled plugin commands are available in this context".into()]
             } else {
-                self.plugin_command_choices
+                self.plugin_command_ui
+                    .command_choices()
                     .iter()
                     .map(|choice| choice.label.clone())
                     .collect()
@@ -113,7 +115,8 @@ impl AppState {
         choice: PluginCommandChoice,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.command_palette_state.close();
-        self.plugin_command_choices = vec![choice.clone()];
+        self.plugin_command_ui
+            .set_command_choices(vec![choice.clone()]);
         self.help_panel = Some(HelpPanel {
             title: "Plugin Commands".into(),
             lines: vec![choice.label],
@@ -173,11 +176,11 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let count = self.plugin_command_choices.len();
+        let count = self.plugin_command_ui.command_choices().len();
         match key.code {
             KeyCode::Esc => {
                 self.help_panel = None;
-                self.plugin_command_choices.clear();
+                self.plugin_command_ui.clear_command_choices();
                 self.message =
                     "Plugin command selection cancelled · authoring focus restored".into();
             }
@@ -193,7 +196,8 @@ impl AppState {
             KeyCode::Enter if count > 0 => {
                 let selected = self.help_panel.as_ref().map_or(0, |panel| panel.scroll);
                 let choice = self
-                    .plugin_command_choices
+                    .plugin_command_ui
+                    .command_choices()
                     .get(selected)
                     .cloned()
                     .ok_or("selected plugin command is no longer available")?;
@@ -298,14 +302,15 @@ impl AppState {
                                 })
                         })
                         .collect();
-                    self.plugin_parameter_dialog = Some(PluginParameterDialog {
-                        choice,
-                        values,
-                        selected: 0,
-                        edit_buffer: None,
-                        configure: false,
-                        local_ai_model: false,
-                    });
+                    self.plugin_command_ui
+                        .set_parameter_dialog(PluginParameterDialog {
+                            choice,
+                            values,
+                            selected: 0,
+                            edit_buffer: None,
+                            configure: false,
+                            local_ai_model: false,
+                        });
                     self.refresh_plugin_parameter_panel();
                 }
             }

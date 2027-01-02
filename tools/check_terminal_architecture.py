@@ -233,6 +233,53 @@ def main() -> int:
             "pending plugin proposals and author-review lifecycle must remain behind PluginProposalState accessors"
         )
 
+    plugin_command_ui_state = (
+        ROOT / "apps/terminal/src/plugin_command_ui_state.rs"
+    ).read_text(encoding="utf-8")
+    plugin_command_ui_owner = re.search(
+        r"struct PluginCommandUiState\s*\{(?P<body>.*?)\n\}",
+        plugin_command_ui_state,
+        re.DOTALL,
+    )
+    if (
+        analytics_app_state is None
+        or "plugin_command_ui: PluginCommandUiState"
+        not in analytics_app_state.group("body")
+        or re.search(
+            r"^\s{4}plugin_(?:host_error|permission_review|command_choices|"
+            r"parameter_dialog|shortcut_dialog)\s*:",
+            analytics_app_state.group("body"),
+            re.MULTILINE,
+        )
+        or plugin_command_ui_owner is None
+        or re.search(
+            r"pub\(super\)\s+(?:host_error|permission_review|command_choices|"
+            r"parameter_dialog|shortcut_dialog)\s*:",
+            plugin_command_ui_owner.group("body"),
+        )
+        or not all(
+            operation in plugin_command_ui_state
+            for operation in (
+                "struct PluginCommandUiState",
+                "fn host_error(",
+                "fn permission_review(",
+                "fn take_permission_review(",
+                "fn set_permission_review(",
+                "fn command_choices(",
+                "fn set_command_choices(",
+                "fn parameter_dialog(",
+                "fn take_parameter_dialog(",
+                "fn set_parameter_dialog(",
+                "fn shortcut_dialog(",
+                "fn take_shortcut_dialog(",
+                "fn set_shortcut_dialog(",
+            )
+        )
+    ):
+        errors.append(
+            "plugin command, configuration, and permission dialogue state must remain behind PluginCommandUiState"
+        )
+
     for path in rust_files:
         relative = path.relative_to(ROOT).as_posix()
         lines = path.read_text(encoding="utf-8").splitlines()

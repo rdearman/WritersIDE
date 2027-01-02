@@ -283,7 +283,7 @@ reason = "Read the selected passage to count its words"
     state
         .handle_plugin_manager_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
-    assert!(state.plugin_permission_review.is_some());
+    assert!(state.plugin_command_ui.permission_review().is_some());
     state
         .handle_plugin_manager_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -345,8 +345,8 @@ reason = "Read the selected passage to count its words"
             .title
             .starts_with("Plugin Parameters")
     );
-    assert!(state.plugin_parameter_dialog.is_some());
-    state.plugin_parameter_dialog = None;
+    assert!(state.plugin_command_ui.parameter_dialog().is_some());
+    state.plugin_command_ui.clear_parameter_dialog();
     state.open_plugin_manager();
     state
         .handle_plugin_manager_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE))
@@ -452,13 +452,13 @@ reason = "Read the selected passage to count its words"
             .starts_with("Plugin Parameters"),
         "a palette-selected plugin command should enter the shared parameter workflow"
     );
-    state.plugin_parameter_dialog = None;
+    state.plugin_command_ui.clear_parameter_dialog();
     state.help_panel = None;
     state.open_plugin_command_picker();
     assert_eq!(state.help_panel.as_ref().unwrap().title, "Plugin Commands");
-    assert_eq!(state.plugin_command_choices.len(), 2);
+    assert_eq!(state.plugin_command_ui.command_choices().len(), 2);
     assert!(
-        state.plugin_command_choices[0]
+        state.plugin_command_ui.command_choices()[0]
             .label
             .contains("Plugin Information")
     );

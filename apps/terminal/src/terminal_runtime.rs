@@ -660,8 +660,11 @@ pub(super) fn run(
                                             Some(launch_external_plugin_worker(host, prepared));
                                         s.message = "Plugin command running · continue authoring · Esc cancels".into();
                                     } else {
-                                        s.message =
-                                            s.plugin_host_error.clone().unwrap_or_else(|| {
+                                        s.message = s
+                                            .plugin_command_ui
+                                            .host_error()
+                                            .map(str::to_owned)
+                                            .unwrap_or_else(|| {
                                                 "Plugin host became unavailable".into()
                                             });
                                     }

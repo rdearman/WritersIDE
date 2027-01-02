@@ -203,8 +203,9 @@ pub(super) fn prepare_external_plugin_invocation(
     let captured_buffer = capture_plugin_buffer(state, &request)?;
     let host = state.plugin_host.as_ref().ok_or_else(|| {
         state
-            .plugin_host_error
-            .clone()
+            .plugin_command_ui
+            .host_error()
+            .map(str::to_owned)
             .unwrap_or_else(|| "Plugin host is unavailable".into())
     })?;
     let trusted_unsandboxed = host

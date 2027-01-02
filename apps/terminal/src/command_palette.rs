@@ -280,7 +280,8 @@ pub(super) fn handle_command_palette_key(
                 .cloned()
             {
                 s.command_palette_state.close();
-                s.plugin_command_choices = vec![choice.clone()];
+                s.plugin_command_ui
+                    .set_command_choices(vec![choice.clone()]);
                 s.help_panel = Some(HelpPanel {
                     title: "Plugin Commands".into(),
                     lines: vec![choice.label],

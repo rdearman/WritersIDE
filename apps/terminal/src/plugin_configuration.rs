@@ -16,8 +16,9 @@ impl AppState {
     pub(super) fn open_plugin_configuration(&mut self, plugin_id: &str) {
         let Some(host) = self.plugin_host.as_ref() else {
             self.message = self
-                .plugin_host_error
-                .clone()
+                .plugin_command_ui
+                .host_error()
+                .map(str::to_owned)
                 .unwrap_or_else(|| "Plugin host is unavailable".into());
             return;
         };
@@ -131,31 +132,33 @@ impl AppState {
             values.push(default);
         }
         let name = plugin.manifest.plugin.name.clone();
-        self.plugin_parameter_dialog = Some(PluginParameterDialog {
-            choice: PluginCommandChoice {
-                plugin_id: plugin_id.to_owned(),
-                command_id: String::new(),
-                label: name,
-                context: String::new(),
-                menu: None,
-                parameters,
-                requires: Vec::new(),
-                terminal_access: false,
-                shortcuts: Vec::new(),
-            },
-            values,
-            selected: 0,
-            edit_buffer: None,
-            configure: true,
-            local_ai_model: false,
-        });
+        self.plugin_command_ui
+            .set_parameter_dialog(PluginParameterDialog {
+                choice: PluginCommandChoice {
+                    plugin_id: plugin_id.to_owned(),
+                    command_id: String::new(),
+                    label: name,
+                    context: String::new(),
+                    menu: None,
+                    parameters,
+                    requires: Vec::new(),
+                    terminal_access: false,
+                    shortcuts: Vec::new(),
+                },
+                values,
+                selected: 0,
+                edit_buffer: None,
+                configure: true,
+                local_ai_model: false,
+            });
         self.refresh_plugin_parameter_panel();
     }
     pub(super) fn open_plugin_shortcuts(&mut self, plugin_id: &str) {
         let Some(host) = self.plugin_host.as_ref() else {
             self.message = self
-                .plugin_host_error
-                .clone()
+                .plugin_command_ui
+                .host_error()
+                .map(str::to_owned)
                 .unwrap_or_else(|| "Plugin host is unavailable".into());
             return;
         };
@@ -191,16 +194,17 @@ impl AppState {
                     .unwrap_or_else(|| command.default_shortcuts.clone()),
             })
             .collect();
-        self.plugin_shortcut_dialog = Some(PluginShortcutDialog {
-            plugin_id: plugin_id.to_owned(),
-            choices,
-            selected: 0,
-            capturing: false,
-        });
+        self.plugin_command_ui
+            .set_shortcut_dialog(PluginShortcutDialog {
+                plugin_id: plugin_id.to_owned(),
+                choices,
+                selected: 0,
+                capturing: false,
+            });
         self.refresh_plugin_shortcut_panel();
     }
     pub(super) fn refresh_plugin_shortcut_panel(&mut self) {
-        let Some(dialog) = self.plugin_shortcut_dialog.as_ref() else {
+        let Some(dialog) = self.plugin_command_ui.shortcut_dialog() else {
             return;
         };
         let shortcuts = self
@@ -303,7 +307,7 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(mut dialog) = self.plugin_shortcut_dialog.take() else {
+        let Some(mut dialog) = self.plugin_command_ui.take_shortcut_dialog() else {
             return Ok(());
         };
         if dialog.capturing {
@@ -343,7 +347,7 @@ impl AppState {
                     dialog.capturing = false;
                 }
             }
-            self.plugin_shortcut_dialog = Some(dialog);
+            self.plugin_command_ui.set_shortcut_dialog(dialog);
             self.refresh_plugin_shortcut_panel();
             if let Some(message) = feedback {
                 self.message = message;
@@ -352,7 +356,7 @@ impl AppState {
         }
         match key.code {
             KeyCode::Esc => {
-                self.plugin_shortcut_dialog = None;
+                self.plugin_command_ui.clear_shortcut_dialog();
                 self.open_plugin_manager();
             }
             KeyCode::Up => dialog.selected = dialog.selected.saturating_sub(1),
@@ -369,7 +373,7 @@ impl AppState {
             }
             _ => {}
         }
-        self.plugin_shortcut_dialog = Some(dialog);
+        self.plugin_command_ui.set_shortcut_dialog(dialog);
         self.refresh_plugin_shortcut_panel();
         Ok(())
     }
@@ -388,11 +392,11 @@ impl AppState {
             terminal_access: choice.terminal_access,
         });
         self.help_panel = None;
-        self.plugin_command_choices.clear();
-        self.plugin_parameter_dialog = None;
+        self.plugin_command_ui.clear_command_choices();
+        self.plugin_command_ui.clear_parameter_dialog();
     }
     pub(super) fn refresh_plugin_parameter_panel(&mut self) {
-        let Some(dialog) = self.plugin_parameter_dialog.as_ref() else {
+        let Some(dialog) = self.plugin_command_ui.parameter_dialog() else {
             return;
         };
         let mut lines = dialog
@@ -457,7 +461,7 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(mut dialog) = self.plugin_parameter_dialog.take() else {
+        let Some(mut dialog) = self.plugin_command_ui.take_parameter_dialog() else {
             return Ok(());
         };
         if let Some(buffer) = dialog.edit_buffer.as_mut() {
@@ -518,14 +522,14 @@ impl AppState {
                 }
                 _ => {}
             }
-            self.plugin_parameter_dialog = Some(dialog);
+            self.plugin_command_ui.set_parameter_dialog(dialog);
             self.refresh_plugin_parameter_panel();
             return Ok(());
         }
         let parameter_count = dialog.choice.parameters.len();
         match key.code {
             KeyCode::Esc => {
-                self.plugin_command_choices.clear();
+                self.plugin_command_ui.clear_command_choices();
                 self.help_panel = None;
                 self.message = "Plugin command cancelled · authoring focus restored".into();
                 return Ok(());
@@ -600,7 +604,7 @@ impl AppState {
                         && (value.is_null() || value.as_str().is_some_and(str::is_empty))
                     {
                         self.message = format!("Enter a value for {}", parameter.label);
-                        self.plugin_parameter_dialog = Some(dialog);
+                        self.plugin_command_ui.set_parameter_dialog(dialog);
                         self.refresh_plugin_parameter_panel();
                         return Ok(());
                     }
@@ -620,7 +624,7 @@ impl AppState {
                         .ok_or("Plugin host became unavailable")?
                         .set_local_ai_model(model);
                     self.help_panel = None;
-                    self.plugin_parameter_dialog = None;
+                    self.plugin_command_ui.clear_parameter_dialog();
                     self.message = match result {
                         Ok(()) => "Saved WIDE local AI model preference".into(),
                         Err(error) => format!("Local AI model preference was not saved: {error}"),
@@ -633,7 +637,7 @@ impl AppState {
                         .ok_or("Plugin host became unavailable")?
                         .set_configuration(&dialog.choice.plugin_id, configuration);
                     self.help_panel = None;
-                    self.plugin_parameter_dialog = None;
+                    self.plugin_command_ui.clear_parameter_dialog();
                     self.message = match result {
                         Ok(()) => format!("Saved configuration for {}", dialog.choice.label),
                         Err(error) => format!("Plugin configuration was not saved: {error}"),
@@ -645,7 +649,7 @@ impl AppState {
             }
             _ => {}
         }
-        self.plugin_parameter_dialog = Some(dialog);
+        self.plugin_command_ui.set_parameter_dialog(dialog);
         self.refresh_plugin_parameter_panel();
         Ok(())
     }
@@ -655,31 +659,32 @@ impl AppState {
             .as_ref()
             .and_then(PluginHost::local_ai_model)
             .map(str::to_owned);
-        self.plugin_parameter_dialog = Some(PluginParameterDialog {
-            choice: PluginCommandChoice {
-                plugin_id: String::new(),
-                command_id: String::new(),
-                label: "WIDE local AI model".into(),
-                context: String::new(),
-                menu: None,
-                parameters: vec![story_plugin_host::PluginParameter {
-                    id: "model".into(),
-                    label: "Local Ollama model".into(),
-                    kind: story_plugin_host::ParameterKind::Text,
-                    required: false,
-                    default: None,
-                    choices: Vec::new(),
-                }],
-                requires: Vec::new(),
-                terminal_access: false,
-                shortcuts: Vec::new(),
-            },
-            values: vec![current.map_or(serde_json::Value::Null, serde_json::Value::String)],
-            selected: 0,
-            edit_buffer: None,
-            configure: true,
-            local_ai_model: true,
-        });
+        self.plugin_command_ui
+            .set_parameter_dialog(PluginParameterDialog {
+                choice: PluginCommandChoice {
+                    plugin_id: String::new(),
+                    command_id: String::new(),
+                    label: "WIDE local AI model".into(),
+                    context: String::new(),
+                    menu: None,
+                    parameters: vec![story_plugin_host::PluginParameter {
+                        id: "model".into(),
+                        label: "Local Ollama model".into(),
+                        kind: story_plugin_host::ParameterKind::Text,
+                        required: false,
+                        default: None,
+                        choices: Vec::new(),
+                    }],
+                    requires: Vec::new(),
+                    terminal_access: false,
+                    shortcuts: Vec::new(),
+                },
+                values: vec![current.map_or(serde_json::Value::Null, serde_json::Value::String)],
+                selected: 0,
+                edit_buffer: None,
+                configure: true,
+                local_ai_model: true,
+            });
         self.help_panel = Some(HelpPanel {
             title: "Local AI Model".into(),
             lines: Vec::new(),

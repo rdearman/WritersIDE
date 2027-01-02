@@ -5043,3 +5043,14 @@ the owner. Fourteen focused plugin unit tests passed. The filtered package test
 also started production PTY plugin workflows; one missing-runtime journey
 reported `FAILED` before that run stopped producing output, so the production
 PTY subset is not claimed as passed and remains for focused diagnosis.
+
+### Plugin command and configuration dialogue ownership
+
+Plugin host failure details, permission review, command selection, parameter
+configuration, and shortcut assignment now share `PluginCommandUiState`.
+`AppState` retains the plugin host service but no longer owns five separate
+plugin UI lifecycle fields. Call sites use explicit typed state operations,
+and the architecture guard prevents those raw slots from returning to the
+composition state. The terminal crate compiled and all fourteen filtered
+plugin unit tests passed; no production PTY pass is claimed by that filtered
+unit-test run.

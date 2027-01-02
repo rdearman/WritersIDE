@@ -3,7 +3,7 @@
 //! Plugin installation and execution remain owned by the plugin host; this
 //! module owns terminal-facing management and review flows.
 
-use crate::{AppState, HelpPanel, PluginPermissionReview};
+use crate::{AppState, HelpPanel, plugin_command_ui_state::PluginPermissionReview};
 use crossterm::event::{KeyCode, KeyEvent};
 use std::collections::BTreeSet;
 
@@ -11,8 +11,9 @@ impl AppState {
     pub(super) fn open_plugin_manager(&mut self) {
         let Some(host) = self.plugin_host.as_ref() else {
             self.message = self
-                .plugin_host_error
-                .clone()
+                .plugin_command_ui
+                .host_error()
+                .map(str::to_owned)
                 .unwrap_or_else(|| "Plugin host is unavailable".into());
             return;
         };
@@ -65,7 +66,7 @@ impl AppState {
             lines,
             scroll: 0,
         });
-        self.plugin_permission_review = None;
+        self.plugin_command_ui.clear_permission_review();
         self.message =
             "Plugin Manager · ↑/↓ · Enter enable/review · U remove · V revoke · Esc close".into();
     }
@@ -73,10 +74,10 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(review) = self.plugin_permission_review.as_mut() {
+        if let Some(review) = self.plugin_command_ui.permission_review_mut() {
             match key.code {
                 KeyCode::Esc => {
-                    self.plugin_permission_review = None;
+                    self.plugin_command_ui.clear_permission_review();
                     self.open_plugin_manager();
                 }
                 KeyCode::Up => {
@@ -104,13 +105,14 @@ impl AppState {
                 }
                 KeyCode::Enter => {
                     let review = self
-                        .plugin_permission_review
-                        .take()
+                        .plugin_command_ui
+                        .take_permission_review()
                         .ok_or("permission review closed")?;
                     let Some(host) = self.plugin_host.as_mut() else {
                         self.message = self
-                            .plugin_host_error
-                            .clone()
+                            .plugin_command_ui
+                            .host_error()
+                            .map(str::to_owned)
                             .unwrap_or_else(|| "Plugin host is unavailable".into());
                         self.help_panel = None;
                         return Ok(());
@@ -272,13 +274,14 @@ impl AppState {
                     }
                     self.open_plugin_manager();
                 } else {
-                    self.plugin_permission_review = Some(PluginPermissionReview {
-                        plugin_id: plugin_id.clone(),
-                        permissions,
-                        approved: BTreeSet::new(),
-                        trust_unsandboxed: false,
-                        selected: 0,
-                    });
+                    self.plugin_command_ui
+                        .set_permission_review(PluginPermissionReview {
+                            plugin_id: plugin_id.clone(),
+                            permissions,
+                            approved: BTreeSet::new(),
+                            trust_unsandboxed: false,
+                            selected: 0,
+                        });
                     self.refresh_plugin_permission_panel();
                 }
             }
@@ -287,7 +290,7 @@ impl AppState {
         Ok(())
     }
     pub(super) fn refresh_plugin_permission_panel(&mut self) {
-        let Some(review) = self.plugin_permission_review.as_ref() else {
+        let Some(review) = self.plugin_command_ui.permission_review() else {
             return;
         };
         let mut lines = review
