@@ -5134,6 +5134,15 @@ history tables and invoke the same mixed-order and word-budget helpers. The
 storage root shed the 516-line lifecycle block; `cargo check -p story-storage`
 and the mixed outline group/ungroup persistence regression passed.
 
+### Story-storage structural duplication
+
+The structural subtree duplication transaction now lives in
+`outline_duplication.rs`, alongside the mixed-ordering operations it uses.
+This keeps file staging/cleanup, fresh identity assignment, descendant copy,
+metadata transfer, and batch history in one operation module. `ProjectStore`
+method signatures and persisted representation are unchanged. Storage check
+passed, along with focused structural-subtree and Scene duplication tests.
+
 ### Story-app test ownership
 
 The remaining ten broad application integration tests have been moved from the

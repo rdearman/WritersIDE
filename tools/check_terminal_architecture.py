@@ -973,6 +973,18 @@ def main() -> int:
             "atomic outline group lifecycle belongs to story-storage's outline_grouping module"
         )
 
+    outline_duplication = (
+        ROOT / "crates/story-storage/src/outline_duplication.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod outline_duplication;" not in storage_root
+        or "pub fn duplicate_structural_node(" in storage_root
+        or "pub fn duplicate_structural_node(" not in outline_duplication
+    ):
+        errors.append(
+            "transactional structural subtree duplication belongs to story-storage's outline_duplication module"
+        )
+
     find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
         encoding="utf-8"
     )
