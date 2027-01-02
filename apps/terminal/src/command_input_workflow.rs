@@ -115,7 +115,7 @@ impl AppState {
                         .into();
                 return Ok(());
             }
-            let Some(pending) = self.pending_scene_split.take() else {
+            let Some(pending) = self.scene_split.take() else {
                 self.message = "Scene split cancelled · no pending document operation".into();
                 return Ok(());
             };
@@ -130,7 +130,7 @@ impl AppState {
             let (created, prefix_hash, _suffix_hash) = match result {
                 Ok(result) => result,
                 Err(error) => {
-                    self.pending_scene_split = Some(pending);
+                    self.scene_split.start(pending);
                     self.mode = Some('S');
                     self.prompt = cmd;
                     self.prompt_cursor = self.prompt.len();

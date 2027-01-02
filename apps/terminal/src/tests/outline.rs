@@ -6383,7 +6383,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         hidden_command_prefix_len: None,
         message: String::new(),
         help_panel: None,
-        pending_scene_split: None,
+        scene_split: SceneSplitState::default(),
         pending_semantic_index_entry: None,
         pending_publication_replacement: None,
         pending_book_publication_field: None,

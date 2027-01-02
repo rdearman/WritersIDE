@@ -303,6 +303,24 @@ def main() -> int:
         errors.append(
             "one-shot return context from an outline-opened manuscript must remain behind OutlineReturnState"
         )
+    manuscript_structure = (
+        ROOT / "apps/terminal/src/manuscript_structure_edit_workflow.rs"
+    ).read_text(encoding="utf-8")
+    if app_state is None or re.search(
+        r"^\s{4}pending_scene_split\s*:", app_state.group("body"), re.MULTILINE
+    ) or not all(
+        item in manuscript_structure
+        for item in (
+            "struct SceneSplitState",
+            "struct PendingSceneSplit",
+            "fn start(",
+            "fn take(",
+            "fn clear(",
+        )
+    ):
+        errors.append(
+            "pending scene-split source snapshot must remain behind SceneSplitState in manuscript_structure_edit_workflow"
+        )
 
     story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(encoding="utf-8")
     outline_operations = (

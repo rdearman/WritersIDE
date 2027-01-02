@@ -310,5 +310,8 @@ indicate a credible data-integrity risk. Do not weaken tests.
   behind `OutlineReturnState` in `apps/terminal/src/manuscript_open_workflow.rs`;
   callers use remember/clear/take rather than storing its optional context in
   `AppState` directly.
+- Keep the pending split's source hash, boundary and captured text behind
+  `SceneSplitState` in `apps/terminal/src/manuscript_structure_edit_workflow.rs`;
+  its lifecycle is started, consumed or cancelled through typed operations.
 - Keep snapshot, restore, and remote-history regression workflows in
   `story-app/src/tests/project_history.rs`.

@@ -2,6 +2,34 @@
 
 use super::*;
 
+#[derive(Clone, Debug)]
+pub(super) struct PendingSceneSplit {
+    pub(super) scene_id: SceneId,
+    pub(super) expected_hash: String,
+    pub(super) split_byte: usize,
+    pub(super) prefix: String,
+    pub(super) suffix: String,
+}
+
+#[derive(Default)]
+pub(super) struct SceneSplitState {
+    pending: Option<PendingSceneSplit>,
+}
+
+impl SceneSplitState {
+    pub(super) fn start(&mut self, pending: PendingSceneSplit) {
+        self.pending = Some(pending);
+    }
+
+    pub(super) fn take(&mut self) -> Option<PendingSceneSplit> {
+        self.pending.take()
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.pending = None;
+    }
+}
+
 impl AppState {
     pub(super) fn start_split_current_document(
         &mut self,
@@ -57,7 +85,7 @@ impl AppState {
         } else {
             selected_title
         };
-        self.pending_scene_split = Some(PendingSceneSplit {
+        self.scene_split.start(PendingSceneSplit {
             scene_id,
             expected_hash: buffer.saved_hash.clone(),
             split_byte,

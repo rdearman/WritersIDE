@@ -4462,3 +4462,14 @@ architecture guard now track this lifecycle boundary.
 The owner lifecycle test and existing
 `escape_from_outline_open_returns_to_origin_and_idle_escape_stays_there`
 workflow test passed. The full production PTY and T4 suites were not run.
+
+### Scene-split confirmation state ownership
+
+The source identity, saved-content hash, split byte boundary, and captured
+prefix/suffix for a pending scene split now live in `SceneSplitState` beside
+the split workflow. Input confirmation consumes the pending snapshot; an
+application refusal restores it for correction, and Escape clears it. This
+removes another transient document operation from the AppState field list
+without changing split semantics. The production PTY test
+`production_pty_splits_a_scene_through_the_edit_menu_and_persists_both_documents`
+passed after the state move.

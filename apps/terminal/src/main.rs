@@ -242,6 +242,7 @@ use menu_overlays::{
 mod manuscript_open_workflow;
 use manuscript_open_workflow::OutlineReturnState;
 mod manuscript_structure_edit_workflow;
+use manuscript_structure_edit_workflow::SceneSplitState;
 mod menu_workflow;
 #[cfg(test)]
 use menu_workflow::menu_category_available;
@@ -1004,15 +1005,6 @@ impl BulkItemKind {
 }
 
 #[derive(Clone, Debug)]
-struct PendingSceneSplit {
-    scene_id: SceneId,
-    expected_hash: String,
-    split_byte: usize,
-    prefix: String,
-    suffix: String,
-}
-
-#[derive(Clone, Debug)]
 struct PendingSemanticIndexEntry {
     entry_id: Option<story_core::IndexEntryId>,
     scene_id: SceneId,
@@ -1069,7 +1061,7 @@ struct AppState {
     hidden_command_prefix_len: Option<usize>,
     message: String,
     help_panel: Option<HelpPanel>,
-    pending_scene_split: Option<PendingSceneSplit>,
+    scene_split: SceneSplitState,
     pending_semantic_index_entry: Option<PendingSemanticIndexEntry>,
     pending_publication_replacement: Option<PendingPublicationReplacement>,
     pending_book_publication_field: Option<BookPublicationField>,
@@ -5258,7 +5250,7 @@ impl AppState {
             hidden_command_prefix_len: None,
             message,
             help_panel: None,
-            pending_scene_split: None,
+            scene_split: SceneSplitState::default(),
             pending_semantic_index_entry: None,
             pending_publication_replacement: None,
             pending_book_publication_field: None,
@@ -13616,7 +13608,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.prompt.clear();
                     s.prompt_cursor = 0;
                     s.prompt_selection_anchor = None;
-                    s.pending_scene_split = None;
+                    s.scene_split.clear();
                     s.message = "Scene split cancelled · manuscript unchanged".into();
                 }
                 KeyCode::Enter => s.command()?,

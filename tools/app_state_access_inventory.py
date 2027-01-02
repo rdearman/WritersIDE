@@ -40,6 +40,7 @@ OWNER_HINTS = {
     "writing_challenge": "WritingChallengeState (isolated challenge and workspace restoration owner)",
     "print_execution": "PrintExecutionState (background system-print worker lifecycle)",
     "outline_return": "OutlineReturnState (single-use outline-to-manuscript return context)",
+    "scene_split": "SceneSplitState (pending split source snapshot and confirmation lifecycle)",
     "menu_state": "MenuInteractionState (open root and active selection owner)",
     "custom_metadata_state": "CustomMetadataState (pending custom-field definition lifecycle)",
     "command_palette_state": "CommandPaletteSession (command-search and buffer-choice lifecycle)",
