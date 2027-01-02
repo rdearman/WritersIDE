@@ -112,6 +112,32 @@ def main() -> int:
             "custom-field definitions, typed owner values and filtering must remain in story-storage/custom_metadata.rs"
         )
 
+    structural_conversion = (
+        ROOT / "crates/story-storage/src/structural_conversion.rs"
+    ).read_text(encoding="utf-8")
+    structural_conversion_helpers = (
+        "transfer_structural_metadata_to_scene(",
+        "transfer_scene_metadata_to_structural(",
+        "convert_leaf_structural_items_to_scenes(",
+        "structural_conversion_scope_items(",
+        "record_direct_conversion(",
+        "validate_structural_conversion_outline_state(",
+        "validate_direct_conversion_outline_state(",
+        "direct_conversion_saved_position(",
+        "convert_direct_scenes_to_structural_children(",
+    )
+    if (
+        any(
+            re.search(r"^fn " + re.escape(name[:-1]) + r"\s*\(", storage_root, re.MULTILINE)
+            or re.search(r"^struct " + re.escape(name[:-1]) + r"\b", storage_root, re.MULTILINE)
+            for name in structural_conversion_helpers
+        )
+        or any(name not in structural_conversion for name in structural_conversion_helpers)
+    ):
+        errors.append(
+            "structural conversion transaction helpers must remain with ProjectStore conversion operations"
+        )
+
     analytics_dialog_state = (
         ROOT / "apps/terminal/src/analytics_dialog_state.rs"
     ).read_text(encoding="utf-8")

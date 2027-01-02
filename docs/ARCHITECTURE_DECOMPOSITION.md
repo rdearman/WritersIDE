@@ -5055,6 +5055,16 @@ composition state. The terminal crate compiled and all fourteen filtered
 plugin unit tests passed; no production PTY pass is claimed by that filtered
 unit-test run.
 
+
+### Story-storage structural conversion helpers
+
+The transaction-local metadata transfer, subtree conversion, ordering,
+conversion history and validation helpers now live beside the public
+`ProjectStore` conversion operations in `structural_conversion.rs`. The root
+module no longer contains this 729-line conversion helper block. No schema or
+storage behavior changed. `cargo check -p story-storage` passed and all five
+structural-conversion storage regressions passed serially.
+
 ### Editor automation state ownership
 
 Named registers, edit-macro definitions and recording, command-macro
