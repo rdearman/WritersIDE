@@ -6399,7 +6399,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         pending_scene_query_filters: Vec::new(),
         pending_bulk_scene_association: None,
         escape_return_context: None,
-        pending_custom_field_definition: None,
+        custom_metadata_state: CustomMetadataState::default(),
         tutorial_preferences_path: user_tutorial_preferences_path(),
         tutorial_progress_label: None,
         command_palette: None,

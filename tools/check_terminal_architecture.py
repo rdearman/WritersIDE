@@ -108,8 +108,8 @@ def main() -> int:
         r"pending_project_browser|pending_project_close_check|pending_close_start_screen|"
         r"temporary_project|project_persistence_failed|session_revision|scratch_guard|"
         r"scene_move_target|structural_move_target|last_file_browser_directory|"
-            r"horizontal_split_ratio|vertical_split_ratio|recent_projects_path|"
-        r"kill_ring|kill_ring_index|last_yank|outline_clipboard|find_panel|active_challenge|menu|prose_move_target|"
+        r"horizontal_split_ratio|vertical_split_ratio|recent_projects_path|"
+        r"kill_ring|kill_ring_index|last_yank|outline_clipboard|find_panel|active_challenge|menu|prose_move_target|pending_custom_field_definition|"
         r"pending_replace|multi_replace_preview|replace_preview_target|replace_preview_match)\s*:",
         app_state.group("body"),
         re.MULTILINE,
@@ -151,6 +151,23 @@ def main() -> int:
     ):
         errors.append(
             "MenuInteractionState must own menu lifecycle and selection behind typed operations"
+        )
+
+    custom_metadata_state = (
+        ROOT / "apps/terminal/src/custom_metadata_state.rs"
+    ).read_text(encoding="utf-8")
+    if not all(
+        item in custom_metadata_state
+        for item in (
+            "struct CustomMetadataState",
+            "fn pending(",
+            "fn pending_mut(",
+            "fn set_pending(",
+            "fn clear_pending(",
+        )
+    ):
+        errors.append(
+            "CustomMetadataState must own the pending custom-field definition lifecycle"
         )
 
     challenge_state = (

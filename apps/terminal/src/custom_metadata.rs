@@ -251,17 +251,18 @@ impl AppState {
         scene_id: SceneId,
         definition: story_core::CustomFieldDefinition,
     ) {
-        self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
-            scene_id,
-            owner: Some(story_core::CustomFieldOwner::Scene(scene_id)),
-            applicable_owners: None,
-            field_id: Some(definition.id),
-            field_type: Some(definition.field_type),
-            name: Some(definition.name.clone()),
-            enum_values: definition.enum_values.clone(),
-            reference_kind: definition.reference_kind.clone(),
-            stage: CustomFieldDefinitionStage::EditDefault,
-        });
+        self.custom_metadata_state
+            .set_pending(PendingCustomFieldDefinition {
+                scene_id,
+                owner: Some(story_core::CustomFieldOwner::Scene(scene_id)),
+                applicable_owners: None,
+                field_id: Some(definition.id),
+                field_type: Some(definition.field_type),
+                name: Some(definition.name.clone()),
+                enum_values: definition.enum_values.clone(),
+                reference_kind: definition.reference_kind.clone(),
+                stage: CustomFieldDefinitionStage::EditDefault,
+            });
         self.help_panel = None;
         self.mode = Some('D');
         self.prompt =
@@ -380,17 +381,18 @@ impl AppState {
         scene_id: SceneId,
         definition: story_core::CustomFieldDefinition,
     ) {
-        self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
-            scene_id,
-            owner: Some(story_core::CustomFieldOwner::Scene(scene_id)),
-            applicable_owners: None,
-            field_id: Some(definition.id),
-            field_type: Some(definition.field_type),
-            name: Some(definition.name.clone()),
-            enum_values: definition.enum_values,
-            reference_kind: definition.reference_kind,
-            stage: CustomFieldDefinitionStage::Rename,
-        });
+        self.custom_metadata_state
+            .set_pending(PendingCustomFieldDefinition {
+                scene_id,
+                owner: Some(story_core::CustomFieldOwner::Scene(scene_id)),
+                applicable_owners: None,
+                field_id: Some(definition.id),
+                field_type: Some(definition.field_type),
+                name: Some(definition.name.clone()),
+                enum_values: definition.enum_values,
+                reference_kind: definition.reference_kind,
+                stage: CustomFieldDefinitionStage::Rename,
+            });
         self.help_panel = None;
         self.mode = Some('D');
         self.prompt = definition.name;
@@ -404,17 +406,18 @@ impl AppState {
         scene_id: SceneId,
         definition: story_core::CustomFieldDefinition,
     ) {
-        self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
-            scene_id,
-            owner: Some(story_core::CustomFieldOwner::Scene(scene_id)),
-            applicable_owners: None,
-            field_id: Some(definition.id),
-            field_type: Some(story_core::FieldType::Enum),
-            name: Some(definition.name.clone()),
-            enum_values: definition.enum_values.clone(),
-            reference_kind: None,
-            stage: CustomFieldDefinitionStage::EditChoices,
-        });
+        self.custom_metadata_state
+            .set_pending(PendingCustomFieldDefinition {
+                scene_id,
+                owner: Some(story_core::CustomFieldOwner::Scene(scene_id)),
+                applicable_owners: None,
+                field_id: Some(definition.id),
+                field_type: Some(story_core::FieldType::Enum),
+                name: Some(definition.name.clone()),
+                enum_values: definition.enum_values.clone(),
+                reference_kind: None,
+                stage: CustomFieldDefinitionStage::EditChoices,
+            });
         self.help_panel = None;
         self.mode = Some('D');
         self.prompt = definition.enum_values.join("; ");
@@ -427,17 +430,18 @@ impl AppState {
     }
 
     pub(super) fn open_scene_custom_field_type_picker(&mut self, scene_id: SceneId) {
-        self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
-            scene_id,
-            owner: Some(story_core::CustomFieldOwner::Scene(scene_id)),
-            applicable_owners: None,
-            field_id: None,
-            field_type: None,
-            name: None,
-            enum_values: Vec::new(),
-            reference_kind: None,
-            stage: CustomFieldDefinitionStage::Name,
-        });
+        self.custom_metadata_state
+            .set_pending(PendingCustomFieldDefinition {
+                scene_id,
+                owner: Some(story_core::CustomFieldOwner::Scene(scene_id)),
+                applicable_owners: None,
+                field_id: None,
+                field_type: None,
+                name: None,
+                enum_values: Vec::new(),
+                reference_kind: None,
+                stage: CustomFieldDefinitionStage::Name,
+            });
         self.help_panel = Some(HelpPanel {
             title: "Choose Custom Metadata Type".into(),
             lines: vec![
@@ -469,11 +473,11 @@ impl AppState {
             story_core::FieldType::EntityRefs,
         ];
         let Some(field_type) = FIELD_TYPES.get(selected).copied() else {
-            self.pending_custom_field_definition = None;
+            self.custom_metadata_state.clear_pending();
             self.message = "No custom metadata field type selected · unchanged".into();
             return;
         };
-        let Some(pending) = self.pending_custom_field_definition.as_mut() else {
+        let Some(pending) = self.custom_metadata_state.pending_mut() else {
             self.message = "Custom metadata creation expired · no field added".into();
             return;
         };
@@ -495,7 +499,7 @@ impl AppState {
                 )
             })
             .collect();
-            if let Some(pending) = self.pending_custom_field_definition.as_mut() {
+            if let Some(pending) = self.custom_metadata_state.pending_mut() {
                 pending.stage = CustomFieldDefinitionStage::Applicability;
             }
             self.help_panel = Some(HelpPanel {
@@ -512,7 +516,7 @@ impl AppState {
     }
 
     pub(super) fn open_scene_custom_field_reference_kind_picker(&mut self) {
-        let Some(pending) = self.pending_custom_field_definition.as_mut() else {
+        let Some(pending) = self.custom_metadata_state.pending_mut() else {
             self.message = "Custom metadata creation expired · no field added".into();
             return;
         };
@@ -540,11 +544,11 @@ impl AppState {
             .get(selected)
             .copied()
         else {
-            self.pending_custom_field_definition = None;
+            self.custom_metadata_state.clear_pending();
             self.message = "No linked-record type selected · field not added".into();
             return Ok(());
         };
-        let Some(pending) = self.pending_custom_field_definition.as_mut() else {
+        let Some(pending) = self.custom_metadata_state.pending_mut() else {
             self.message = "Custom metadata creation expired · no field added".into();
             return Ok(());
         };
@@ -555,7 +559,7 @@ impl AppState {
     pub(super) fn finish_scene_custom_field_definition(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(pending) = self.pending_custom_field_definition.as_ref() else {
+        let Some(pending) = self.custom_metadata_state.pending() else {
             self.mode = None;
             self.message = "Custom metadata creation expired · no field added".into();
             return Ok(());
@@ -585,7 +589,7 @@ impl AppState {
                 .define_custom_field_for_owners(&definition, &[owner.kind()])
         };
         if let Err(error) = define_result {
-            if let Some(pending) = self.pending_custom_field_definition.as_mut() {
+            if let Some(pending) = self.custom_metadata_state.pending_mut() {
                 pending.stage = CustomFieldDefinitionStage::Name;
             }
             self.mode = Some('D');
@@ -595,7 +599,7 @@ impl AppState {
                 format!("Custom metadata field was not added: {error} · revise its name");
             return Ok(());
         }
-        self.pending_custom_field_definition = None;
+        self.custom_metadata_state.clear_pending();
         self.mode = None;
         self.prompt.clear();
         self.help_panel = None;
@@ -615,7 +619,7 @@ impl AppState {
         &mut self,
         input: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(pending) = self.pending_custom_field_definition.as_ref() else {
+        let Some(pending) = self.custom_metadata_state.pending() else {
             self.mode = None;
             self.message = "Custom metadata creation expired · no field added".into();
             return Ok(());
@@ -633,12 +637,12 @@ impl AppState {
                     return Ok(());
                 }
                 let field_type = pending.field_type.unwrap_or(story_core::FieldType::Text);
-                if let Some(pending) = self.pending_custom_field_definition.as_mut() {
+                if let Some(pending) = self.custom_metadata_state.pending_mut() {
                     pending.name = Some(name.to_owned());
                 }
                 match field_type {
                     story_core::FieldType::Enum => {
-                        if let Some(pending) = self.pending_custom_field_definition.as_mut() {
+                        if let Some(pending) = self.custom_metadata_state.pending_mut() {
                             pending.stage = CustomFieldDefinitionStage::EnumValues;
                         }
                         self.mode = Some('D');
@@ -666,7 +670,7 @@ impl AppState {
                         "A choice field needs at least one value separated by semicolons".into();
                     return Ok(());
                 }
-                if let Some(pending) = self.pending_custom_field_definition.as_mut() {
+                if let Some(pending) = self.custom_metadata_state.pending_mut() {
                     pending.enum_values = values;
                 }
                 self.finish_scene_custom_field_definition()?;
@@ -679,8 +683,8 @@ impl AppState {
                     .collect::<Vec<_>>();
                 let (scene_id, owner, field_id, field_name) = {
                     let pending = self
-                        .pending_custom_field_definition
-                        .as_ref()
+                        .custom_metadata_state
+                        .pending()
                         .ok_or("custom choice editor expired")?;
                     (
                         pending.scene_id,
@@ -697,7 +701,7 @@ impl AppState {
                     self.message = format!("Choice values were not updated: {error}");
                     return Ok(());
                 }
-                self.pending_custom_field_definition = None;
+                self.custom_metadata_state.clear_pending();
                 self.mode = None;
                 self.prompt.clear();
                 self.refresh()?;
@@ -709,8 +713,8 @@ impl AppState {
             CustomFieldDefinitionStage::EditDefault => {
                 let (scene_id, field_id) = {
                     let pending = self
-                        .pending_custom_field_definition
-                        .as_ref()
+                        .custom_metadata_state
+                        .pending()
                         .ok_or("custom default editor expired")?;
                     (
                         pending.scene_id,
@@ -742,7 +746,7 @@ impl AppState {
                     self.message = format!("Default was not updated: {error}");
                     return Ok(());
                 }
-                self.pending_custom_field_definition = None;
+                self.custom_metadata_state.clear_pending();
                 self.mode = None;
                 self.prompt.clear();
                 self.refresh()?;
@@ -765,8 +769,8 @@ impl AppState {
                 }
                 let (scene_id, field_id, structural_owner) = {
                     let pending = self
-                        .pending_custom_field_definition
-                        .as_ref()
+                        .custom_metadata_state
+                        .pending()
                         .ok_or("custom field rename expired")?;
                     (
                         pending.scene_id,
@@ -782,7 +786,7 @@ impl AppState {
                     self.message = format!("Custom field was not renamed: {error}");
                     return Ok(());
                 }
-                self.pending_custom_field_definition = None;
+                self.custom_metadata_state.clear_pending();
                 self.pending_owner_custom_field_management = None;
                 self.mode = None;
                 self.prompt.clear();
@@ -892,17 +896,18 @@ impl AppState {
         &mut self,
         owner: story_core::CustomFieldOwner,
     ) {
-        self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
-            scene_id: SceneId::new(),
-            owner: Some(owner),
-            applicable_owners: Some(vec![owner.kind()]),
-            field_id: None,
-            field_type: None,
-            name: None,
-            enum_values: Vec::new(),
-            reference_kind: None,
-            stage: CustomFieldDefinitionStage::Name,
-        });
+        self.custom_metadata_state
+            .set_pending(PendingCustomFieldDefinition {
+                scene_id: SceneId::new(),
+                owner: Some(owner),
+                applicable_owners: Some(vec![owner.kind()]),
+                field_id: None,
+                field_type: None,
+                name: None,
+                enum_values: Vec::new(),
+                reference_kind: None,
+                stage: CustomFieldDefinitionStage::Name,
+            });
         self.help_panel = Some(HelpPanel {
             title: "Choose Custom Metadata Type".into(),
             lines: vec![

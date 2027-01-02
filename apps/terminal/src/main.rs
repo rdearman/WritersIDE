@@ -167,9 +167,13 @@ mod command_registry;
 mod compile_diagnostics_workflow;
 mod continuous_editing_workflow;
 mod custom_metadata;
+mod custom_metadata_state;
 use custom_metadata::{
     custom_entity_display_name, custom_field_display_value, custom_field_owner_label,
     custom_field_prompt_value, custom_field_value_from_input, parse_custom_numeric_query_operand,
+};
+use custom_metadata_state::{
+    CustomFieldDefinitionStage, CustomMetadataState, PendingCustomFieldDefinition,
 };
 mod destructive_action_dialogs;
 mod destructive_action_rendering;
@@ -997,29 +1001,6 @@ impl BulkItemKind {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum CustomFieldDefinitionStage {
-    Applicability,
-    Name,
-    EnumValues,
-    EditChoices,
-    EditDefault,
-    ReferenceKind,
-    Rename,
-}
-
-struct PendingCustomFieldDefinition {
-    scene_id: SceneId,
-    owner: Option<story_core::CustomFieldOwner>,
-    applicable_owners: Option<Vec<story_core::CustomFieldOwnerKind>>,
-    field_id: Option<story_core::FieldId>,
-    field_type: Option<story_core::FieldType>,
-    name: Option<String>,
-    enum_values: Vec<String>,
-    reference_kind: Option<String>,
-    stage: CustomFieldDefinitionStage,
-}
-
 #[derive(Clone, Debug)]
 struct PendingScenePlotlineEdit {
     scenes: Vec<SceneId>,
@@ -1165,7 +1146,7 @@ struct AppState {
     pending_scene_query_filters: Vec<story_core::SceneQueryFilter>,
     pending_bulk_scene_association: Option<PendingBulkSceneAssociationEdit>,
     escape_return_context: Option<OutlineReturnContext>,
-    pending_custom_field_definition: Option<PendingCustomFieldDefinition>,
+    custom_metadata_state: CustomMetadataState,
     tutorial_preferences_path: PathBuf,
     tutorial_progress_label: Option<String>,
     command_palette: Option<CommandPaletteState>,
@@ -5389,7 +5370,7 @@ impl AppState {
             pending_scene_query_filters: Vec::new(),
             pending_bulk_scene_association: None,
             escape_return_context: None,
-            pending_custom_field_definition: None,
+            custom_metadata_state: CustomMetadataState::default(),
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: onboarding::load(&user_tutorial_preferences_path())
                 .ok()
@@ -11492,8 +11473,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     let delete_index = 1 + choices_index;
                     match selected {
                         0 => {
-                            s.pending_custom_field_definition =
-                                Some(PendingCustomFieldDefinition {
+                            s.custom_metadata_state
+                                .set_pending(PendingCustomFieldDefinition {
                                     scene_id: SceneId::new(),
                                     owner: Some(owner),
                                     applicable_owners: None,
@@ -11512,8 +11493,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                                 format!("Rename {} · Enter saves · Esc cancels", definition.name);
                         }
                         index if index == choices_index && choices_index == 1 => {
-                            s.pending_custom_field_definition =
-                                Some(PendingCustomFieldDefinition {
+                            s.custom_metadata_state
+                                .set_pending(PendingCustomFieldDefinition {
                                     scene_id: SceneId::new(),
                                     owner: Some(owner),
                                     applicable_owners: None,
@@ -11562,7 +11543,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             ];
             match k.code {
                 KeyCode::Esc => {
-                    s.pending_custom_field_definition = None;
+                    s.custom_metadata_state.clear_pending();
                     s.help_panel = None;
                     s.message = "Custom metadata field creation cancelled · unchanged".into();
                 }
@@ -11578,7 +11559,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 KeyCode::Char(' ') => {
                     let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
                     if let Some(kind) = KINDS.get(selected).copied()
-                        && let Some(pending) = s.pending_custom_field_definition.as_mut()
+                        && let Some(pending) = s.custom_metadata_state.pending_mut()
                         && let Some(owners) = pending.applicable_owners.as_mut()
                     {
                         if owners.contains(&kind) {
@@ -11602,14 +11583,15 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Enter => {
                     let selected_count = s
-                        .pending_custom_field_definition
+                        .custom_metadata_state
+                        .pending()
                         .as_ref()
                         .and_then(|pending| pending.applicable_owners.as_ref())
                         .map_or(0, Vec::len);
                     if selected_count == 0 {
                         s.message = "Select at least one manuscript type for this field".into();
                     } else {
-                        if let Some(pending) = s.pending_custom_field_definition.as_mut() {
+                        if let Some(pending) = s.custom_metadata_state.pending_mut() {
                             pending.stage = CustomFieldDefinitionStage::Name;
                         }
                         s.help_panel = None;
@@ -11632,7 +11614,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             match k.code {
                 KeyCode::Esc => {
                     s.help_panel = None;
-                    s.pending_custom_field_definition = None;
+                    s.custom_metadata_state.clear_pending();
                     s.message = "Custom metadata field creation cancelled · unchanged".into();
                 }
                 KeyCode::Up | KeyCode::Down => {
@@ -12911,12 +12893,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         if s.mode == Some('D') && k.code == KeyCode::Esc {
             let stage = s
-                .pending_custom_field_definition
+                .custom_metadata_state
+                .pending()
                 .as_ref()
                 .map(|pending| pending.stage);
             s.mode = None;
             s.prompt.clear();
-            s.pending_custom_field_definition = None;
+            s.custom_metadata_state.clear_pending();
             s.pending_scene_custom_field = None;
             s.help_panel = None;
             s.message = match stage {

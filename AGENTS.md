@@ -184,6 +184,9 @@ indicate a credible data-integrity risk. Do not weaken tests.
   `MenuInteractionState`. Workflows may query a copied menu state or use
   lifecycle/selection operations, but must not reintroduce an optional menu
   field directly on `AppState`.
+- Keep custom-field definition/edit stages and their pending owner, type,
+  choices and identity in `CustomMetadataState`; other workflows use its
+  typed pending/clear lifecycle instead of loose `AppState` fields.
 - Treat `PaneState` identity as registry-owned. Read a live identity through
   `PaneState::id()` and change a registered identity only through
   `PaneStates::reassign_identity()`, which updates focus, preferred-peer,

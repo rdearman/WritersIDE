@@ -4134,3 +4134,22 @@ Scene movement tests passed. The production PTY test
 `structural_move_to_reparents_a_chapter_branch_through_the_production_pty`
 passed. Terminal compilation and the architecture guard passed; human
 acceptance is outstanding.
+
+### Custom metadata definition lifecycle
+
+The pending custom-field definition/edit object and its stage enum now live in
+`CustomMetadataState`. This groups field identity, owner applicability, type,
+name, enum choices, reference kind and edit stage behind one lifecycle owner.
+The terminal root and application handlers use the pending/set/clear
+interface; project persistence and field validation remain in the existing
+custom metadata workflow and application services. The formerly separate
+`pending_custom_field_definition` root option is removed.
+
+The regenerated inventory contains 120 root fields: 25 with named owner hints
+and 95 still awaiting review. The focused owner lifecycle test and the
+existing book custom-metadata workflow unit test passed. The production PTY
+workflow for creating/editing Section and Chapter metadata first failed at
+its clean-exit wait, then passed on one traced retry. The trace showed its
+Ctrl+Q and required-backup preparation path, but does not establish the cause
+of the first failure; treat it as a timing-sensitive unresolved observation,
+not proof of a product fix. Human acceptance remains outstanding.
