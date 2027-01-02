@@ -4909,3 +4909,12 @@ live in `story-storage/src/research.rs`. The `ProjectStore` API and query
 ordering are unchanged. The existing project search regression, which creates
 and indexes a research document alongside manuscript and character content,
 passed after the move.
+
+
+### Writing-goal persistence and calculations
+
+Goal creation, updates, date-scoped activity recording, event reconciliation,
+progress calculation and their row/time-zone/snapshot helpers now live in
+`story-storage/src/writing_progress.rs`. The project-store methods remain the
+same API; challenge and session flows reuse the same shared goal helpers.
+Focused ledger/projection and session/recovery regressions both passed.
