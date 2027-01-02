@@ -221,3 +221,5 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep planning-board layout/export operations in
   `story-app/src/planning_boards.rs` and Story Bible template/profile
   persistence in `story-app/src/story_bible.rs`.
+- Keep publication assembly drafts, ordered assembly contents and assembly
+  compile-IR generation in `story-app/src/publication_assemblies.rs`.

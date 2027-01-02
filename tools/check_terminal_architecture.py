@@ -205,6 +205,19 @@ def main() -> int:
             "WriterApp planning-board and Story Bible persistence services must remain in their domain modules"
         )
 
+    publication_assemblies = (
+        ROOT / "crates/story-app/src/publication_assemblies.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "pub fn compile_assembly_ir(" not in publication_assemblies
+        or "pub fn commit_assembly_draft(" not in publication_assemblies
+        or "pub fn compile_assembly_ir(" in story_app_root
+        or "pub fn commit_assembly_draft(" in story_app_root
+    ):
+        errors.append(
+            "WriterApp publication assembly and compile-projection services must remain in publication_assemblies.rs"
+        )
+
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(
         encoding="utf-8"
     )

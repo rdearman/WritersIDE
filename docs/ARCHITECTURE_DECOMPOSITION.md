@@ -3899,3 +3899,15 @@ ProjectStore boundary. `cargo check -p story-app` passed, and
 planning_board_svg_exports_cards_connectors_and_escaped_text --
 --test-threads=1` passed. The architecture guard protects the domain module
 boundaries from reaccumulating in the facade root.
+
+### Story-app publication assemblies
+
+Assembly lifecycle, draft edits, ordered scene/content-unit selection and
+Compile IR/Markdown generation now live in `publication_assemblies.rs`. The
+public WriterApp API and ProjectStore persistence path are unchanged.
+`cargo check -p story-app` passed, and
+`cargo test -p story-app
+assembly_compile_uses_alternate_order_and_exclusion_without_mutating_canonical_order
+-- --test-threads=1` passed, confirming alternate publication ordering and
+inclusion do not mutate canonical manuscript structure. The architecture
+guard checks this boundary.
