@@ -540,6 +540,10 @@ def main() -> int:
         not in project_history_tests
         or "fn git_snapshots_pair_manuscript_and_metadata_and_skip_unchanged_projects()"
         in story_app_root
+        or "fn git_restore_preview_is_read_only_and_in_place_restore_recovers_project_state()"
+        not in project_history_tests
+        or "fn git_restore_preview_is_read_only_and_in_place_restore_recovers_project_state()"
+        in story_app_root
     ):
         errors.append(
             "project snapshot and recovery regression tests must remain in their logical story-app test module"

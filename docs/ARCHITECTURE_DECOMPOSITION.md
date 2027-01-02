@@ -4399,3 +4399,10 @@ The six structural split/merge tests were also moved unchanged to
 assertions. The focused `scene_merge_undo_and_redo_restore_source_identity_content_and_metadata`
 test passed after the move. The architecture guard now keeps this regression
 group outside the crate-root test block.
+
+Four remaining project snapshot/recovery tests covering archived-scene
+reactivation, content-unit restoration, relocatable project restore and
+read-only/in-place restore were moved unchanged into the existing
+`story-app/src/tests/project_history.rs`. The focused archived-scene and
+restore-preview journeys passed under `tests::project_history`; the guard now
+checks that the restore-preview case stays outside `lib.rs`.

@@ -2,8 +2,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::collections::HashMap;
-#[cfg(test)]
-use std::time::{SystemTime, UNIX_EPOCH};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -3887,9 +3885,11 @@ fn _storage_result(_: StorageResult<()>) {}
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+    mod compilation;
     mod document_import;
     mod project_history;
     mod ranperen;
+    mod scene_merge;
     mod scrivener;
     use std::fs;
 
@@ -5040,176 +5040,6 @@ unexpected_prose = "must not be silently discarded"
     }
 
     #[test]
-    fn git_reactivates_archived_scene_with_original_identity_placement_metadata_and_links() {
-        let dir = tempfile::tempdir().unwrap();
-        let project = dir.path().join("Novel");
-        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
-        let original_chapter = app.create_chapter(None, "Original Chapter", 0).unwrap();
-        let later_chapter = app.create_chapter(None, "Later Chapter", 1).unwrap();
-        let scene = app.create_scene(original_chapter, "Lost Scene", 0).unwrap();
-        let character = app.create_character("Mara").unwrap();
-        app.link_character(scene, character, ParticipationRole::Major)
-            .unwrap();
-        let plotline = app.create_plotline("The Map").unwrap();
-        app.set_scene_plotlines(
-            scene,
-            &[story_core::ScenePlotline {
-                plotline_id: plotline,
-                role: "advances".into(),
-                share_basis_points: None,
-            }],
-            WordAttributionPolicy::Overlap,
-        )
-        .unwrap();
-        let event = app.add_event("The map is found", "day 1").unwrap();
-        app.link_event(scene, event, "depicts").unwrap();
-
-        let mut metadata = app.get_scene(scene).unwrap().scene;
-        metadata.synopsis = "Historical synopsis".into();
-        metadata.purpose = "Reveal the map".into();
-        metadata.goal = "Find the route".into();
-        metadata.outcome = "The route is found".into();
-        metadata.target_words = Some(850);
-        app.update_scene_metadata(&metadata).unwrap();
-        let (_, hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&hash), "The original map passage.")
-            .unwrap();
-        let snapshot = app
-            .git_snapshot("Before accidental archive")
-            .unwrap()
-            .unwrap();
-
-        app.archive_scene(scene).unwrap();
-        app.move_scene(scene, later_chapter, 0).unwrap();
-        let mut changed = app.get_scene(scene).unwrap().scene;
-        changed.synopsis = "Changed after archive".into();
-        changed.purpose = "Changed purpose".into();
-        app.update_scene_metadata(&changed).unwrap();
-        let (_, hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&hash), "Changed prose after archive.")
-            .unwrap();
-
-        app.restore_archived_scene_from_git(&snapshot, scene)
-            .unwrap();
-
-        let restored = app.get_scene(scene).unwrap();
-        assert_eq!(restored.scene.id, scene);
-        assert!(!restored.scene.archived);
-        assert_eq!(restored.scene.synopsis, "Historical synopsis");
-        assert_eq!(restored.scene.purpose, "Reveal the map");
-        assert_eq!(restored.scene.goal, "Find the route");
-        assert_eq!(restored.scene.outcome, "The route is found");
-        assert_eq!(restored.scene.target_words, Some(850));
-        assert_eq!(restored.chapter_id, Some(original_chapter));
-        assert_eq!(restored.position, Some(0));
-        assert_eq!(
-            app.load_scene_text(scene).unwrap().0,
-            "The original map passage."
-        );
-        assert_eq!(
-            app.store.scene_character_analytics(scene).unwrap(),
-            vec![(character.to_string(), "Mara".into(), "major".into())]
-        );
-        assert_eq!(app.scene_plotline_links(scene).unwrap().len(), 1);
-        assert_eq!(
-            app.scene_plotline_links(scene).unwrap()[0].plotline_id,
-            plotline
-        );
-        assert_eq!(
-            app.scene_event_links(scene).unwrap(),
-            vec![(event, "depicts".into())]
-        );
-        app.validate_project().unwrap();
-        let history = app.git_history(10).unwrap();
-        assert!(
-            history[0]
-                .subject
-                .contains("Before restoring archived scene")
-        );
-        drop(app);
-        let reopened = WriterApp::open_project(project).unwrap();
-        assert_eq!(
-            reopened.get_scene(scene).unwrap().chapter_id,
-            Some(original_chapter)
-        );
-        assert_eq!(
-            reopened.load_scene_text(scene).unwrap().0,
-            "The original map passage."
-        );
-    }
-
-    #[test]
-    fn git_restores_one_nonfiction_content_unit_through_its_journal() {
-        let dir = tempfile::tempdir().unwrap();
-        let project = dir.path().join("Book");
-        let mut app =
-            WriterApp::create_project_with_type(&project, "Field Guide", BookType::Nonfiction)
-                .unwrap();
-        let chapter = app.create_chapter(None, "Introduction", 0).unwrap();
-        let body = app
-            .create_content_unit(
-                ContentUnitKind::ChapterBody,
-                "Introduction prose",
-                Some(chapter),
-                0,
-                None,
-            )
-            .unwrap();
-        let (_, hash) = app.load_content_unit_text(body).unwrap();
-        app.save_content_unit_text(body, Some(&hash), "Original chapter text.")
-            .unwrap();
-        let original = app.git_snapshot("Original chapter body").unwrap().unwrap();
-        let (_, hash) = app.load_content_unit_text(body).unwrap();
-        app.save_content_unit_text(body, Some(&hash), "Current chapter revision.")
-            .unwrap();
-
-        app.restore_content_unit_from_git(&original, body).unwrap();
-        assert_eq!(
-            app.load_content_unit_text(body).unwrap().0,
-            "Original chapter text."
-        );
-        let history = app.git_history(10).unwrap();
-        assert_eq!(history.len(), 2);
-        assert!(history[0].subject.contains("Before restoring content unit"));
-        assert!(
-            app.restore_content_unit_from_git("not-a-commit", body)
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn git_snapshot_restores_complete_project_to_new_relocatable_directory() {
-        let root = tempfile::tempdir().unwrap();
-        let mut app = WriterApp::create_project(root.path().join("Original"), "Novel").unwrap();
-        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
-        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
-        let (_, hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&hash), "A restored passage.")
-            .unwrap();
-        let commit = app.git_snapshot("Initial complete state").unwrap().unwrap();
-
-        let restored_path = root.path().join("Restored");
-        let files =
-            WriterApp::restore_git_snapshot(app.store.project_root(), &commit, &restored_path)
-                .unwrap();
-        assert!(files.iter().any(|path| path == Path::new("project.toml")));
-        let restored = WriterApp::open_project(&restored_path).unwrap();
-        assert_eq!(restored.get_project().unwrap().title, "Novel");
-        assert_eq!(
-            restored.load_scene_text(scene).unwrap().0,
-            "A restored passage."
-        );
-
-        let duplicate =
-            WriterApp::restore_git_snapshot(app.store.project_root(), &commit, &restored_path);
-        assert!(duplicate.is_err());
-        assert_eq!(
-            restored.load_scene_text(scene).unwrap().0,
-            "A restored passage."
-        );
-    }
-
-    #[test]
     fn outline_batch_duplication_archives_earlier_copies_if_a_later_copy_fails() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Batch Duplicate");
@@ -5260,88 +5090,6 @@ unexpected_prose = "must not be silently discarded"
             "First source."
         );
     }
-
-    #[test]
-    fn git_restore_preview_is_read_only_and_in_place_restore_recovers_project_state() {
-        let directory = tempfile::tempdir().unwrap();
-        let project = directory.path().join("Novel");
-        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
-        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
-        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
-        let mut metadata = app.get_scene(scene).unwrap().scene;
-        metadata.synopsis = "Historical synopsis".into();
-        metadata.purpose = "Establish the mystery".into();
-        app.update_scene_metadata(&metadata).unwrap();
-        let (_, hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&hash), "First committed prose.")
-            .unwrap();
-        let first = app.git_snapshot("First draft").unwrap().unwrap();
-
-        let second_scene = app.create_scene(chapter, "Later Scene", 1).unwrap();
-        let (_, hash) = app.load_scene_text(second_scene).unwrap();
-        app.save_scene_text(second_scene, Some(&hash), "Second scene prose.")
-            .unwrap();
-        let (_, hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&hash), "Changed prose.")
-            .unwrap();
-        app.git_snapshot("Changed draft").unwrap().unwrap();
-        let (_, hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&hash), "Unsnapshotted current prose.")
-            .unwrap();
-        std::fs::write(project.join(".gitignore"), "author-specific ignore rules\n").unwrap();
-
-        let preview = app.preview_git_restore(&first).unwrap();
-        assert!(
-            preview
-                .changes
-                .iter()
-                .any(|change| { change.status == "removed" && change.path.ends_with(".md") })
-        );
-        assert_eq!(app.list_scenes(false).unwrap().len(), 2);
-        assert_eq!(
-            app.load_scene_text(scene).unwrap().0,
-            "Unsnapshotted current prose."
-        );
-        assert!(preview.working_tree_changes.iter().any(|change| {
-            change.status == "changed" && change.path == format!("manuscript/{scene}.md")
-        }));
-        assert_eq!(
-            std::fs::read_to_string(project.join(".gitignore")).unwrap(),
-            "author-specific ignore rules\n"
-        );
-
-        let applied = app.restore_git_snapshot_in_place(&first).unwrap();
-        assert_eq!(applied.commit_id, first);
-        let active = app.list_scenes(false).unwrap();
-        assert_eq!(active.len(), 1);
-        assert_eq!(active[0].scene.id, scene);
-        assert_eq!(active[0].scene.synopsis, "Historical synopsis");
-        assert_eq!(active[0].scene.purpose, "Establish the mystery");
-        assert_eq!(active[0].chapter_id, Some(chapter));
-        assert_eq!(
-            app.load_scene_text(scene).unwrap().0,
-            "First committed prose."
-        );
-        assert!(
-            app.git_history(10)
-                .unwrap()
-                .iter()
-                .any(|commit| commit.subject.contains("Safety snapshot before restore"))
-        );
-        app.validate_project().unwrap();
-        drop(app);
-        let reopened = WriterApp::open_project(&project).unwrap();
-        assert_eq!(reopened.list_scenes(false).unwrap().len(), 1);
-        assert_eq!(
-            reopened.load_scene_text(scene).unwrap().0,
-            "First committed prose."
-        );
-        reopened.validate_project().unwrap();
-    }
-
-    mod compilation;
-
-    mod scene_merge;
 
     #[test]
     fn one_off_compile_publication_protects_sources_and_requires_explicit_overwrite() {
