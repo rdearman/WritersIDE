@@ -4651,6 +4651,27 @@ focused snippet tests passed (3/3), including chooser access and pane-targeted
 preview invalidation.
 
 
+### Analysis dataset application boundary
+
+The `WriterApp::analytics_dataset` projection now lives in
+`story-app/src/analytics_dataset.rs`, separating canonical project reads and
+identity-safe hierarchy projection from the crate-root service façade. The
+public method remains the same and still assembles records from the one
+`ProjectStore`. `cargo check -p story-app` and all five application analysis
+tests passed.
+
+
+### Structural conversion storage boundary
+
+Structural Section/Chapter/Scene conversion and the associated transactional
+Undo/Redo/history operations now live in
+`story-storage/src/structural_conversion.rs`. The implementation retains the
+existing immediate transactions, validation helpers, content/metadata
+preservation and operation journal. `cargo check -p story-storage` and all five
+matching conversion tests passed. This extraction did not stage or alter the
+separate author-owned latest-schema compatibility change in `lib.rs`.
+
+
 ### Remaining storage boundary constraint
 
 The storage crate root remains oversized and requires a staged extraction

@@ -364,3 +364,8 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep stable project-symbol inventory and Emacs TAGS export in
   `story-app/src/symbol_export.rs`; `WriterApp` remains the façade and the
   export must continue to use its existing project-safe atomic file writer.
+- Keep structural subtree conversion and its transactional undo/redo history
+  in `story-storage/src/structural_conversion.rs`. It must use the existing
+  storage transaction and history helpers, not an alternate persistence path.
+- Keep scene-to-analysis row projection in `story-app/src/analytics_dataset.rs`;
+  storage owns canonical data and `story-analysis` owns report algorithms.

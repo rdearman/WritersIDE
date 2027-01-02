@@ -684,6 +684,18 @@ def main() -> int:
             "Scene split, merge and guarded recovery operations must remain in scene_merge.rs"
         )
 
+    analytics_dataset = (
+        ROOT / "crates/story-app/src/analytics_dataset.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod analytics_dataset;" not in story_app_root
+        or "pub fn analytics_dataset(" not in analytics_dataset
+        or "pub fn analytics_dataset(" in story_app_root
+    ):
+        errors.append(
+            "scene-to-analysis dataset projection must remain in analytics_dataset.rs behind WriterApp"
+        )
+
     symbol_export = (ROOT / "crates/story-app/src/symbol_export.rs").read_text(
         encoding="utf-8"
     )
@@ -698,6 +710,25 @@ def main() -> int:
     ):
         errors.append(
             "project symbol inventory and TAGS export must remain in symbol_export.rs behind WriterApp"
+        )
+
+    storage_root = (ROOT / "crates/story-storage/src/lib.rs").read_text(
+        encoding="utf-8"
+    )
+    structural_conversion = (
+        ROOT / "crates/story-storage/src/structural_conversion.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod structural_conversion;" not in storage_root
+        or "pub fn convert_structural_node(" not in structural_conversion
+        or "pub fn undo_structural_conversion(" not in structural_conversion
+        or "pub fn redo_structural_conversion(" not in structural_conversion
+        or "pub fn convert_structural_node(" in storage_root
+        or "pub fn undo_structural_conversion(" in storage_root
+        or "pub fn redo_structural_conversion(" in storage_root
+    ):
+        errors.append(
+            "structural conversion and history must remain in storage structural_conversion.rs"
         )
 
     scrivener_import = (ROOT / "crates/story-app/src/scrivener_import.rs").read_text(
