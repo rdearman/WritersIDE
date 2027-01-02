@@ -4363,3 +4363,19 @@ and `finding_suppressions_are_audited_expiring_and_revalidated_against_current_f
 passed. The architecture guard checks representative diagnostic methods are
 outside `lib.rs`. No full workspace/T4 verification or human acceptance is
 claimed.
+
+### Derived processing and extraction boundary
+
+Derived `PipelineInput` construction (including optional transclusion and
+publication overrides), processing recipe execution, extraction-proposal file
+operations, approved knowledge-claim changes, and Ollama-backed extraction
+now live in `story-app/src/processing.rs`. This keeps the optional extraction
+service and processing projection out of the crate façade while reusing the
+existing storage and pipeline services. The compile subsystem uses the two
+processing-input projection methods through crate-visible interfaces.
+
+`CARGO_BUILD_JOBS=1 cargo check -p story-app` and
+`cargo test -p story-app optional_processing_transclusion_expands_a_derived_compile_view`
+passed. The architecture guard checks that representative processing and
+extraction operations stay out of `lib.rs`. No full regression qualification
+or human acceptance is claimed.

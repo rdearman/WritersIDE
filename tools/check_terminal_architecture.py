@@ -357,6 +357,22 @@ def main() -> int:
         errors.append(
             "compile preflight diagnostics and revision fingerprints must remain in story-app compile_diagnostics"
         )
+    processing = (ROOT / "crates/story-app/src/processing.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod processing;" not in story_app_root
+        or "pub(super) fn processing_input_mode(" not in processing
+        or "pub fn run_processing_recipe(" not in processing
+        or "pub fn save_extraction_proposal(" not in processing
+        or "pub fn extract_with_ollama(" not in processing
+        or "pub(super) fn processing_input_mode(" in story_app_root
+        or "pub fn run_processing_recipe(" in story_app_root
+        or "pub fn save_extraction_proposal(" in story_app_root
+    ):
+        errors.append(
+            "processing input, extraction proposals and knowledge extraction must remain in story-app processing"
+        )
     writer_app = re.search(
         r"pub\s+struct\s+WriterApp\s*\{(?P<body>.*?)\n\}",
         story_app_root,

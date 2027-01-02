@@ -219,6 +219,8 @@ indicate a credible data-integrity risk. Do not weaken tests.
   and named profiles, managed outputs and compile-run records in
   `story-app/src/compilation_profiles.rs`; keep preflight findings, diagnostic
   suppressions and source fingerprints in `story-app/src/compile_diagnostics.rs`.
+  Keep derived processing inputs and extraction-proposal/knowledge-claim
+  workflows in `story-app/src/processing.rs`.
   Retain shared atomic primitives at the crate root only when multiple
   subsystems use them.
 - Keep saved scene-query/search workflows and author-saved analysis report
