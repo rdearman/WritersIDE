@@ -218,6 +218,25 @@ def main() -> int:
             "WriterApp publication assembly and compile-projection services must remain in publication_assemblies.rs"
         )
 
+    custom_metadata = (ROOT / "crates/story-app/src/custom_metadata.rs").read_text(
+        encoding="utf-8"
+    )
+    custom_metadata_api = (
+        "pub fn define_custom_field(",
+        "pub fn ensure_standard_book_publication_fields(",
+        "pub fn ensure_standard_character_gender_field(",
+        "pub fn custom_field_values_for_owner(",
+        "pub fn set_custom_field_for_owner(",
+        "pub fn filter_scenes_by_custom_field(",
+    )
+    if any(method not in custom_metadata for method in custom_metadata_api) or any(
+        re.search(r"^\s+" + re.escape(method), story_app_root, re.MULTILINE)
+        for method in custom_metadata_api
+    ):
+        errors.append(
+            "WriterApp custom metadata definitions, owner values and standard-field workflows must remain in custom_metadata.rs"
+        )
+
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(
         encoding="utf-8"
     )

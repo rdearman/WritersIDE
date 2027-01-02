@@ -3912,6 +3912,18 @@ assembly_compile_uses_alternate_order_and_exclusion_without_mutating_canonical_o
 inclusion do not mutate canonical manuscript structure. The architecture
 guard checks this boundary.
 
+### Story-app custom metadata services
+
+Custom-field definition and owner-scoped value operations, standard Book
+publication fields, standard Character dossier/Gender fields, and scene
+custom-field queries now live in `custom_metadata.rs`. The existing public
+`WriterApp` method surface and the canonical `ProjectStore` persistence path
+are unchanged; this separates metadata use cases without creating a second
+metadata model or database access route. `cargo check -p story-app` and focused
+tests for standard Book fields, Character Gender and custom-field rename/value
+preservation passed. The architecture guard checks representative metadata
+API anchors remain out of `lib.rs`.
+
 ### AppState pane-layout ownership
 
 The viewport rectangle and the horizontal/vertical split preferences now live

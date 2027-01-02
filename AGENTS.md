@@ -225,3 +225,7 @@ indicate a credible data-integrity risk. Do not weaken tests.
   persistence in `story-app/src/story_bible.rs`.
 - Keep publication assembly drafts, ordered assembly contents and assembly
   compile-IR generation in `story-app/src/publication_assemblies.rs`.
+- Keep custom metadata definitions, owner-scoped values, standard Book and
+  Character fields, and scene custom-field queries in
+  `story-app/src/custom_metadata.rs`. Keep the public `WriterApp` façade, but
+  route persistence through its existing `ProjectStore` service.
