@@ -216,7 +216,7 @@ fn destructive_macro_preview_is_bound_to_its_document_buffer() {
 
     state.prompt = "macro-run trim 2".into();
     state.command().unwrap();
-    let preview = state.macro_preview.as_ref().unwrap();
+    let preview = state.macro_preview_state.current().unwrap();
     assert_eq!(preview.buffer_id, buffer_id);
     assert_eq!(preview.proposed, "wo");
     handle(
@@ -246,7 +246,7 @@ fn destructive_macro_preview_is_bound_to_its_document_buffer() {
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.macro_preview.is_none());
+    assert!(!state.macro_preview_state.is_open());
     assert!(state.message.contains("preview expired"));
     assert_eq!(
         state.editor.get_buffer(&buffer_id).unwrap().lines(),

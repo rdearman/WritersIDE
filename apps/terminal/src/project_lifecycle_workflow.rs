@@ -28,7 +28,7 @@ impl AppState {
         self.menu_state.close();
         self.series_form = None;
         self.keybinding_manager = None;
-        self.macro_preview = None;
+        self.macro_preview_state.clear();
         self.find_replace_state.set_multi_preview(None);
         self.snippet_state.clear_preview();
         self.pending_command_sequence = None;

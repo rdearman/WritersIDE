@@ -6450,7 +6450,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         editor_preferences: EditorPreferences::default(),
         passage_marks: PassageMarkState::default(),
         kill_ring_state: KillRingState::default(),
-        macro_preview: None,
+        macro_preview_state: MacroPreviewState::default(),
         find_replace_state: FindReplaceState::default(),
         special_character_picker_state: SpecialCharacterPickerState::default(),
         structural_conversion: None,

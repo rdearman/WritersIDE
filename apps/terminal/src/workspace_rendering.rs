@@ -1098,7 +1098,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.keybinding_manager.is_some() {
         draw_keybinding_manager_overlay(f, s);
     }
-    if s.macro_preview.is_some() {
+    if s.macro_preview_state.is_open() {
         draw_macro_preview_overlay(f, s);
     }
     if s.find_replace_state.has_multi_preview() {

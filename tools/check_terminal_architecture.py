@@ -266,6 +266,22 @@ def main() -> int:
             "special-character picker lifecycle must remain behind SpecialCharacterPickerState"
         )
 
+    macro_preview_state = (ROOT / "apps/terminal/src/macro_preview_state.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        app_state is None
+        or "macro_preview_state: MacroPreviewState" not in app_state.group("body")
+        or re.search(r"^\s{4}macro_preview\s*:", app_state.group("body"), re.MULTILINE)
+        or not all(
+            operation in macro_preview_state
+            for operation in ("struct MacroPreviewState", "fn is_open(", "fn current(", "fn clear(")
+        )
+    ):
+        errors.append(
+            "document-bound destructive macro preview lifecycle must remain behind MacroPreviewState"
+        )
+
     story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(encoding="utf-8")
     manuscript_documents = (
         ROOT / "crates/story-app/src/manuscript_documents.rs"
@@ -329,6 +345,19 @@ def main() -> int:
     ):
         errors.append(
             "reference-library persistence belongs in story-storage's reading_library module"
+        )
+    scene_history = (ROOT / "crates/story-storage/src/scene_history.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod scene_history;" not in storage_root
+        or "pub fn create_snapshot(" not in scene_history
+        or "pub fn restore_snapshot_lines(" not in scene_history
+        or "pub fn create_snapshot(" in storage_root
+        or "pub fn restore_snapshot_lines(" in storage_root
+    ):
+        errors.append(
+            "scene snapshot and restore persistence belongs in story-storage's scene_history module"
         )
     outline_creation = (ROOT / "crates/story-storage/src/outline_creation.rs").read_text(
         encoding="utf-8"

@@ -230,6 +230,8 @@ mod kill_ring_state;
 use kill_ring_state::{KillRingState, LastYank};
 mod menu_state;
 use menu_state::{MenuInteractionState, MenuState};
+mod macro_preview_state;
+use macro_preview_state::{MacroPreview, MacroPreviewState};
 mod outline_clipboard_state;
 use outline_clipboard_state::{OutlineClipboardItem, OutlineClipboardState};
 mod clipboard_state;
@@ -1088,7 +1090,7 @@ struct AppState {
     editor_preferences: EditorPreferences,
     passage_marks: PassageMarkState,
     kill_ring_state: KillRingState,
-    macro_preview: Option<MacroPreview>,
+    macro_preview_state: MacroPreviewState,
     special_character_picker_state: SpecialCharacterPickerState,
     find_replace_state: FindReplaceState,
     writing_challenge: WritingChallengeState,
@@ -1282,7 +1284,7 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         file_browser: state.file_browser.is_some(),
         series_form: state.series_form.is_some(),
         find_panel: state.find_replace_state.is_open(),
-        macro_preview: state.macro_preview.is_some(),
+        macro_preview: state.macro_preview_state.is_open(),
         replace_preview: state.find_replace_state.has_multi_preview(),
         snippet_chooser: state.snippet_state.has_chooser(),
         snippet_preview: state.snippet_state.preview().is_some(),
@@ -2272,15 +2274,6 @@ struct RecordedCommand {
     invocation: String,
 }
 
-#[derive(Clone, Debug)]
-struct MacroPreview {
-    name: String,
-    repetitions: usize,
-    buffer_id: String,
-    source: String,
-    proposed: String,
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct SpecialCharacterChoice {
     character: char,
@@ -2628,7 +2621,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.find_replace_state.is_open()
         || state.keybinding_manager.is_some()
         || state.series_form.is_some()
-        || state.macro_preview.is_some()
+        || state.macro_preview_state.is_open()
         || state.find_replace_state.has_multi_preview()
         || state.snippet_state.preview().is_some()
         || state.snippet_state.has_chooser()
@@ -5252,7 +5245,7 @@ impl AppState {
             editor_preferences,
             passage_marks: PassageMarkState::from_saved(tools.bookmarks),
             kill_ring_state: KillRingState::from_entries(tools.kill_ring),
-            macro_preview: None,
+            macro_preview_state: MacroPreviewState::default(),
             find_replace_state: FindReplaceState::default(),
             special_character_picker_state: SpecialCharacterPickerState::default(),
             structural_conversion: None,
@@ -6076,7 +6069,7 @@ impl AppState {
                 .lines()
                 .join("\n");
             let output = self.preview_edit_macro(&repeated)?;
-            self.macro_preview = Some(MacroPreview {
+            self.macro_preview_state.set(MacroPreview {
                 name: name.to_owned(),
                 repetitions,
                 buffer_id,
@@ -6103,7 +6096,7 @@ impl AppState {
                 .lines()
                 .join("\n");
             let needs_preview = repetitions > 1 && repeated.iter().any(is_destructive_macro_op);
-            let preview_is_current = self.macro_preview.as_ref().is_some_and(|preview| {
+            let preview_is_current = self.macro_preview_state.current().is_some_and(|preview| {
                 preview.name == name
                     && preview.repetitions == repetitions
                     && preview.buffer_id == buffer_id
@@ -6114,7 +6107,7 @@ impl AppState {
             });
             if needs_preview && !preview_is_current {
                 let output = self.preview_edit_macro(&repeated)?;
-                self.macro_preview = Some(MacroPreview {
+                self.macro_preview_state.set(MacroPreview {
                     name: name.to_owned(),
                     repetitions,
                     buffer_id: buffer_id.clone(),
@@ -6127,7 +6120,7 @@ impl AppState {
                     output.len()
                 );
             } else {
-                self.macro_preview = None;
+                self.macro_preview_state.clear();
                 let snapshot = if needs_preview {
                     if self
                         .editor
@@ -9721,7 +9714,7 @@ fn is_welcome_choice(line: &str) -> bool {
 }
 
 fn draw_macro_preview_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(preview) = &s.macro_preview else {
+    let Some(preview) = s.macro_preview_state.current() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
@@ -12202,11 +12195,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         return Ok(false);
     }
-    if let Some(preview) = s.macro_preview.clone() {
+    if let Some(preview) = s.macro_preview_state.current().cloned() {
         match k.code {
             KeyCode::Enter => {
                 if s.focused_registered_buffer_identity() != Some(preview.buffer_id.as_str()) {
-                    s.macro_preview = None;
+                    s.macro_preview_state.clear();
                     s.message =
                         "Macro preview expired because the focused document buffer changed".into();
                     return Ok(false);
@@ -12217,7 +12210,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 ))?;
             }
             KeyCode::Esc => {
-                s.macro_preview = None;
+                s.macro_preview_state.clear();
                 s.message = format!("Cancelled preview for macro {}", preview.name);
             }
             _ => {}

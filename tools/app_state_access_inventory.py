@@ -56,6 +56,7 @@ OWNER_HINTS = {
     "scene_open_picker_state": "SceneOpenPickerState (focused-pane scene selection dialog lifecycle)",
     "scrivener_import_state": "ScrivenerImportState (interactive import wizard lifecycle)",
     "special_character_picker_state": "SpecialCharacterPickerState (temporary Unicode picker lifecycle)",
+    "macro_preview_state": "MacroPreviewState (document-bound destructive macro preview lifecycle)",
     "grammar_worker": "GrammarBackgroundWorker (task lifecycle owner)",
     "plugin_host": "PluginHost (plugin subsystem owner)",
 }

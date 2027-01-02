@@ -4823,6 +4823,15 @@ use an explicit assembly's included items when configured and otherwise the
 canonical per-scene inclusion flags, matching compilation behavior. The public
 `WriterApp` method signature and result format are unchanged.
 
+
+### Destructive macro preview ownership
+
+The pending macro preview now belongs to `MacroPreviewState`, retaining the
+macro name, repetition count, source buffer identity, original text and
+proposed text as one document-bound value. Project transition cleanup,
+rendering, review and confirmation route through the owner; the existing
+stale-buffer refusal and confirmation workflow remain intact.
+
 The targeted storage run selected with `cargo test -p story-storage reading_`
 reported three passes and one failure. The failing existing migration test,
 `version_eight_story_links_migrate_to_reading_document_endpoints`, errors while
@@ -4830,3 +4839,13 @@ SQLite drops a legacy column because the `story_link_source_exists_update`
 trigger still references `archived`. The failure is recorded, not attributed to
 the extraction; it needs a separate migration-focused investigation. The two
 reading-library behavior tests in that run passed.
+
+
+### Scene snapshot history boundary
+
+`ProjectStore` snapshot creation, integrity checking, diffing, and full or
+line-range restoration now live in `story-storage/src/scene_history.rs`.
+`WriterApp`'s stable snapshot façade lives in `story-app/src/project_history.rs`
+alongside project history and recovery use cases. The move retains optimistic
+hash checks, a snapshot before every restore, and the existing journal-backed
+scene save path.

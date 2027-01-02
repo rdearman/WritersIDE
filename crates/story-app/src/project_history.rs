@@ -2,7 +2,7 @@
 
 use super::{AppError, ProjectStore, Result, WriterApp};
 use std::path::Path;
-use story_core::{ContentUnitId, NodeId, SceneId};
+use story_core::{ContentUnitId, NodeId, SceneId, SnapshotId, SnapshotRestoreSelection};
 
 impl WriterApp {
     pub fn restore_git_snapshot(
@@ -462,5 +462,56 @@ impl WriterApp {
             story_git::GitHistory::open_existing(self.store.project_root())?
                 .blame(path, first_line, last_line)?,
         )
+    }
+    pub fn create_snapshot(&mut self, scene: SceneId, label: &str) -> Result<SnapshotId> {
+        Ok(self.store.create_snapshot(scene, label)?)
+    }
+    pub fn create_snapshot_from_text(
+        &mut self,
+        scene: SceneId,
+        label: &str,
+        text: &str,
+        expected_hash: &str,
+    ) -> Result<SnapshotId> {
+        Ok(self
+            .store
+            .create_snapshot_from_text(scene, label, text, expected_hash)?)
+    }
+    pub fn list_snapshots(&self, scene: SceneId) -> Result<Vec<story_storage::SnapshotRecord>> {
+        Ok(self.store.list_snapshots(scene)?)
+    }
+    pub fn load_snapshot(
+        &self,
+        snapshot: SnapshotId,
+    ) -> Result<(story_storage::SnapshotRecord, String)> {
+        Ok(self.store.load_snapshot(snapshot)?)
+    }
+    pub fn diff_snapshot(
+        &self,
+        scene: SceneId,
+        snapshot: SnapshotId,
+    ) -> Result<Vec<story_storage::SnapshotDiffLine>> {
+        Ok(self.store.diff_snapshot(scene, snapshot)?)
+    }
+    pub fn restore_snapshot(
+        &mut self,
+        scene: SceneId,
+        snapshot: SnapshotId,
+        expected_hash: &str,
+    ) -> Result<String> {
+        Ok(self
+            .store
+            .restore_snapshot(scene, snapshot, expected_hash)?)
+    }
+    pub fn restore_snapshot_lines(
+        &mut self,
+        scene: SceneId,
+        snapshot: SnapshotId,
+        expected_hash: &str,
+        selection: SnapshotRestoreSelection,
+    ) -> Result<String> {
+        Ok(self
+            .store
+            .restore_snapshot_lines(scene, snapshot, expected_hash, selection)?)
     }
 }

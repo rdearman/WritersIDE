@@ -735,7 +735,7 @@ fn destructive_repeated_macros_preview_then_apply_as_one_undoable_edit() {
     state.prompt = "macro-run trim 2".into();
     state.command().unwrap();
     assert_eq!(state.editor, ["word"]);
-    assert_eq!(state.macro_preview.as_ref().unwrap().proposed, "wo");
+    assert_eq!(state.macro_preview_state.current().unwrap().proposed, "wo");
     let backend = ratatui::backend::TestBackend::new(100, 20);
     let mut terminal = ratatui::Terminal::new(backend).unwrap();
     terminal.draw(|frame| draw(frame, &mut state)).unwrap();
@@ -751,7 +751,7 @@ fn destructive_repeated_macros_preview_then_apply_as_one_undoable_edit() {
     assert!(visible.contains("word"));
     assert!(visible.contains("wo"));
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-    assert!(state.macro_preview.is_none());
+    assert!(!state.macro_preview_state.is_open());
     assert_eq!(state.editor, ["word"]);
 
     state.prompt = "macro-run trim 2".into();
@@ -1350,7 +1350,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         editor_preferences: EditorPreferences::default(),
         passage_marks: PassageMarkState::default(),
         kill_ring_state: KillRingState::default(),
-        macro_preview: None,
+        macro_preview_state: MacroPreviewState::default(),
         find_replace_state: FindReplaceState::default(),
         special_character_picker_state: SpecialCharacterPickerState::default(),
         structural_conversion: None,
@@ -4412,7 +4412,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         editor_preferences: EditorPreferences::default(),
         passage_marks: PassageMarkState::default(),
         kill_ring_state: KillRingState::default(),
-        macro_preview: None,
+        macro_preview_state: MacroPreviewState::default(),
         find_replace_state: FindReplaceState::default(),
         special_character_picker_state: SpecialCharacterPickerState::default(),
         structural_conversion: None,
@@ -4542,7 +4542,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         editor_preferences: EditorPreferences::default(),
         passage_marks: PassageMarkState::default(),
         kill_ring_state: KillRingState::default(),
-        macro_preview: None,
+        macro_preview_state: MacroPreviewState::default(),
         find_replace_state: FindReplaceState::default(),
         special_character_picker_state: SpecialCharacterPickerState::default(),
         structural_conversion: None,

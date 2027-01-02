@@ -385,9 +385,19 @@ indicate a credible data-integrity risk. Do not weaken tests.
   snapshots and directional relationship storage together in
   `crates/story-storage/src/characters.rs`. Callers use the existing
   `ProjectStore` methods; do not expose SQL or the connection to app/UI code.
+- Keep a pending destructive editor-macro preview, including its source buffer
+  identity, source text and proposed result, behind `MacroPreviewState` in
+  `apps/terminal/src/macro_preview_state.rs`. Project transitions clear the
+  preview through the owner; review and confirmation must retain the existing
+  buffer-identity validation.
 - Keep publication-profile scene inclusion resolution beside publication
   assembly services in `crates/story-app/src/publication_assemblies.rs` so
   analytics and compilation use the same inclusion sources.
+- Keep scene snapshot creation, integrity-checked reads/diffs and guarded
+  full/line-range restoration together in
+  `crates/story-storage/src/scene_history.rs`. Restore must continue using
+  optimistic hashes, pre-restore snapshots and the canonical manuscript write
+  journal.
 - Keep stable project-symbol inventory and Emacs TAGS export in
   `story-app/src/symbol_export.rs`; `WriterApp` remains the façade and the
   export must continue to use its existing project-safe atomic file writer.

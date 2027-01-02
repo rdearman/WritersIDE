@@ -1118,8 +1118,10 @@ fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
         unicode_paste_review,
         unicode_policy_dialog,
         manuscript_status_settings,
-        macro_preview,
     );
+    if state.macro_preview_state.is_open() {
+        active.push("macro_preview");
+    }
     if state.special_character_picker_state.is_open() {
         active.push("special_character_picker");
     }
