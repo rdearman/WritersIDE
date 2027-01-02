@@ -4956,3 +4956,11 @@ validation, identity checks and reference validation now live in
 existing shared durability helpers and profile references still validate
 against the project database. The typed template/profile persistence test
 passed after extraction.
+
+### Spatial planning-board storage
+
+Planning-board creation, item placement/geometry and connector persistence now
+live in `story-storage/src/planning_boards.rs`. Board coordinates remain separate
+from manuscript ordering, and the existing storage transaction/constraint
+behavior is unchanged. `spatial_planning_board_keeps_positions_separate_from_manuscript_order`
+passed after the extraction.

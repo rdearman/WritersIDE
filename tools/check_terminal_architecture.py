@@ -409,6 +409,18 @@ def main() -> int:
     ):
         errors.append("Story Bible templates and profiles belong in story_bible.rs")
 
+    planning_board_storage = (ROOT / "crates/story-storage/src/planning_boards.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod planning_boards;" not in storage_root
+        or "pub fn create_planning_board(" not in planning_board_storage
+        or "pub fn add_planning_board_item(" not in planning_board_storage
+        or "pub fn connect_planning_board_items(" not in planning_board_storage
+        or "pub fn create_planning_board(" in storage_root
+    ):
+        errors.append("spatial planning-board persistence belongs in planning_boards.rs")
+
     reading_storage = (ROOT / "crates/story-storage/src/reading_library.rs").read_text(
         encoding="utf-8"
     )
