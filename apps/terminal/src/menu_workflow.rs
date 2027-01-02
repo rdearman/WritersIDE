@@ -1266,7 +1266,7 @@ impl AppState {
     pub(super) fn toggle_menu(&mut self) {
         self.pending_command_sequence = None;
         self.command_palette_state.close();
-        self.recent_project_picker = None;
+        self.recent_project_picker_state.clear();
         if self.menu_state.take().is_some() {
             self.message = "Menu closed; editor focus restored".into();
         } else {

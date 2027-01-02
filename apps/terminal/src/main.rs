@@ -302,6 +302,8 @@ mod outline_dialog_state;
 use outline_dialog_state::{
     BulkItemKind, BulkNodeInsertDialog, OutlineDialogState, StructuralConversionDialog,
 };
+mod recent_project_picker_state;
+use recent_project_picker_state::RecentProjectPickerState;
 mod outline_dialog_rendering;
 mod outline_inspector;
 mod outline_movement_state;
@@ -1022,7 +1024,7 @@ struct AppState {
     scrivener_import_state: ScrivenerImportState,
     series_form: Option<SeriesActionForm>,
     book_type_dialog: Option<story_core::BookType>,
-    recent_project_picker: Option<RecentProjectPicker>,
+    recent_project_picker_state: RecentProjectPickerState,
     recent_projects: RecentProjectsState,
     /// Shared last-used directory for every file-browser workflow. The
     /// selected directory is retained across cancellation and command changes.
@@ -1200,7 +1202,7 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         menu: state.menu_state.current().map(|menu| menu.top),
         help_title: state.help_panel.as_ref().map(|panel| panel.title.clone()),
         command_palette: state.command_palette_state.is_open(),
-        recent_projects: state.recent_project_picker.is_some(),
+        recent_projects: state.recent_project_picker_state.is_open(),
         file_browser: state.file_browser.is_some(),
         series_form: state.series_form.is_some(),
         find_panel: state.find_replace_state.is_open(),
@@ -1897,12 +1899,6 @@ struct CommandHistoryFile {
 struct RecentProjectsFile {
     version: u16,
     paths: Vec<PathBuf>,
-}
-
-#[derive(Clone, Debug)]
-struct RecentProjectPicker {
-    paths: Vec<PathBuf>,
-    selected: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -5123,7 +5119,7 @@ impl AppState {
             scrivener_import_state: ScrivenerImportState::default(),
             series_form: None,
             book_type_dialog: None,
-            recent_project_picker: None,
+            recent_project_picker_state: RecentProjectPickerState::default(),
             recent_projects: RecentProjectsState::default(),
             file_browser_location: FileBrowserLocationState::default(),
             file_browser: None,
@@ -11988,7 +11984,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         handle_command_palette_key(s, k)?;
         return Ok(false);
     }
-    if s.recent_project_picker.is_some() {
+    if s.recent_project_picker_state.is_open() {
         s.handle_recent_project_picker_key(k)?;
         return Ok(false);
     }

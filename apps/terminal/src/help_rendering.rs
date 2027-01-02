@@ -19,7 +19,7 @@ pub(super) fn context_help_panel(state: &AppState) -> HelpPanel {
         "Review pasted text".to_owned()
     } else if state.special_character_picker_state.is_open() {
         "Special Character Picker".to_owned()
-    } else if state.recent_project_picker.is_some() {
+    } else if state.recent_project_picker_state.is_open() {
         "Recent Projects".to_owned()
     } else if let Some(menu) = state.menu_state.current() {
         format!("{} menu", MENU_CATEGORIES[menu.top])

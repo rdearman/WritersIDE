@@ -102,7 +102,7 @@ fn recent_project_picker_opens_selected_project_and_updates_history() {
     )
     .unwrap();
     assert_eq!(
-        state.recent_project_picker.as_ref().unwrap().paths,
+        state.recent_project_picker_state.current().unwrap().paths,
         vec![
             newer_path.canonicalize().unwrap(),
             older_path.canonicalize().unwrap()
@@ -115,7 +115,7 @@ fn recent_project_picker_opens_selected_project_and_updates_history() {
     )
     .unwrap();
 
-    assert!(state.recent_project_picker.is_none());
+    assert!(!state.recent_project_picker_state.is_open());
     assert_eq!(state.app.get_project().unwrap().title, "Older Novel");
     assert_eq!(
         load_recent_projects(&store_path).unwrap()[0],
@@ -280,14 +280,14 @@ fn recent_project_confirmation_accepts_its_first_response_without_an_extra_escap
                 KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
             )
             .unwrap();
-            assert!(state.recent_project_picker.is_none());
+            assert!(!state.recent_project_picker_state.is_open());
             assert_eq!(state.mode, Some('X'));
             assert_eq!(
                 state.project_transition.pending_project_open(),
                 Some(target_path.as_path())
             );
             handle(&mut state, KeyEvent::new(response, KeyModifiers::NONE)).unwrap();
-            assert!(state.recent_project_picker.is_none());
+            assert!(!state.recent_project_picker_state.is_open());
             if response == KeyCode::Esc {
                 assert_eq!(state.app.get_project().unwrap().title, "Current");
                 assert_eq!(state.mode, None);
@@ -395,7 +395,7 @@ fn recent_project_picker_keeps_missing_entries_visible_without_switching() {
     .unwrap();
 
     assert_eq!(state.app.get_project().unwrap().title, "Current");
-    assert!(state.recent_project_picker.is_some());
+    assert!(state.recent_project_picker_state.is_open());
     assert!(state.message.contains("unavailable"));
 }
 
@@ -4380,7 +4380,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         scrivener_import_state: ScrivenerImportState::default(),
         series_form: None,
         book_type_dialog: None,
-        recent_project_picker: None,
+        recent_project_picker_state: RecentProjectPickerState::default(),
         recent_projects: RecentProjectsState::default(),
         file_browser_location: FileBrowserLocationState::default(),
         file_browser: None,
@@ -5348,7 +5348,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         scrivener_import_state: ScrivenerImportState::default(),
         series_form: None,
         book_type_dialog: None,
-        recent_project_picker: None,
+        recent_project_picker_state: RecentProjectPickerState::default(),
         recent_projects: RecentProjectsState::default(),
         file_browser_location: FileBrowserLocationState::default(),
         file_browser: None,

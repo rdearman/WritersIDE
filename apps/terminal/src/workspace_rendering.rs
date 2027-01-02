@@ -1162,7 +1162,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.command_palette_state.is_open() {
         draw_command_palette_overlay(f, s);
     }
-    if s.recent_project_picker.is_some() {
+    if s.recent_project_picker_state.is_open() {
         draw_recent_project_picker_overlay(f, s);
     }
     if s.pane_navigation.has_layout_picker() {

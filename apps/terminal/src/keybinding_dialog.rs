@@ -60,7 +60,7 @@ pub(super) fn active_keybinding_context(state: &AppState) -> &'static str {
     } else if state.mode.is_some()
         || state.find_replace_state.is_open()
         || state.series_form.is_some()
-        || state.recent_project_picker.is_some()
+        || state.recent_project_picker_state.is_open()
         || state.keybinding_manager.is_some()
     {
         "dialog"

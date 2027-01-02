@@ -2,7 +2,7 @@
 
 use crate::{
     AppState, CommandBindings, ContextCommandBinding, FileBrowserPurpose, FileBrowserState,
-    OutlineRow, RecentProjectPicker, RecentProjectsFile, ScrivenerImportTarget,
+    OutlineRow, RecentProjectsFile, ScrivenerImportTarget,
     ScrivenerImportWizard, Workspace, allocate_staged_project_path, default_authoring_workspace,
     imported_unicode_feedback, is_manuscript_outliner, is_staged_project, load_bindings_or_default,
     load_command_bindings_or_default, load_context_command_bindings_or_default, outline_rows,
@@ -535,15 +535,15 @@ impl AppState {
         };
         match load_recent_projects(path) {
             Ok(paths) if paths.is_empty() => {
-                self.recent_project_picker = None;
+                self.recent_project_picker_state.clear();
                 self.message = "No recent projects yet · use File > Open Project".into();
             }
             Ok(paths) => {
-                self.recent_project_picker = Some(RecentProjectPicker { paths, selected: 0 });
+                self.recent_project_picker_state.open(paths);
                 self.message = "↑/↓ choose a project · Enter opens · Esc returns".into();
             }
             Err(error) => {
-                self.recent_project_picker = None;
+                self.recent_project_picker_state.clear();
                 self.message = format!("Recent projects could not be read: {error}");
             }
         }
@@ -553,12 +553,12 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(picker) = self.recent_project_picker.as_mut() else {
+        let Some(picker) = self.recent_project_picker_state.current_mut() else {
             return Ok(());
         };
         match key.code {
             KeyCode::Esc => {
-                self.recent_project_picker = None;
+                self.recent_project_picker_state.clear();
                 self.message = "Recent projects closed".into();
             }
             KeyCode::Up if !picker.paths.is_empty() => {
@@ -581,7 +581,7 @@ impl AppState {
                     return Ok(());
                 }
                 match self.request_open_project(path.clone()) {
-                    Ok(()) => self.recent_project_picker = None,
+                    Ok(()) => self.recent_project_picker_state.clear(),
                     Err(error) => self.message = format!("Project was not opened: {error}"),
                 }
             }

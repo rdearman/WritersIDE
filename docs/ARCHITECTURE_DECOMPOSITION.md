@@ -4873,6 +4873,15 @@ sequential bulk chapter creation with invalid-count rejection. The change
 does not alter outline persistence or command behaviour.
 
 
+### Recent-project selection ownership
+
+The recent-project picker now lives in `RecentProjectPickerState`, with
+explicit open, current, clear and is-open operations. Project transitions,
+session cleanup, contextual help, modal routing, rendering and diagnostics no
+longer read or assign a top-level `AppState` option. Missing recent projects
+remain visible and the picker retains its existing selection behavior.
+
+
 ### Passage anchors, semantic index entries and story links
 
 The `WriterApp` façade operations for passage anchors, semantic index entries

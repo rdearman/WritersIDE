@@ -59,6 +59,7 @@ OWNER_HINTS = {
     "macro_preview_state": "MacroPreviewState (document-bound destructive macro preview lifecycle)",
     "unicode_dialog_state": "UnicodeDialogState (inspection, policy and safe-paste dialogue lifecycle)",
     "outline_dialog_state": "OutlineDialogState (structural conversion and batch insertion dialogue lifecycle)",
+    "recent_project_picker_state": "RecentProjectPickerState (recent project selection dialogue lifecycle)",
     "grammar_worker": "GrammarBackgroundWorker (task lifecycle owner)",
     "plugin_host": "PluginHost (plugin subsystem owner)",
 }

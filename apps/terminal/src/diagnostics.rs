@@ -1108,12 +1108,10 @@ fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
             $(if state.$field.is_some() { active.push(stringify!($field)); })*
         };
     }
-    modal!(
-        recent_project_picker,
-        series_form,
-        scene_status_picker,
-        manuscript_status_settings,
-    );
+    modal!(series_form, scene_status_picker, manuscript_status_settings,);
+    if state.recent_project_picker_state.is_open() {
+        active.push("recent_project_picker");
+    }
     if state.outline_dialog_state.is_open() {
         active.push("outline-structural-dialog");
     }

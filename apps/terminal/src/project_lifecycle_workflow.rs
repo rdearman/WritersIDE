@@ -23,7 +23,7 @@ impl AppState {
         self.project_transition.set_discard_project_changes(false);
         self.help_panel = None;
         self.command_palette_state.close();
-        self.recent_project_picker = None;
+        self.recent_project_picker_state.clear();
         self.find_replace_state.close_panel();
         self.menu_state.close();
         self.series_form = None;

@@ -8,7 +8,7 @@ use ratatui::{
 };
 
 pub(super) fn draw_recent_project_picker_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
-    let Some(picker) = state.recent_project_picker.as_ref() else {
+    let Some(picker) = state.recent_project_picker_state.current() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
