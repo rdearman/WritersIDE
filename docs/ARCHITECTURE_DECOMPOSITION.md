@@ -5115,3 +5115,13 @@ tests exposed one existing failure in the ambiguous-target test: it expected
 the duplicate-passage diagnostic but did not receive it. The distinct
 cross-reference workflow passed; the diagnostic mismatch is recorded as an
 outstanding behavior to investigate separately.
+
+### Story-storage mixed outline movement
+
+Public structural movement, explicit mixed-item movement, and atomic one-step
+movement with ordering-history recording now live in `outline_movement.rs`.
+The existing `ProjectStore` API, SQLite transaction boundaries, order helper
+usage, and word-budget recalculation behavior are unchanged. The storage root
+lost the 545-line movement block; `cargo check -p story-storage` and focused
+serial tests for collective movement, section-boundary movement, cycle
+rejection, and cross-parent undo/redo passed.

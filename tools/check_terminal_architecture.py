@@ -936,6 +936,20 @@ def main() -> int:
             "shared mixed outline ordering and subtree queries belong to story-storage's outline_order module"
         )
 
+    outline_movement = (
+        ROOT / "crates/story-storage/src/outline_movement.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod outline_movement;" not in storage_root
+        or "pub fn move_node(" in storage_root
+        or "pub fn move_outline_selection_one_position(" in storage_root
+        or "pub fn move_node(" not in outline_movement
+        or "pub fn move_outline_selection_one_position(" not in outline_movement
+    ):
+        errors.append(
+            "transactional mixed-outline movement belongs to story-storage's outline_movement module"
+        )
+
     find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
         encoding="utf-8"
     )
