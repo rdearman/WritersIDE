@@ -190,6 +190,7 @@ use destructive_action_rendering::{
 mod diagnostic_log;
 mod diagnostics;
 mod document_insertion_state;
+mod editor_focus_state;
 #[cfg(test)]
 use diagnostics::pane_navigation_debug_key_label;
 use document_insertion_state::{
@@ -324,6 +325,7 @@ mod pane_layout_workflow;
 use pane_layout_rendering::draw_window_layout_picker_overlay;
 mod pane_layout_state;
 mod passage_mark_state;
+use editor_focus_state::EditorFocusState;
 use pane_layout_state::PaneLayoutState;
 use passage_mark_state::PassageMarkState;
 mod pane_navigation_state;
@@ -960,7 +962,7 @@ struct AppState {
     tutorial_session: TutorialSessionState,
     command_palette_state: CommandPaletteSession,
     width: usize,
-    editor_focus_mode: bool,
+    editor_focus: EditorFocusState,
     pane_layout_state: PaneLayoutState,
     writing_activity: WritingActivityState,
     destructive_actions: DestructiveActionState,
@@ -1196,7 +1198,7 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         unicode_paste_review: state.unicode_dialog_state.paste_review().is_some(),
         unicode_policy_dialog: state.unicode_dialog_state.policy_dialog().is_some(),
         focused_pane_id: state.focused_pane_id(),
-        editor_focus_mode: state.editor_focus_mode,
+        editor_focus_mode: state.editor_focus.is_enabled(),
         pane_count: state.pane_states.panes().len(),
     }
 }
@@ -5076,7 +5078,7 @@ impl AppState {
             },
             command_palette_state: CommandPaletteSession::default(),
             width: 80,
-            editor_focus_mode: true,
+            editor_focus: EditorFocusState::new(true),
             pane_layout_state: PaneLayoutState::default(),
             writing_activity: WritingActivityState::from_active(writing_session),
             destructive_actions: DestructiveActionState::default(),
@@ -7191,7 +7193,7 @@ impl AppState {
                 self.pane_states.restore_maximized_scroll_positions();
                 self.focus_manual_pane(self.pane_states.focused_id());
             }
-            self.editor_focus_mode = false;
+            self.editor_focus.set_enabled(false);
             self.message = "Window layout restored".into();
             self.save_session()?;
         } else if cmd == "reference-close" {
@@ -13919,7 +13921,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             s.pane_states.focus(review_pane_id)?;
                             s.pane_layout = Some(restored);
                             s.restore_pane_layout = None;
-                            s.editor_focus_mode = false;
+                            s.editor_focus.set_enabled(false);
                         } else {
                             s.close_focused_window()?;
                         }
@@ -14130,14 +14132,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         && k.modifiers.contains(KeyModifiers::CONTROL)
         && k.code == KeyCode::Char('g')
     {
-        s.editor_focus_mode = !s.editor_focus_mode;
-        if !s.editor_focus_mode
+        s.editor_focus.toggle();
+        if !s.editor_focus.is_enabled()
             && let Err(error) = s.ensure_editor_outline_pane(s.pane_layout_state.bounds())
         {
             s.message = format!("Could not restore the manuscript Outline pane: {error}");
             return Ok(false);
         }
-        s.message = if s.editor_focus_mode {
+        s.message = if s.editor_focus.is_enabled() {
             "Focus mode enabled".into()
         } else {
             "Focus mode disabled".into()

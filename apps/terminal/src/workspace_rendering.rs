@@ -36,7 +36,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     // Every view uses common geometry. Older Writing sessions also need their
     // unregistered Scenes sidebar restored as an Outline pane.
     if s.pane_layout.is_none() {
-        let result = if s.workspace == Workspace::Editor && !s.editor_focus_mode {
+        let result = if s.workspace == Workspace::Editor && !s.editor_focus.is_enabled() {
             s.ensure_editor_outline_pane(s.pane_layout_state.bounds())
         } else {
             s.ensure_manual_pane_layout()

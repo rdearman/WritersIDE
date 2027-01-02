@@ -552,6 +552,26 @@ def main() -> int:
             "SceneQueryBuilderState must own saved-query construction state behind typed operations"
         )
 
+    editor_focus_state = (ROOT / "apps/terminal/src/editor_focus_state.rs").read_text(
+        encoding="utf-8"
+    )
+    app_state_source = (ROOT / "apps/terminal/src/main.rs").read_text(encoding="utf-8")
+    app_state_body = re.search(
+        r"struct AppState\s*\{(?P<body>.*?)\n\}", app_state_source, re.DOTALL
+    )
+    if (
+        app_state_body is None
+        or "editor_focus: EditorFocusState" not in app_state_body.group("body")
+        or re.search(r"^\s*editor_focus_mode\s*:", app_state_body.group("body"), re.MULTILINE)
+        or not all(
+            item in editor_focus_state
+            for item in ("struct EditorFocusState", "fn is_enabled(", "fn set_enabled(", "fn toggle(")
+        )
+    ):
+        errors.append(
+            "focused-editor mode must remain behind its typed EditorFocusState owner"
+        )
+
     challenge_state = (
         ROOT / "apps/terminal/src/writing_challenge_state.rs"
     ).read_text(encoding="utf-8")

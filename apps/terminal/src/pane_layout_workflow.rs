@@ -204,7 +204,7 @@ impl AppState {
         }
         self.pane_layout = Some(saved.layout);
         self.restore_pane_layout = None;
-        self.editor_focus_mode = false;
+        self.editor_focus.set_enabled(false);
         self.pane_states.focus(focused)?;
         if !self.focus_manual_pane(focused) {
             return Err(format!("the saved layout could not focus pane {focused}").into());

@@ -4928,3 +4928,13 @@ progress calculation and their row/time-zone/snapshot helpers now live in
 `story-storage/src/writing_progress.rs`. The project-store methods remain the
 same API; challenge and session flows reuse the same shared goal helpers.
 Focused ledger/projection and session/recovery regressions both passed.
+
+### Story-event and continuity storage
+
+Story-event CRUD, time-interval boundaries, scene links, character/location
+participation, event dependencies, and location incompatibility rules now live
+in `story-storage/src/story_events.rs`. The `ProjectStore` methods and existing
+transaction and validation semantics are preserved. Focused tests passed for
+interval-boundary migration/persistence, typed event associations, dependency
+cycle protection, and continuity-rule persistence. This is a storage
+responsibility extraction; event/query coordination remains in `story-app`.

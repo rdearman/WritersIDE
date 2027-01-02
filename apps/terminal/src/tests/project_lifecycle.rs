@@ -2362,7 +2362,7 @@ fn session_checkpoint_does_not_replace_damaged_or_foreign_session() {
             "Current work"
         );
         state.workspace = Workspace::Editor;
-        state.editor_focus_mode = false;
+        state.editor_focus.set_enabled(false);
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL),
@@ -3156,11 +3156,11 @@ fn maximized_layout_and_legacy_session_fields_restore_from_session() {
     reopened
         .execute_legacy_palette_command("window-maximize")
         .unwrap();
-    assert!(reopened.editor_focus_mode);
+    assert!(reopened.editor_focus.is_enabled());
     reopened
         .execute_legacy_palette_command("window-restore")
         .unwrap();
-    assert!(!reopened.editor_focus_mode);
+    assert!(!reopened.editor_focus.is_enabled());
     reopened.open_reference_buffer(
         "fixture:two".into(),
         None,
@@ -3195,7 +3195,7 @@ fn maximized_layout_and_legacy_session_fields_restore_from_session() {
         migrated.restore_pane_layout.as_ref().unwrap().pane_count(),
         2
     );
-    assert!(migrated.editor_focus_mode);
+    assert!(migrated.editor_focus.is_enabled());
 }
 
 #[test]
@@ -4374,7 +4374,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         tutorial_session: TutorialSessionState::new(user_tutorial_preferences_path()),
         command_palette_state: CommandPaletteSession::default(),
         width: 80,
-        editor_focus_mode: false,
+        editor_focus: EditorFocusState::new(false),
         writing_activity: WritingActivityState::default(),
         destructive_actions: DestructiveActionState::default(),
         scrivener_import_state: ScrivenerImportState::default(),
@@ -5036,7 +5036,7 @@ fn new_projects_use_a_single_writing_canvas_with_persistent_menu_and_status() {
     state
         .editor
         .replace_active(vec!["A sentence ready for drafting.".into()]);
-    assert!(state.editor_focus_mode);
+    assert!(state.editor_focus.is_enabled());
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
@@ -5340,7 +5340,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         tutorial_session: TutorialSessionState::new(user_tutorial_preferences_path()),
         command_palette_state: CommandPaletteSession::default(),
         width: 80,
-        editor_focus_mode: false,
+        editor_focus: EditorFocusState::new(false),
         writing_activity: WritingActivityState::default(),
         destructive_actions: DestructiveActionState::default(),
         scrivener_import_state: ScrivenerImportState::default(),

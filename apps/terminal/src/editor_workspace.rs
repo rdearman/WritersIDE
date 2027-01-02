@@ -749,7 +749,7 @@ pub(super) fn draw_editor_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState
         .block(editor_block);
     if let Some(layout) = s.pane_layout.clone() {
         let mut visible_layout = layout;
-        if s.editor_focus_mode {
+        if s.editor_focus.is_enabled() {
             let _ = visible_layout.only_focused(s.pane_states.focused_id());
         }
         draw_manual_pane_layout(f, s, area, visible_layout, editor);

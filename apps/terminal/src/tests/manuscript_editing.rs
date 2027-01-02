@@ -1303,7 +1303,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         tutorial_session: TutorialSessionState::new(user_tutorial_preferences_path()),
         command_palette_state: CommandPaletteSession::default(),
         width: 80,
-        editor_focus_mode: false,
+        editor_focus: EditorFocusState::new(false),
         writing_activity: WritingActivityState::default(),
         destructive_actions: DestructiveActionState::default(),
         scrivener_import_state: ScrivenerImportState::default(),
@@ -1505,7 +1505,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
     state.insert('x');
     assert_eq!(state.writing_activity.counters().0, 1);
     state.workspace = Workspace::Editor;
-    state.editor_focus_mode = true;
+    state.editor_focus.set_enabled(true);
     state.pane_layout_state.set_ratios(55, 65);
     state.scroll = 13;
     state.save_session().unwrap();
@@ -1515,7 +1515,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
     state.writing_activity.reset_counters();
     state.restore_session().unwrap();
     assert_eq!(state.workspace, Workspace::Editor);
-    assert!(state.editor_focus_mode);
+    assert!(state.editor_focus.is_enabled());
     assert_eq!(state.scroll, 13);
     assert_eq!(state.pane_layout_state.ratios(), (55, 65));
     state.mode = None;
@@ -4360,7 +4360,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         tutorial_session: TutorialSessionState::new(user_tutorial_preferences_path()),
         command_palette_state: CommandPaletteSession::default(),
         width: 80,
-        editor_focus_mode: false,
+        editor_focus: EditorFocusState::new(false),
         writing_activity: WritingActivityState::default(),
         destructive_actions: DestructiveActionState::default(),
         scrivener_import_state: ScrivenerImportState::default(),
@@ -4485,7 +4485,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         tutorial_session: TutorialSessionState::new(user_tutorial_preferences_path()),
         command_palette_state: CommandPaletteSession::default(),
         width: 80,
-        editor_focus_mode: false,
+        editor_focus: EditorFocusState::new(false),
         writing_activity: WritingActivityState::default(),
         destructive_actions: DestructiveActionState::default(),
         scrivener_import_state: ScrivenerImportState::default(),

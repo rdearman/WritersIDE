@@ -666,7 +666,7 @@ impl AppState {
             {
                 return Some("Open a second pane first");
             }
-            "window.maximize" if pane_count <= 1 && !self.editor_focus_mode => {
+            "window.maximize" if pane_count <= 1 && !self.editor_focus.is_enabled() => {
                 return Some("Open a second pane before maximising a pane");
             }
             _ => {}

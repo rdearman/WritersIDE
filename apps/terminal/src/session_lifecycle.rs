@@ -133,7 +133,7 @@ impl AppState {
                 .pane_states
                 .get(focused_id)
                 .map_or(0, |pane| pane.reading_offset),
-            editor_focus_mode: self.editor_focus_mode,
+            editor_focus_mode: self.editor_focus.is_enabled(),
             horizontal_split_ratio: self.pane_layout_state.ratios().0,
             vertical_split_ratio: self.pane_layout_state.ratios().1,
             assembly_draft: session_assembly_draft.map(|id| id.to_string()),
@@ -639,7 +639,7 @@ impl AppState {
         }
         // Per-view records are authoritative by stable identity. Legacy
         // primary fields are used only when restoring pre-registry snapshots.
-        self.editor_focus_mode = snapshot.editor_focus_mode;
+        self.editor_focus.set_enabled(snapshot.editor_focus_mode);
         let legacy_planning_board_id = match snapshot.planning_board_id.as_deref() {
             Some(value) => match value.parse::<uuid::Uuid>() {
                 Ok(id) => {
@@ -1641,7 +1641,7 @@ impl AppState {
                 let restore = layout.clone();
                 layout.only_focused(self.pane_states.focused_id())?;
                 self.restore_pane_layout = Some(restore);
-                self.editor_focus_mode = true;
+                self.editor_focus.set_enabled(true);
             }
         }
         if let Some(id) = snapshot

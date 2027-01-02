@@ -1007,7 +1007,7 @@ impl AppState {
             self.pane_layout = Some(restored);
             self.pane_states.restore_maximized_scroll_positions();
         }
-        self.editor_focus_mode = false;
+        self.editor_focus.set_enabled(false);
         self.ensure_manual_pane_layout()?;
         let mut layout = self.pane_layout.clone().unwrap_or_default();
         let focused = self.pane_states.focused_id();
@@ -1216,7 +1216,7 @@ impl AppState {
             let closing = self.pane_states.focused_id();
             if self.pane_states.panes().len() <= 1 {
                 self.restore_pane_layout = None;
-                self.editor_focus_mode = false;
+                self.editor_focus.set_enabled(false);
                 self.switch(Workspace::Outline);
                 self.message = "Outline restored as the default view".into();
                 self.save_session()?;
@@ -1251,7 +1251,7 @@ impl AppState {
         };
         if layout.pane_count() == 1 {
             self.restore_pane_layout = None;
-            self.editor_focus_mode = false;
+            self.editor_focus.set_enabled(false);
             self.switch(Workspace::Outline);
             self.message = "Outline restored as the default view".into();
             self.save_session()?;
@@ -1468,23 +1468,23 @@ impl AppState {
     pub(super) fn toggle_focused_window_maximize(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.restore_pane_layout.is_some() || self.editor_focus_mode {
+        if self.restore_pane_layout.is_some() || self.editor_focus.is_enabled() {
             if let Some(layout) = self.restore_pane_layout.take() {
                 self.pane_layout = Some(layout);
                 self.pane_states.restore_maximized_scroll_positions();
                 self.focus_manual_pane(self.pane_states.focused_id());
             }
-            self.editor_focus_mode = false;
+            self.editor_focus.set_enabled(false);
             self.message = "Window layout restored".into();
         } else if let Some(layout) = self.pane_layout.as_mut() {
             self.pane_states.capture_maximized_scroll_positions();
             self.restore_pane_layout = Some(layout.clone());
             layout.only_focused(self.pane_states.focused_id())?;
-            self.editor_focus_mode = true;
+            self.editor_focus.set_enabled(true);
             self.message =
                 "Focused window maximized · Restore Windows returns to the exact split tree".into();
         } else {
-            self.editor_focus_mode = true;
+            self.editor_focus.set_enabled(true);
             self.message =
                 "Focused window maximized · Restore Windows returns to the previous view".into();
         }
@@ -2047,7 +2047,7 @@ impl AppState {
             self.message = error.to_string();
             return;
         }
-        self.editor_focus_mode = false;
+        self.editor_focus.set_enabled(false);
         let shared_scene = scene_id.is_some()
             && scene_id == self.focused_scene_id()
             && !source_key.starts_with("scene-card:");

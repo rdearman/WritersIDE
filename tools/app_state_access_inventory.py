@@ -58,6 +58,7 @@ OWNER_HINTS = {
     "special_character_picker_state": "SpecialCharacterPickerState (temporary Unicode picker lifecycle)",
     "macro_preview_state": "MacroPreviewState (document-bound destructive macro preview lifecycle)",
     "unicode_dialog_state": "UnicodeDialogState (inspection, policy and safe-paste dialogue lifecycle)",
+    "editor_focus": "EditorFocusState (focused-editor presentation mode lifecycle)",
     "outline_dialog_state": "OutlineDialogState (structural conversion and batch insertion dialogue lifecycle)",
     "recent_project_picker_state": "RecentProjectPickerState (recent project selection dialogue lifecycle)",
     "writing_challenge": "WritingChallengeState (active challenge, setup and recoverable draft lifecycle)",

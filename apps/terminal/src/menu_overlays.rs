@@ -160,7 +160,7 @@ pub(super) fn displayed_command_label(state: &AppState, command: CommandSpec) ->
         };
     }
     if command.id == "window.maximize"
-        && (state.editor_focus_mode || state.restore_pane_layout.is_some())
+        && (state.editor_focus.is_enabled() || state.restore_pane_layout.is_some())
     {
         return "Restore Windows".into();
     }

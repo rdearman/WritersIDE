@@ -1936,7 +1936,7 @@ fn focus_mode_hides_secondary_panes_but_keeps_the_menu_bar_available() {
         .collect::<String>();
     assert!(visible.contains("REFERENCEHIDDEN"));
 
-    state.editor_focus_mode = true;
+    state.editor_focus.set_enabled(true);
     terminal.draw(|frame| draw(frame, &mut state)).unwrap();
     let focused = terminal
         .backend()
@@ -1980,7 +1980,7 @@ fn remapped_root_pane_is_not_rendered_as_a_focused_reference() {
     state.pane_states.reassign_identity(1, 17).unwrap();
     state.pane_states.reassign_identity(2, 23).unwrap();
     state.pane_states.focus(17).unwrap();
-    state.editor_focus_mode = true;
+    state.editor_focus.set_enabled(true);
     let mut layout = state.pane_layout.take().unwrap();
     layout.remap_panes(&[(1, 17), (2, 23)]).unwrap();
     state.pane_layout = Some(layout);
@@ -4361,7 +4361,7 @@ fn editor_keeps_dirty_document_buffers_when_opening_another_scene() {
         tutorial_session: TutorialSessionState::new(user_tutorial_preferences_path()),
         command_palette_state: CommandPaletteSession::default(),
         width: 80,
-        editor_focus_mode: false,
+        editor_focus: EditorFocusState::new(false),
         writing_activity: WritingActivityState::default(),
         destructive_actions: DestructiveActionState::default(),
         scrivener_import_state: ScrivenerImportState::default(),
@@ -4647,7 +4647,7 @@ fn keyboard_save_is_not_a_quit_or_workspace_command() {
         tutorial_session: TutorialSessionState::new(user_tutorial_preferences_path()),
         command_palette_state: CommandPaletteSession::default(),
         width: 80,
-        editor_focus_mode: false,
+        editor_focus: EditorFocusState::new(false),
         writing_activity: WritingActivityState::default(),
         destructive_actions: DestructiveActionState::default(),
         scrivener_import_state: ScrivenerImportState::default(),
@@ -4791,7 +4791,7 @@ fn revisions_workspace_restores_only_the_selected_changed_hunk() {
         tutorial_session: TutorialSessionState::new(user_tutorial_preferences_path()),
         command_palette_state: CommandPaletteSession::default(),
         width: 100,
-        editor_focus_mode: false,
+        editor_focus: EditorFocusState::new(false),
         writing_activity: WritingActivityState::default(),
         destructive_actions: DestructiveActionState::default(),
         scrivener_import_state: ScrivenerImportState::default(),
@@ -5089,7 +5089,7 @@ fn project_search_routes_each_story_entity_to_its_record_workspace() {
         tutorial_session: TutorialSessionState::new(user_tutorial_preferences_path()),
         command_palette_state: CommandPaletteSession::default(),
         width: 80,
-        editor_focus_mode: false,
+        editor_focus: EditorFocusState::new(false),
         writing_activity: WritingActivityState::default(),
         destructive_actions: DestructiveActionState::default(),
         scrivener_import_state: ScrivenerImportState::default(),

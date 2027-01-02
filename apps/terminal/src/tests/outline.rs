@@ -6403,7 +6403,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         tutorial_session: TutorialSessionState::new(user_tutorial_preferences_path()),
         command_palette_state: CommandPaletteSession::default(),
         width: 80,
-        editor_focus_mode: false,
+        editor_focus: EditorFocusState::new(false),
         writing_activity: WritingActivityState::default(),
         destructive_actions: DestructiveActionState::default(),
         scrivener_import_state: ScrivenerImportState::default(),
