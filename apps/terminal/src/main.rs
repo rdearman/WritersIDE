@@ -212,6 +212,8 @@ mod key_sequence;
 mod keybinding_dialog;
 mod kill_ring_state;
 use kill_ring_state::{KillRingState, LastYank};
+mod outline_clipboard_state;
+use outline_clipboard_state::{OutlineClipboardItem, OutlineClipboardState};
 mod keybinding_render;
 mod keymap;
 #[cfg(test)]
@@ -735,12 +737,6 @@ enum OutlineRow {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum OutlineClipboardItem {
-    Structural(NodeId),
-    Scene(SceneId),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum MixedOutlineSibling {
     Scene(SceneId),
     Structural(story_core::NodeId),
@@ -1201,7 +1197,7 @@ struct AppState {
     keybinding_manager: Option<KeybindingManagerState>,
     clipboard: String,
     format_clipboard: Option<pane_registry::InlineFormatState>,
-    outline_clipboard: Option<Vec<OutlineClipboardItem>>,
+    outline_clipboard_state: OutlineClipboardState,
     pending_terminal_clipboard: Option<String>,
     snippets: BTreeMap<String, String>,
     user_snippets: BTreeMap<String, String>,
@@ -5506,7 +5502,7 @@ impl AppState {
             keybinding_manager: None,
             clipboard: String::new(),
             format_clipboard: None,
-            outline_clipboard: None,
+            outline_clipboard_state: OutlineClipboardState::default(),
             pending_terminal_clipboard: None,
             snippets: tools.snippets,
             user_snippets,

@@ -2359,7 +2359,7 @@ pub(super) fn handle_outline_clipboard_key(
             match state.outline_items_for_clipboard_copy() {
                 Ok(items) if !items.is_empty() => {
                     let count = items.len();
-                    state.outline_clipboard = Some(items);
+                    state.outline_clipboard_state.store(items);
                     state.message = if count == 1 {
                         "Outline subtree copied · Ctrl+V pastes a new independent copy".into()
                     } else {
@@ -2367,7 +2367,7 @@ pub(super) fn handle_outline_clipboard_key(
                     };
                 }
                 Ok(_) => {
-                    state.outline_clipboard = None;
+                    state.outline_clipboard_state.clear();
                     state.message =
                         "Select a Section, Chapter or Scene to copy its outline subtree".into();
                 }
@@ -2375,7 +2375,11 @@ pub(super) fn handle_outline_clipboard_key(
             }
             return Ok(true);
         }
-        let Some(sources) = state.outline_clipboard.clone() else {
+        let Some(sources) = state
+            .outline_clipboard_state
+            .items()
+            .map(|items| items.to_vec())
+        else {
             state.message = "Copy a Section, Chapter or Scene in the Outline before pasting".into();
             return Ok(true);
         };

@@ -3840,3 +3840,16 @@ three tests, and `cargo test -p writers-ide-terminal yank_pop --
 --test-threads=1` passed both yank-pop and cross-buffer identity tests.
 `KillRingState` now replaces three raw AppState fields; the generated access
 inventory and architecture guard record and protect that boundary.
+
+### Outliner clipboard ownership
+
+`OutlineClipboardState` now owns the copied Scene/structural item identities;
+the `OutlineClipboardItem` enum and its owner are in
+`outline_clipboard_state.rs`. The Outliner workflow can store, inspect or
+clear the copied identities through owner methods. Manuscript clipboard and
+kill-ring state remain separate. `cargo test -p writers-ide-terminal
+outline_clipboard -- --test-threads=1` passed two unit tests;
+`cargo test -p writers-ide-terminal outline_ctrl_c_ctrl_v --
+--test-threads=1` passed both production PTY workflows for multi-Scene and
+structural-subtree Ctrl+C/Ctrl+V. The architecture guard prevents the prior
+raw `outline_clipboard` field from returning to AppState.

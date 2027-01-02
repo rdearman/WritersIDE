@@ -6405,7 +6405,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         keybinding_manager: None,
         clipboard: String::new(),
         format_clipboard: None,
-        outline_clipboard: None,
+        outline_clipboard_state: OutlineClipboardState::default(),
         pending_terminal_clipboard: None,
         snippets: BTreeMap::new(),
         user_snippets: BTreeMap::new(),

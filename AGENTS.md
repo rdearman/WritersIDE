@@ -196,6 +196,9 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep retained kill-ring entries, selected entry and identity-checked last-yank
   record together in `KillRingState`. Persist entries through the existing
   editor-tools format; transient yank coordinates must stay in the owner.
+- Keep copied Outliner scene/structural identities in `OutlineClipboardState`.
+  Manuscript clipboard operations and structural outline copy/paste have
+  separate ownership and must not be conflated.
 - Keep external-plugin transaction Undo/Redo records inside the story-app
   `PluginTransactionState` owner. `WriterApp` coordinates plugin use cases but
   must not regain separate raw transaction-history fields.

@@ -106,13 +106,13 @@ def main() -> int:
         r"temporary_project|project_persistence_failed|session_revision|scratch_guard|"
         r"scene_move_target|structural_move_target|last_file_browser_directory|"
         r"horizontal_split_ratio|vertical_split_ratio|recent_projects_path|"
-        r"kill_ring|kill_ring_index|last_yank)\s*:",
+        r"kill_ring|kill_ring_index|last_yank|outline_clipboard)\s*:",
         app_state.group("body"),
         re.MULTILINE,
     ):
         errors.append(
             "project transition/session flags, outline move targets, file-browser location, "
-            "Recent Projects location, kill-ring/yank state, or raw split ratios must remain owned by their typed "
+            "Recent Projects location, kill-ring/yank state, Outliner clipboard, or raw split ratios must remain owned by their typed "
             "state objects, not return to AppState"
         )
 
