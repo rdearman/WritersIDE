@@ -13,7 +13,10 @@ SOURCE_ROOTS = (
 )
 ROOT_LINE_LIMITS = {
     ROOT / "apps/terminal/src/main.rs": 16_502,
-    ROOT / "crates/story-app/src/lib.rs": 20_040,
+    # Ratcheted down after custom metadata and Scrivener compile services
+    # moved to cohesive modules. Future growth needs an extraction or a
+    # documented baseline decision, not an automatic return to the old cap.
+    ROOT / "crates/story-app/src/lib.rs": 16_200,
     # Includes the locally present, uncommitted P0 storage changes. Reduce to
     # the committed baseline (34,599) after that author work lands separately.
     ROOT / "crates/story-storage/src/lib.rs": 34_700,
@@ -235,6 +238,19 @@ def main() -> int:
     ):
         errors.append(
             "WriterApp custom metadata definitions, owner values and standard-field workflows must remain in custom_metadata.rs"
+        )
+
+    scrivener_compile = (ROOT / "crates/story-app/src/scrivener_compile.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "pub fn scrivener_compile_presentation(" not in scrivener_compile
+        or "pub struct ScrivenerEditionProfile" not in scrivener_compile
+        or "pub fn scrivener_compile_presentation(" in story_app_root
+        or "pub struct ScrivenerEditionProfile" in story_app_root
+    ):
+        errors.append(
+            "Scrivener compile-layout interpretation and edition profile types must remain in scrivener_compile.rs"
         )
 
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(

@@ -3924,6 +3924,22 @@ tests for standard Book fields, Character Gender and custom-field rename/value
 preservation passed. The architecture guard checks representative metadata
 API anchors remain out of `lib.rs`.
 
+### Story-app Scrivener compile boundary
+
+Scrivener compile-layout translation, warning construction, edition-profile
+validation and publication recipe adaptation now live in
+`scrivener_compile.rs`. The profile and compile-presentation API remain
+re-exported so terminal and CLI callers keep the same public path. Import
+inventory construction remains in the import use case; this module owns the
+conversion from a selected source layout to WIDE publication presentation.
+`cargo check -p story-app` and focused layout-translation and compiled-heading
+tests passed. The architecture guard protects the conversion and profile types
+from moving back into the façade root.
+
+The story-app root line guard is ratcheted from 20,040 to 16,200 after the
+metadata and Scrivener extractions. This is an architectural growth check,
+not a target to meet by splitting unrelated code into arbitrary files.
+
 ### AppState pane-layout ownership
 
 The viewport rectangle and the horizontal/vertical split preferences now live

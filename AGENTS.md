@@ -229,3 +229,6 @@ indicate a credible data-integrity risk. Do not weaken tests.
   Character fields, and scene custom-field queries in
   `story-app/src/custom_metadata.rs`. Keep the public `WriterApp` façade, but
   route persistence through its existing `ProjectStore` service.
+- Keep Scrivener compile-layout interpretation, warnings and edition-profile
+  types in `story-app/src/scrivener_compile.rs`; preserve their existing
+  re-exported API for the terminal and CLI.
