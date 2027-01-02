@@ -731,6 +731,22 @@ def main() -> int:
             "structural conversion and history must remain in storage structural_conversion.rs"
         )
 
+    passage_index = (ROOT / "crates/story-storage/src/passage_index.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod passage_index;" not in storage_root
+        or "pub fn create_anchor(" not in passage_index
+        or "pub fn create_semantic_index_entry(" not in passage_index
+        or "pub fn reanchor_passage(" not in passage_index
+        or "pub fn create_anchor(" in storage_root
+        or "pub fn create_semantic_index_entry(" in storage_root
+        or "pub fn reanchor_passage(" in storage_root
+    ):
+        errors.append(
+            "stable passage anchors, index entries and guarded reanchoring must remain in passage_index.rs"
+        )
+
     scrivener_import = (ROOT / "crates/story-app/src/scrivener_import.rs").read_text(
         encoding="utf-8"
     )

@@ -4672,6 +4672,17 @@ matching conversion tests passed. This extraction did not stage or alter the
 separate author-owned latest-schema compatibility change in `lib.rs`.
 
 
+### Passage and semantic-index storage boundary
+
+Passage anchor creation/listing, semantic index entry persistence, language
+tags and hash-guarded passage reanchoring now live in
+`story-storage/src/passage_index.rs`. They share the stable anchor identity and
+source-revision contract, and use the existing connection and transaction
+helpers. The matching anchor/index and language-tag regressions are the next
+focused verification for this extraction; no schema or on-disk representation
+changed.
+
+
 ### Remaining storage boundary constraint
 
 The storage crate root remains oversized and requires a staged extraction

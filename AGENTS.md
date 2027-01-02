@@ -367,5 +367,8 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep structural subtree conversion and its transactional undo/redo history
   in `story-storage/src/structural_conversion.rs`. It must use the existing
   storage transaction and history helpers, not an alternate persistence path.
+- Keep passage anchors, semantic index entries, passage language tags and
+  guarded reanchoring in `story-storage/src/passage_index.rs`. Reanchoring
+  must preserve source hashes and refuse stale or ambiguous passage matches.
 - Keep scene-to-analysis row projection in `story-app/src/analytics_dataset.rs`;
   storage owns canonical data and `story-analysis` owns report algorithms.
