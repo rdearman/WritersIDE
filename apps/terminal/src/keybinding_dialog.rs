@@ -61,7 +61,7 @@ pub(super) fn active_keybinding_context(state: &AppState) -> &'static str {
         || state.find_replace_state.is_open()
         || state.project_action_dialogs.has_series_form()
         || state.recent_project_picker_state.is_open()
-        || state.keybinding_manager.is_some()
+        || state.keybinding_interaction.manager_is_open()
     {
         "dialog"
     } else if focused_workspace(state) == Workspace::Editor {
@@ -212,8 +212,8 @@ impl AppState {
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let mut manager = self
-            .keybinding_manager
-            .take()
+            .keybinding_interaction
+            .take_manager()
             .ok_or("keybinding manager is closed")?;
         if let Some((chord, command_id)) = manager.pending_capture.clone() {
             match key.code {
@@ -235,7 +235,7 @@ impl AppState {
                         "Press Enter to replace the conflicting binding, or Esc to cancel".into();
                 }
             }
-            self.keybinding_manager = Some(manager);
+            self.keybinding_interaction.set_manager(manager);
             return Ok(());
         }
         if let Some(command_id) = manager.capture_command_id.take() {
@@ -281,7 +281,7 @@ impl AppState {
                 {
                     self.message = "Global shortcuts use one chord; press Enter to finish".into();
                     manager.capture_command_id = Some(command_id);
-                    self.keybinding_manager = Some(manager);
+                    self.keybinding_interaction.set_manager(manager);
                     return Ok(());
                 }
                 let chord = format_key_event(key);
@@ -314,7 +314,7 @@ impl AppState {
                 }
                 manager.capture_command_id = Some(command_id);
             }
-            self.keybinding_manager = Some(manager);
+            self.keybinding_interaction.set_manager(manager);
             return Ok(());
         }
         if manager.confirm_reset_all {
@@ -349,7 +349,7 @@ impl AppState {
                 }
             }
             manager.confirm_reset_all = false;
-            self.keybinding_manager = Some(manager);
+            self.keybinding_interaction.set_manager(manager);
             return Ok(());
         }
         if manager.filtering {
@@ -372,7 +372,7 @@ impl AppState {
                     .len()
                     .saturating_sub(1),
             );
-            self.keybinding_manager = Some(manager);
+            self.keybinding_interaction.set_manager(manager);
             return Ok(());
         }
         match key.code {
@@ -448,7 +448,7 @@ impl AppState {
             }
             _ => {}
         }
-        self.keybinding_manager = Some(manager);
+        self.keybinding_interaction.set_manager(manager);
         Ok(())
     }
 }
@@ -459,17 +459,18 @@ impl AppState {
         cmd: &str,
     ) -> Result<bool, Box<dyn std::error::Error>> {
         if cmd == "keybinding-manager" {
-            self.keybinding_manager = Some(KeybindingManagerState {
-                selected: 0,
-                context_index: 0,
-                user_scope: false,
-                filter: String::new(),
-                filtering: false,
-                capture_command_id: None,
-                capture_sequence: Vec::new(),
-                pending_capture: None,
-                confirm_reset_all: false,
-            });
+            self.keybinding_interaction
+                .set_manager(KeybindingManagerState {
+                    selected: 0,
+                    context_index: 0,
+                    user_scope: false,
+                    filter: String::new(),
+                    filtering: false,
+                    capture_command_id: None,
+                    capture_sequence: Vec::new(),
+                    pending_capture: None,
+                    confirm_reset_all: false,
+                });
             self.mode = None;
             self.prompt.clear();
             self.message =

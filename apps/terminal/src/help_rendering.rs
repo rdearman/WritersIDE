@@ -27,7 +27,7 @@ pub(super) fn context_help_panel(state: &AppState) -> HelpPanel {
         "Search dialogue".to_owned()
     } else if state.project_action_dialogs.has_series_form()
         || state.file_browser.is_some()
-        || state.keybinding_manager.is_some()
+        || state.keybinding_interaction.manager_is_open()
     {
         "Dialogue".to_owned()
     } else {

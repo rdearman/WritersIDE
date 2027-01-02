@@ -93,7 +93,7 @@ pub(super) fn visible_menu_category_indices(state: &AppState) -> Vec<usize> {
 
 impl AppState {
     pub(super) fn open_menu_category(&mut self, index: usize) {
-        self.pending_command_sequence = None;
+        self.keybinding_interaction.clear_pending_sequence();
         let top = index.min(MENU_CATEGORIES.len().saturating_sub(1));
         let workspace = menu_workspace(self);
         if top == OUTLINE_MENU_INDEX
@@ -1264,7 +1264,7 @@ impl AppState {
 
 impl AppState {
     pub(super) fn toggle_menu(&mut self) {
-        self.pending_command_sequence = None;
+        self.keybinding_interaction.clear_pending_sequence();
         self.command_palette_state.close();
         self.recent_project_picker_state.clear();
         if self.menu_state.take().is_some() {
@@ -1328,7 +1328,7 @@ impl AppState {
         key: KeyEvent,
         context: &str,
     ) -> Result<bool, Box<dyn std::error::Error>> {
-        let pending = self.pending_command_sequence.take();
+        let pending = self.keybinding_interaction.take_pending_sequence();
         let had_pending = pending.is_some();
         let mut prefix = Vec::new();
         if let Some(pending) = pending
@@ -1410,11 +1410,12 @@ impl AppState {
             diagnostics::handler("contextual-command-binding", "handle_context_command_key");
             return Ok(true);
         }
-        self.pending_command_sequence = Some(PendingCommandSequence {
-            context: context.to_owned(),
-            sequence: prefix,
-            started: Instant::now(),
-        });
+        self.keybinding_interaction
+            .set_pending_sequence(PendingCommandSequence {
+                context: context.to_owned(),
+                sequence: prefix,
+                started: Instant::now(),
+            });
         self.message = format!(
             "Key sequence pending for {context} · next chord within {} ms; Esc cancels",
             KEY_SEQUENCE_TIMEOUT.as_millis()

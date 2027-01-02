@@ -253,7 +253,7 @@ fn keybinding_manager_captures_context_sequence_and_persists_it() {
             && binding.command_id == "menu.main"
             && binding.sequence.len() == 2
     }));
-    assert!(state.keybinding_manager.is_some());
+    assert!(state.keybinding_interaction.manager_is_open());
 }
 
 #[test]
@@ -1356,8 +1356,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
         project_transition: ProjectTransitionState::default(),
-        pending_command_sequence: None,
-        keybinding_manager: None,
+        keybinding_interaction: KeybindingInteractionState::default(),
         clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
         snippet_state: SnippetState::default(),
@@ -4391,8 +4390,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
         project_transition: ProjectTransitionState::default(),
-        pending_command_sequence: None,
-        keybinding_manager: None,
+        keybinding_interaction: KeybindingInteractionState::default(),
         clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
         snippet_state: SnippetState::default(),
@@ -4494,8 +4492,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
         project_transition: ProjectTransitionState::default(),
-        pending_command_sequence: None,
-        keybinding_manager: None,
+        keybinding_interaction: KeybindingInteractionState::default(),
         clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
         snippet_state: SnippetState::default(),

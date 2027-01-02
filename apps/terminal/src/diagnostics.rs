@@ -1088,7 +1088,7 @@ fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
     if state.find_replace_state.is_open() {
         active.push("find-panel");
     }
-    if state.keybinding_manager.is_some() {
+    if state.keybinding_interaction.manager_is_open() {
         active.push("keybinding-manager");
     }
     if state.editor_preferences_dialog.is_some() {

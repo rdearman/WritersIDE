@@ -377,6 +377,27 @@ def main() -> int:
             "pending plugin invocation handoff must remain behind PluginInvocationState"
         )
 
+    keybinding_interaction_state = (
+        ROOT / "apps/terminal/src/keybinding_interaction_state.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        analytics_app_state is None
+        or "keybinding_interaction: KeybindingInteractionState"
+        not in analytics_app_state.group("body")
+        or re.search(
+            r"^\s{4}(?:pending_command_sequence|keybinding_manager)\s*:",
+            analytics_app_state.group("body"),
+            re.MULTILINE,
+        )
+        or "fn set_pending_sequence(" not in keybinding_interaction_state
+        or "fn take_pending_sequence(" not in keybinding_interaction_state
+        or "fn set_manager(" not in keybinding_interaction_state
+        or "fn take_manager(" not in keybinding_interaction_state
+    ):
+        errors.append(
+            "pending key sequences and shortcut-manager lifecycle must remain behind KeybindingInteractionState"
+        )
+
     project_action_dialog_state = (
         ROOT / "apps/terminal/src/project_action_dialog_state.rs"
     ).read_text(encoding="utf-8")

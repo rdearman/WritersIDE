@@ -9,11 +9,14 @@ pub(crate) fn handle_wordstar_editor_key(
 ) -> Result<bool, Box<dyn std::error::Error>> {
     let control = KeyModifiers::CONTROL;
     if state
-        .pending_command_sequence
-        .as_ref()
+        .keybinding_interaction
+        .pending_sequence()
         .is_some_and(|pending| pending.context == "wordstar")
     {
-        let pending = state.pending_command_sequence.take().unwrap();
+        let pending = state
+            .keybinding_interaction
+            .take_pending_sequence()
+            .unwrap();
         if pending.started.elapsed() < KEY_SEQUENCE_TIMEOUT && key.code == KeyCode::Esc {
             state.message = "WordStar command cancelled".into();
             return Ok(true);
@@ -90,11 +93,13 @@ pub(crate) fn handle_wordstar_editor_key(
                     .saturating_add(state.editor_viewport_height.max(1));
             }
             KeyCode::Char('q' | 'k') => {
-                state.pending_command_sequence = Some(PendingCommandSequence {
-                    context: "wordstar".into(),
-                    sequence: vec![key],
-                    started: Instant::now(),
-                });
+                state
+                    .keybinding_interaction
+                    .set_pending_sequence(PendingCommandSequence {
+                        context: "wordstar".into(),
+                        sequence: vec![key],
+                        started: Instant::now(),
+                    });
                 state.message = if key.code == KeyCode::Char('q') {
                     r"WordStar prefix Ctrl+Q · use Ctrl+Q then S/D for line ends or R/C for document ends · Esc cancels".into()
                 } else {

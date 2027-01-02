@@ -233,6 +233,10 @@ mod grammar_dialog;
 mod help_rendering;
 mod key_sequence;
 mod keybinding_dialog;
+mod keybinding_interaction_state;
+use keybinding_interaction_state::{
+    KeybindingInteractionState, KeybindingManagerState, PendingCommandSequence,
+};
 mod kill_ring_state;
 use kill_ring_state::{KillRingState, LastYank};
 mod menu_state;
@@ -963,8 +967,7 @@ struct AppState {
     command_bindings: CommandBindings,
     context_command_bindings: Vec<ContextCommandBinding>,
     project_transition: ProjectTransitionState,
-    pending_command_sequence: Option<PendingCommandSequence>,
-    keybinding_manager: Option<KeybindingManagerState>,
+    keybinding_interaction: KeybindingInteractionState,
     clipboard_state: ClipboardState,
     outline_clipboard_state: OutlineClipboardState,
     snippet_state: SnippetState,
@@ -1800,26 +1803,6 @@ struct RevisionHunk {
 }
 
 #[derive(Clone, Debug)]
-struct PendingCommandSequence {
-    context: String,
-    sequence: Vec<KeyEvent>,
-    started: Instant,
-}
-
-#[derive(Clone, Debug)]
-struct KeybindingManagerState {
-    selected: usize,
-    context_index: usize,
-    user_scope: bool,
-    filter: String,
-    filtering: bool,
-    capture_command_id: Option<String>,
-    capture_sequence: Vec<KeyEvent>,
-    pending_capture: Option<(String, String)>,
-    confirm_reset_all: bool,
-}
-
-#[derive(Clone, Debug)]
 struct PlanningBoardDrag {
     item_id: story_core::PlanningBoardItemId,
     origin: (f64, f64),
@@ -2205,7 +2188,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.command_palette_state.is_open()
         || state.menu_state.is_open()
         || state.find_replace_state.is_open()
-        || state.keybinding_manager.is_some()
+        || state.keybinding_interaction.manager_is_open()
         || state.project_action_dialogs.has_series_form()
         || state.macro_preview_state.is_open()
         || state.find_replace_state.has_multi_preview()
@@ -4800,8 +4783,7 @@ impl AppState {
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
             project_transition: ProjectTransitionState::default(),
-            pending_command_sequence: None,
-            keybinding_manager: None,
+            keybinding_interaction: KeybindingInteractionState::default(),
             clipboard_state: ClipboardState::default(),
             outline_clipboard_state: OutlineClipboardState::default(),
             snippet_state: SnippetState::new(tools.snippets, user_snippets, user_snippets_path),
@@ -10020,7 +10002,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         && s.mode.is_none()
         && s.help_panel.is_none()
         && !s.command_palette_state.is_open()
-        && s.keybinding_manager.is_none()
+        && !s.keybinding_interaction.manager_is_open()
         && s.find_replace_state.is_closed()
         && !s.focused_registered_pane().is_some_and(|pane| {
             pane.unicode
@@ -10039,7 +10021,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         && s.menu_state.is_closed()
         && s.find_replace_state.is_closed()
         && s.mode.is_none()
-        && s.keybinding_manager.is_none()
+        && !s.keybinding_interaction.manager_is_open()
         && s.help_panel.is_none()
         && effective_editor_keymap_profile(s.app.project_root()) == EditorKeymapProfile::WordStar
         // Application-wide commands (notably Ctrl+S Save) take precedence
@@ -10081,11 +10063,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     && key_sequence_starts_with(&binding.sequence, &[k])
             })
         {
-            s.pending_command_sequence = Some(PendingCommandSequence {
-                context: "menu".into(),
-                sequence: vec![k],
-                started: Instant::now(),
-            });
+            s.keybinding_interaction
+                .set_pending_sequence(PendingCommandSequence {
+                    context: "menu".into(),
+                    sequence: vec![k],
+                    started: Instant::now(),
+                });
         }
         return Ok(false);
     }
@@ -11875,7 +11858,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         return Ok(false);
     }
-    if s.keybinding_manager.is_some() {
+    if s.keybinding_interaction.manager_is_open() {
         s.handle_keybinding_manager_key(k)?;
         return Ok(false);
     }

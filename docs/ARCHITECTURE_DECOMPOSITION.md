@@ -5151,3 +5151,11 @@ narrative-entity, processing, and project-model test modules. Production
 `WriterApp` public methods remain in `lib.rs` as the intentional application
 facade; use-case implementations and projections remain in their existing
 domain modules. The story-app library test target passed all 123 tests serially.
+
+### Terminal keybinding interaction ownership
+
+Pending multi-chord context commands and the keyboard-shortcut manager's
+capture/filter/confirmation lifecycle now live under
+`KeybindingInteractionState`. Input routing and shortcut-dialog workflows use
+typed take/set/clear operations, while renderers receive a read-only manager
+view. `AppState` no longer owns these two independent optional lifecycles.

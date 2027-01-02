@@ -80,7 +80,7 @@ fn command_menu_route_with_registry(
 }
 
 pub(super) fn draw_keybinding_manager_overlay(f: &mut Frame<'_>, s: &AppState) {
-    let Some(manager) = s.keybinding_manager.as_ref() else {
+    let Some(manager) = s.keybinding_interaction.manager() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());

@@ -1095,7 +1095,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if let Some(book_type) = s.project_action_dialogs.book_type() {
         draw_book_type_dialog(f, book_type);
     }
-    if s.keybinding_manager.is_some() {
+    if s.keybinding_interaction.manager_is_open() {
         draw_keybinding_manager_overlay(f, s);
     }
     if s.macro_preview_state.is_open() {

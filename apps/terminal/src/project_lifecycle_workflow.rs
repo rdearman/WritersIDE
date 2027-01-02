@@ -27,11 +27,11 @@ impl AppState {
         self.find_replace_state.close_panel();
         self.menu_state.close();
         self.project_action_dialogs.clear_series_form();
-        self.keybinding_manager = None;
+        self.keybinding_interaction.clear_manager();
         self.macro_preview_state.clear();
         self.find_replace_state.set_multi_preview(None);
         self.snippet_state.clear_preview();
-        self.pending_command_sequence = None;
+        self.keybinding_interaction.clear_pending_sequence();
         if self.writing_challenge.is_active() {
             self.project_transition.set_quit_requested(false);
             self.mode = Some('c');

@@ -104,7 +104,7 @@ fn configured_menu_sequences_use_visible_menu_actions_and_preserve_pane() {
     let opener = KeyEvent::new(KeyCode::Char('v'), KeyModifiers::ALT);
     handle(&mut state, opener).unwrap();
     assert!(state.menu_state.is_open());
-    assert!(state.pending_command_sequence.is_some());
+    assert!(state.keybinding_interaction.pending_sequence().is_some());
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
@@ -116,8 +116,11 @@ fn configured_menu_sequences_use_visible_menu_actions_and_preserve_pane() {
     assert_eq!(state.cursor, cursor);
 
     handle(&mut state, opener).unwrap();
-    state.pending_command_sequence.as_mut().unwrap().started =
-        Instant::now() - KEY_SEQUENCE_TIMEOUT - Duration::from_secs(1);
+    state
+        .keybinding_interaction
+        .pending_sequence_mut()
+        .unwrap()
+        .started = Instant::now() - KEY_SEQUENCE_TIMEOUT - Duration::from_secs(1);
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Char('Y'), KeyModifiers::SHIFT),
@@ -4379,8 +4382,7 @@ fn editor_keeps_dirty_document_buffers_when_opening_another_scene() {
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
         project_transition: ProjectTransitionState::default(),
-        pending_command_sequence: None,
-        keybinding_manager: None,
+        keybinding_interaction: KeybindingInteractionState::default(),
         clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
         snippet_state: SnippetState::default(),
@@ -4643,8 +4645,7 @@ fn keyboard_save_is_not_a_quit_or_workspace_command() {
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
         project_transition: ProjectTransitionState::default(),
-        pending_command_sequence: None,
-        keybinding_manager: None,
+        keybinding_interaction: KeybindingInteractionState::default(),
         clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
         snippet_state: SnippetState::default(),
@@ -4765,8 +4766,7 @@ fn revisions_workspace_restores_only_the_selected_changed_hunk() {
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
         project_transition: ProjectTransitionState::default(),
-        pending_command_sequence: None,
-        keybinding_manager: None,
+        keybinding_interaction: KeybindingInteractionState::default(),
         clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
         snippet_state: SnippetState::default(),
@@ -5041,8 +5041,7 @@ fn project_search_routes_each_story_entity_to_its_record_workspace() {
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
         project_transition: ProjectTransitionState::default(),
-        pending_command_sequence: None,
-        keybinding_manager: None,
+        keybinding_interaction: KeybindingInteractionState::default(),
         clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
         snippet_state: SnippetState::default(),

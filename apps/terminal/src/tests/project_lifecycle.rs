@@ -1290,14 +1290,14 @@ fn context_sequences_dispatch_and_project_scope_overrides_user_scope() {
         KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert!(state.pending_command_sequence.is_some());
+    assert!(state.keybinding_interaction.pending_sequence().is_some());
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL),
     )
     .unwrap();
     assert_eq!(state.workspace, Workspace::Timeline);
-    assert!(state.pending_command_sequence.is_none());
+    assert!(state.keybinding_interaction.pending_sequence().is_none());
 }
 
 #[test]
@@ -4392,8 +4392,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
         project_transition: ProjectTransitionState::default(),
-        pending_command_sequence: None,
-        keybinding_manager: None,
+        keybinding_interaction: KeybindingInteractionState::default(),
         clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
         snippet_state: SnippetState::default(),
@@ -5336,8 +5335,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
         project_transition: ProjectTransitionState::default(),
-        pending_command_sequence: None,
-        keybinding_manager: None,
+        keybinding_interaction: KeybindingInteractionState::default(),
         clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
         snippet_state: SnippetState::default(),

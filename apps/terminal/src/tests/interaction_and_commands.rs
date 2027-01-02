@@ -1509,14 +1509,14 @@ fn menu_shortcut_cancels_a_pending_sequence_and_remains_reserved() {
         KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert!(state.pending_command_sequence.is_some());
+    assert!(state.keybinding_interaction.pending_sequence().is_some());
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Char('/'), KeyModifiers::CONTROL),
     )
     .unwrap();
     assert!(state.menu_state.is_open());
-    assert!(state.pending_command_sequence.is_none());
+    assert!(state.keybinding_interaction.pending_sequence().is_none());
 }
 
 #[test]
@@ -1527,7 +1527,7 @@ fn keybinding_manager_shows_author_facing_command_names() {
     state
         .execute_legacy_palette_command("keybinding-manager")
         .unwrap();
-    let manager = state.keybinding_manager.as_mut().unwrap();
+    let manager = state.keybinding_interaction.manager_mut().unwrap();
     manager.filter = "Timeline".into();
     manager.filtering = true;
 
@@ -1570,7 +1570,7 @@ fn keybinding_manager_search_accepts_shifted_letters_in_command_titles() {
         state.handle_keybinding_manager_key(key).unwrap();
     }
 
-    let manager = state.keybinding_manager.as_ref().unwrap();
+    let manager = state.keybinding_interaction.manager().unwrap();
     assert_eq!(manager.filter, "New Chapter");
     let matches = keybinding_manager_commands(manager);
     assert_eq!(matches.len(), 2);
@@ -2928,14 +2928,14 @@ fn function_key_override_and_menu_chord_sequence_are_registry_driven() {
         KeyEvent::new(KeyCode::Char('/'), KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert!(state.pending_command_sequence.is_some());
+    assert!(state.keybinding_interaction.pending_sequence().is_some());
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE),
     )
     .unwrap();
     assert!(state.menu_state.is_open());
-    assert!(state.pending_command_sequence.is_none());
+    assert!(state.keybinding_interaction.pending_sequence().is_none());
 
     state.menu_state.close();
     state.command_bindings = vec![(parse_shortcut("Alt+F").unwrap(), "menu.file".to_owned())];
