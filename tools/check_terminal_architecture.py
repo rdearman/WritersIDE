@@ -1046,6 +1046,18 @@ def main() -> int:
             "transactional Scene duplication belongs to story-storage's scene_duplication module"
         )
 
+    scene_batch_creation = (
+        ROOT / "crates/story-storage/src/scene_batch_creation.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod scene_batch_creation;" not in storage_root
+        or "pub fn create_scenes_batch_at_outline_parent(" in storage_root
+        or "pub fn create_scenes_batch_at_outline_parent(" not in scene_batch_creation
+    ):
+        errors.append(
+            "transactional scene batch creation belongs to story-storage's scene_batch_creation module"
+        )
+
     find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
         encoding="utf-8"
     )

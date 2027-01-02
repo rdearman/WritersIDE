@@ -5176,3 +5176,21 @@ The operation retains the existing transaction and cleanup behavior. The
 storage root no longer owns the 470-line implementation; `cargo check` and all
 three `duplicate_scene` storage regressions passed serially, including the
 existing recursive descendant case.
+
+
+### Story-storage scene batch creation
+
+Batch insertion of scenes under Book, structural, and Scene outline parents
+now lives in `scene_batch_creation.rs`. It retains staged sibling ordering,
+validation, transaction boundaries, default metadata insertion, file rollback,
+and the legacy unplaced-scene path. `cargo check -p story-storage` passed; focused
+batch-creation regressions are being run for this increment.
+
+
+### Story-storage scene batch creation
+
+Batch insertion of scenes under Book, structural, and Scene outline parents
+now lives in `scene_batch_creation.rs`. It retains staged sibling ordering,
+validation, transaction boundaries, default metadata insertion, file rollback,
+and the legacy unplaced-scene path. `cargo check -p story-storage` passed; all
+three focused scene-batch regressions passed serially.
