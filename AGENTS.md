@@ -223,6 +223,9 @@ indicate a credible data-integrity risk. Do not weaken tests.
   workflows in `story-app/src/processing.rs`.
   Keep story-app regression cases grouped by subsystem under `src/tests/`; do
   not grow another embedded test monolith in `lib.rs`.
+  Keep structural scene split/merge persistence cases together in
+  `src/tests/scene_merge.rs` so conflict, rollback and history guarantees can
+  be run as one affected regression group.
   Retain shared atomic primitives at the crate root only when multiple
   subsystems use them.
 - Keep saved scene-query/search workflows and author-saved analysis report

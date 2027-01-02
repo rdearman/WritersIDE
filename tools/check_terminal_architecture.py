@@ -588,6 +588,19 @@ def main() -> int:
         errors.append(
             "compile and publication regression tests must remain grouped in story-app tests/compilation.rs"
         )
+    scene_merge_tests = (
+        ROOT / "crates/story-app/src/tests/scene_merge.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod scene_merge;" not in story_app_test_module
+        or "fn scene_merge_undo_and_redo_restore_source_identity_content_and_metadata()"
+        not in scene_merge_tests
+        or "fn scene_merge_undo_and_redo_restore_source_identity_content_and_metadata()"
+        in story_app_test_module
+    ):
+        errors.append(
+            "scene split/merge persistence regressions must remain grouped in tests/scene_merge.rs"
+        )
 
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(
         encoding="utf-8"

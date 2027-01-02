@@ -4393,3 +4393,9 @@ The focused tests `compile_artifact_exposes_portable_markdown_and_source_map`
 and `compile_configuration_paths_cannot_escape_managed_output_or_follow_symlinks`
 passed under their new `tests::compilation` module path. This is test
 organization only and does not claim broader regression qualification.
+
+The six structural split/merge tests were also moved unchanged to
+`story-app/src/tests/scene_merge.rs`, retaining their original names and
+assertions. The focused `scene_merge_undo_and_redo_restore_source_identity_content_and_metadata`
+test passed after the move. The architecture guard now keeps this regression
+group outside the crate-root test block.
