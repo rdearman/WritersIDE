@@ -402,6 +402,10 @@ indicate a credible data-integrity risk. Do not weaken tests.
   in `story-storage/src/outline_projection.rs`. These queries must remain
   metadata-only and include author-visible prose regardless of publication
   inclusion, leaving text loading and publication filtering to their callers.
+- Keep structural title/synopsis edits and hierarchical planned-word
+  allocation operations in `story-storage/src/outline_budgets.rs`. Manual
+  targets remain distinct from calculated allocations; transaction and
+  deterministic remainder behavior must stay covered by budget regressions.
 - Keep project directory/ZIP backup creation, manifest verification and
   non-overwriting restore in `story-storage/src/backup_archive.rs`. Preserve
   staging, file/directory sync, SHA-256 verification and destination refusal.

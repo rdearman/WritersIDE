@@ -294,6 +294,18 @@ def main() -> int:
         errors.append(
             "structural and manuscript document summaries belong to story-storage's outline_projection module"
         )
+    outline_budgets = (ROOT / "crates/story-storage/src/outline_budgets.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod outline_budgets;" not in storage_root
+        or "pub fn set_word_budget_target(" in storage_root
+        or "pub fn set_word_budget_target(" not in outline_budgets
+        or "pub fn recalculate_word_budgets(" not in outline_budgets
+    ):
+        errors.append(
+            "hierarchical word-budget persistence belongs to story-storage's outline_budgets module"
+        )
 
     find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
         encoding="utf-8"

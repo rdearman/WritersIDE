@@ -4784,3 +4784,12 @@ and prose-document identities without opening prose files, and preserves the
 existing rule that authoring views include documents regardless of publication
 exclusion. Both continuous-manuscript application regressions passed after
 the move; no storage schema or public method signature changed.
+
+
+### Structural metadata and hierarchical budgets
+
+Structural title/synopsis updates and manual/calc word-budget operations now
+live in `story-storage/src/outline_budgets.rs`. They continue to use the
+existing recursive allocation helpers and one immediate transaction for target
+changes. The recursive manual-override and deterministic-remainder tests both
+passed after extraction; schema and public method signatures are unchanged.
