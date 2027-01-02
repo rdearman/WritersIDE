@@ -306,5 +306,9 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep the pending background system-print worker and its completion polling
   behind `PrintExecutionState` in `apps/terminal/src/print_workflow.rs`; do
   not expose the receiver as an `AppState` field.
+- Keep the one-shot origin captured when opening a manuscript from an outline
+  behind `OutlineReturnState` in `apps/terminal/src/manuscript_open_workflow.rs`;
+  callers use remember/clear/take rather than storing its optional context in
+  `AppState` directly.
 - Keep snapshot, restore, and remote-history regression workflows in
   `story-app/src/tests/project_history.rs`.

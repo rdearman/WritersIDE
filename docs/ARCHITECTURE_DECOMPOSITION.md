@@ -4449,3 +4449,16 @@ test passed with `CARGO_BUILD_JOBS=1 cargo test -p writers-ide-terminal
 print_state_` and `cargo test -p writers-ide-terminal
 file_menu_print_opens_the_shared_print_pdf_workflow`. This is focused
 verification, not full terminal or T4 qualification.
+
+### Outline-to-manuscript return context ownership
+
+The one-shot context captured when opening prose from an Outliner is now
+owned by `OutlineReturnState` in `manuscript_open_workflow.rs`. The context
+records the originating pane identity and selection/viewport, exposes
+remember/clear/take transitions, and is consumed once by Escape handling.
+Workspace switching clears it through the owner. The AppState inventory and
+architecture guard now track this lifecycle boundary.
+
+The owner lifecycle test and existing
+`escape_from_outline_open_returns_to_origin_and_idle_escape_stays_there`
+workflow test passed. The full production PTY and T4 suites were not run.

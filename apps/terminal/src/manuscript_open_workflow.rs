@@ -2,6 +2,58 @@
 
 use super::*;
 
+#[derive(Default)]
+pub(super) struct OutlineReturnState {
+    context: Option<OutlineReturnContext>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct OutlineReturnContext {
+    pub(super) workspace: Workspace,
+    pub(super) pane_id: u64,
+    pub(super) selected: usize,
+    pub(super) scroll: usize,
+    pub(super) selected_card_chapter: Option<(NodeId, bool)>,
+}
+
+impl OutlineReturnState {
+    pub(super) fn remember(&mut self, context: OutlineReturnContext) {
+        self.context = Some(context);
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.context = None;
+    }
+
+    pub(super) fn take(&mut self) -> Option<OutlineReturnContext> {
+        self.context.take()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OutlineReturnContext, OutlineReturnState, Workspace};
+
+    #[test]
+    fn outline_return_context_is_taken_once_and_can_be_cleared() {
+        let context = OutlineReturnContext {
+            workspace: Workspace::Outline,
+            pane_id: 4,
+            selected: 8,
+            scroll: 6,
+            selected_card_chapter: None,
+        };
+        let mut state = OutlineReturnState::default();
+        state.remember(context);
+        assert_eq!(state.take(), Some(context));
+        assert!(state.take().is_none());
+
+        state.remember(context);
+        state.clear();
+        assert!(state.take().is_none());
+    }
+}
+
 impl AppState {
     pub(super) fn open_selected_from_outline(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let origin = self
@@ -14,10 +66,12 @@ impl AppState {
                 scroll: pane.scroll,
                 selected_card_chapter: pane.selected_card_chapter,
             });
-        self.escape_return_context = None;
+        self.outline_return.clear();
         self.open_selected()?;
         if self.workspace == Workspace::Editor {
-            self.escape_return_context = origin;
+            if let Some(origin) = origin {
+                self.outline_return.remember(origin);
+            }
         }
         Ok(())
     }

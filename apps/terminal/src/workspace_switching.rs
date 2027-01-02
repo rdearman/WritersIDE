@@ -10,7 +10,7 @@ impl AppState {
             pane.custom_analytics_report = None;
         }
         if self.workspace != w {
-            self.escape_return_context = None;
+            self.outline_return.clear();
         }
         if self.writing_challenge.is_active() && w != Workspace::Editor {
             self.message = "Finish the active writing challenge before changing workspace".into();

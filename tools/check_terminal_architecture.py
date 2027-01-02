@@ -285,6 +285,24 @@ def main() -> int:
         errors.append(
             "system-print worker ownership and completion polling must remain behind PrintExecutionState"
         )
+    manuscript_open = (
+        ROOT / "apps/terminal/src/manuscript_open_workflow.rs"
+    ).read_text(encoding="utf-8")
+    if app_state is None or re.search(
+        r"^\s{4}escape_return_context\s*:", app_state.group("body"), re.MULTILINE
+    ) or not all(
+        item in manuscript_open
+        for item in (
+            "struct OutlineReturnState",
+            "fn remember(",
+            "fn clear(",
+            "fn take(",
+            "struct OutlineReturnContext",
+        )
+    ):
+        errors.append(
+            "one-shot return context from an outline-opened manuscript must remain behind OutlineReturnState"
+        )
 
     story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(encoding="utf-8")
     outline_operations = (

@@ -240,6 +240,7 @@ use menu_overlays::{
     truncate_display_cells,
 };
 mod manuscript_open_workflow;
+use manuscript_open_workflow::OutlineReturnState;
 mod manuscript_structure_edit_workflow;
 mod menu_workflow;
 #[cfg(test)]
@@ -1044,15 +1045,6 @@ struct PendingPublicationReplacement {
     rule: story_document::PublicationReplacementRule,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct OutlineReturnContext {
-    workspace: Workspace,
-    pane_id: u64,
-    selected: usize,
-    scroll: usize,
-    selected_card_chapter: Option<(NodeId, bool)>,
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum BookPublicationField {
     Title,
@@ -1083,7 +1075,7 @@ struct AppState {
     pending_book_publication_field: Option<BookPublicationField>,
     scene_association_state: SceneAssociationState,
     scene_query_builder: SceneQueryBuilderState,
-    escape_return_context: Option<OutlineReturnContext>,
+    outline_return: OutlineReturnState,
     custom_metadata_state: CustomMetadataState,
     tutorial_preferences_path: PathBuf,
     tutorial_progress_label: Option<String>,
@@ -5272,7 +5264,7 @@ impl AppState {
             pending_book_publication_field: None,
             scene_association_state: SceneAssociationState::default(),
             scene_query_builder: SceneQueryBuilderState::default(),
-            escape_return_context: None,
+            outline_return: OutlineReturnState::default(),
             custom_metadata_state: CustomMetadataState::default(),
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: onboarding::load(&user_tutorial_preferences_path())
@@ -14496,7 +14488,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         // Only Enter on an Outline/Scene Cards item sets this one-shot return.
         // Directly opening a prose document keeps the established idle-Esc
         // behavior and cannot infer a return target from generic history.
-        if let Some(origin) = s.escape_return_context.take() {
+        if let Some(origin) = s.outline_return.take() {
             s.switch_view_in_focused_window(origin.workspace)?;
             if let Some(pane) = s.pane_states.get_mut(origin.pane_id) {
                 pane.selected = origin.selected;

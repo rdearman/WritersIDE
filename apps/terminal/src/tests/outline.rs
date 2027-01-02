@@ -6388,7 +6388,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         pending_publication_replacement: None,
         pending_book_publication_field: None,
         scene_association_state: SceneAssociationState::default(),
-        escape_return_context: None,
+        outline_return: OutlineReturnState::default(),
         custom_metadata_state: CustomMetadataState::default(),
         tutorial_preferences_path: user_tutorial_preferences_path(),
         tutorial_progress_label: None,
