@@ -369,6 +369,11 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep stable project-symbol inventory and Emacs TAGS export in
   `story-app/src/symbol_export.rs`; `WriterApp` remains the façade and the
   export must continue to use its existing project-safe atomic file writer.
+- Keep continuous manuscript source ordering and hierarchy validation in
+  `story-app/src/manuscript_documents.rs`. This projection must remain
+  metadata-only, include author-visible prose independently of publication
+  exclusion, and preserve structural sibling order without loading document
+  bodies.
 - Keep structural subtree conversion and its transactional undo/redo history
   in `story-storage/src/structural_conversion.rs`. It must use the existing
   storage transaction and history helpers, not an alternate persistence path.

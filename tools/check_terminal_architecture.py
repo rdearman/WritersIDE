@@ -199,6 +199,19 @@ def main() -> int:
             "local text, formatting and one-shot terminal delivery must remain behind ClipboardState"
         )
 
+    story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(encoding="utf-8")
+    manuscript_documents = (
+        ROOT / "crates/story-app/src/manuscript_documents.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod manuscript_documents;" not in story_app_root
+        or "pub fn list_manuscript_documents(" in story_app_root
+        or "pub fn list_manuscript_documents(" not in manuscript_documents
+    ):
+        errors.append(
+            "continuous manuscript ordering belongs to story-app's manuscript_documents module"
+        )
+
     find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
         encoding="utf-8"
     )

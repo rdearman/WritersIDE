@@ -4717,3 +4717,16 @@ writers-ide-terminal` and the multiline copy/cut/paste regression passed; all
 four format-only clipboard unit tests passed; and the production PTY
 cross-document clipboard journey passed (26.56 s). The terminal architecture
 guard passed over 217 Rust files. Human acceptance remains open.
+
+
+### Continuous manuscript projection boundary
+
+`WriterApp::list_manuscript_documents` now lives in
+`story-app/src/manuscript_documents.rs`. The implementation keeps structural
+parent validation, deterministic sibling ordering, structural-container prose
+precedence and scene traversal together as an authoring projection. It still
+returns stable document identities without loading body text and does not
+filter author-visible documents by publication inclusion. The existing two
+`continuous_manuscript_*` regression tests passed after extraction. The
+`story-app` root retains the public projection type and service facade; no
+storage schema or public call signature changed.
