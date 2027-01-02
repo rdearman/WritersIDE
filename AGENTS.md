@@ -212,8 +212,9 @@ indicate a credible data-integrity risk. Do not weaken tests.
   transaction boundaries; preserve schema, transaction and recovery behavior.
   Avoid editing a concurrently author-modified storage root without first
   reconciling those changes.
-- Keep compilation input preparation, artifact rendering, and publication-file
-  recovery in `story-app/src/compilation.rs`; retain shared atomic primitives at
+- Keep compile input/artifact publication in `story-app/src/compilation.rs`
+  and named profiles, managed outputs and compile-run records in
+  `story-app/src/compilation_profiles.rs`; retain shared atomic primitives at
   the crate root only when multiple subsystems use them.
 - Keep saved scene-query/search workflows and author-saved analysis report
   persistence in separate `story-app` modules. Report path validation and

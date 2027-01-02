@@ -306,6 +306,21 @@ def main() -> int:
         errors.append(
             "compile input, artifact and publication use cases must remain in story-app compilation"
         )
+    compilation_profiles = (
+        ROOT / "crates/story-app/src/compilation_profiles.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod compilation_profiles;" not in story_app_root
+        or "pub fn create_compile_configuration(" not in compilation_profiles
+        or "pub fn compile_configuration(" not in compilation_profiles
+        or "pub fn list_compile_results(" not in compilation_profiles
+        or "pub fn create_compile_configuration(" in story_app_root
+        or "pub fn compile_configuration(" in story_app_root
+        or "pub fn list_compile_results(" in story_app_root
+    ):
+        errors.append(
+            "managed compile-profile and compile-run use cases must remain in story-app compilation_profiles"
+        )
     writer_app = re.search(
         r"pub\s+struct\s+WriterApp\s*\{(?P<body>.*?)\n\}",
         story_app_root,

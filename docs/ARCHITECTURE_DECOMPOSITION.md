@@ -4312,3 +4312,20 @@ unconfirmed and it remains an unresolved author-facing failure. The
 architecture guard checks that the pending metadata fields stay behind
 `CustomMetadataState`.
 No full regression or human acceptance is claimed.
+
+### Managed compilation profiles and run records
+
+Named compile-profile storage, built-in profile seeding, compilation execution
+with diagnostic overrides, managed-output manifests, compile-run records and
+cleaning of managed artifacts now live in `story-app/src/compilation_profiles.rs`.
+This is kept separate from input projection/artifact publication in
+`compilation.rs`; both use the same existing storage and publication helpers.
+The only cross-module operation opened to the sibling module is the narrow
+compile-run record persistence method.
+
+`CARGO_BUILD_JOBS=1 cargo check -p story-app` passed. The focused tests
+`compile_configuration_paths_cannot_escape_managed_output_or_follow_symlinks`
+and `named_compile_configuration_tracks_only_managed_outputs_and_preserves_sources`
+passed. The architecture guard now checks the module placement and removal of
+representative operations from the root. This extraction does not establish
+full workspace/T4 qualification or human acceptance.
