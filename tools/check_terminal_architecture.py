@@ -46,6 +46,47 @@ def main() -> int:
                 "extract a cohesive responsibility or document an approved baseline change"
             )
 
+    story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(encoding="utf-8")
+    story_app_modules = {
+        "generated_text_validation": (
+            "generated_text_payloads_with_extractors",
+            "validate_generated_unicode_with_extractors",
+        ),
+        "project_preferences": (
+            "pub struct UserPreferences",
+            "fn read_user_preferences_at(",
+            "fn write_user_preferences_at(",
+        ),
+        "scrivener_source": (
+            "fn scrivener_scene_status(",
+            "fn copy_scrivener_source_tree(",
+        ),
+    }
+    for module, responsibilities in story_app_modules.items():
+        module_path = ROOT / f"crates/story-app/src/{module}.rs"
+        if not module_path.is_file():
+            errors.append(f"story-app responsibility module is missing: {module_path.name}")
+            continue
+        module_source = module_path.read_text(encoding="utf-8")
+        missing = [responsibility for responsibility in responsibilities if responsibility not in module_source]
+        if missing:
+            errors.append(
+                f"story-app/{module}.rs is missing its ownership boundary for: "
+                + ", ".join(missing)
+            )
+        for responsibility in responsibilities:
+            symbol = responsibility.replace("pub struct ", "").replace("fn ", "").split("(", 1)[0]
+            if re.search(
+                r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:fn|struct)\s+"
+                + re.escape(symbol)
+                + r"\b",
+                story_app_root,
+                re.MULTILINE,
+            ):
+                errors.append(
+                    f"story-app/src/lib.rs regained {responsibility}; keep it in {module}.rs"
+                )
+
     for path in rust_files:
         relative = path.relative_to(ROOT).as_posix()
         lines = path.read_text(encoding="utf-8").splitlines()

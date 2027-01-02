@@ -4983,3 +4983,18 @@ and export services reuse this shared transaction implementation through
 explicit crate-local exports. Journal rollback/cleanup and artifact source-map
 regressions passed after extraction. The `WriterApp` compile service remains a
 caller; file publication mechanics no longer reside in the crate root.
+
+### Story-app generated publication validation and source helpers
+
+Generated-text extraction for HTML, EPUB, DOCX, ODT, PDF and Kindle output,
+including Unicode validation and actionable import feedback, now lives in
+`story-app/src/generated_text_validation.rs`. Scrivener source-status mapping
+and safe source-tree snapshot copying live in `story-app/src/scrivener_source.rs`.
+Global UI/writing-language preference serialization and validation are owned by
+`story-app/src/project_preferences.rs`, separate from Scrivener source handling.
+The crate root exposes only the crate-local functions needed by existing use
+cases and tests. Focused preference persistence, Scrivener status mapping,
+generated-PDF text validation and `cargo check -p story-app` passed after the
+extraction. Synthetic converter tests that initially hit OS `ETXTBSY` were
+rerun serially and passed; this was test-process contention, not a product
+failure.

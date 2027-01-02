@@ -2,8 +2,86 @@
 
 use super::{AnchorId, AppError, Result, WriterApp, write_project_file_atomically};
 use serde::{Deserialize, Serialize};
-use std::fs;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 use story_core::{SceneId, WordCountPolicy};
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UserPreferences {
+    /// Interface language is independent of manuscript language.
+    pub ui_language: String,
+    /// Applied to projects created through the default project creation flow.
+    pub default_writing_language: String,
+}
+
+impl Default for UserPreferences {
+    fn default() -> Self {
+        Self {
+            ui_language: "en".into(),
+            default_writing_language: story_core::default_language_code(),
+        }
+    }
+}
+
+pub(crate) fn user_preferences_path() -> Option<PathBuf> {
+    if let Some(config_home) = std::env::var_os("XDG_CONFIG_HOME") {
+        return Some(PathBuf::from(config_home).join("writers-ide/preferences.toml"));
+    }
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .map(|home| home.join(".config/writers-ide/preferences.toml"))
+}
+
+pub(crate) fn read_user_preferences_at(path: &Path) -> Result<UserPreferences> {
+    let preferences = match fs::read_to_string(path) {
+        Ok(text) => toml::from_str(&text)
+            .map_err(|error| AppError::Preferences(format!("{}: {error}", path.display())))?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => UserPreferences::default(),
+        Err(error) => {
+            return Err(AppError::Preferences(format!(
+                "{}: {error}",
+                path.display()
+            )));
+        }
+    };
+    if !story_core::is_valid_language_tag(&preferences.ui_language)
+        || !story_core::is_valid_language_tag(&preferences.default_writing_language)
+    {
+        return Err(AppError::Preferences(format!(
+            "{} contains an invalid BCP 47 language tag",
+            path.display()
+        )));
+    }
+    Ok(preferences)
+}
+
+pub(crate) fn write_user_preferences_at(path: &Path, preferences: &UserPreferences) -> Result<()> {
+    if !story_core::is_valid_language_tag(&preferences.ui_language)
+        || !story_core::is_valid_language_tag(&preferences.default_writing_language)
+    {
+        return Err(AppError::Domain(
+            "preferences require valid BCP 47 language tags".into(),
+        ));
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| AppError::Preferences("preferences path has no parent".into()))?;
+    fs::create_dir_all(parent).map_err(|error| AppError::Preferences(error.to_string()))?;
+    let temporary = path.with_extension("toml.tmp");
+    let bytes = toml::to_string_pretty(preferences)
+        .map_err(|error| AppError::Preferences(error.to_string()))?;
+    use std::io::Write;
+    let mut file =
+        fs::File::create(&temporary).map_err(|error| AppError::Preferences(error.to_string()))?;
+    file.write_all(bytes.as_bytes())
+        .and_then(|()| file.sync_all())
+        .map_err(|error| AppError::Preferences(error.to_string()))?;
+    fs::rename(&temporary, path).map_err(|error| AppError::Preferences(error.to_string()))?;
+    Ok(())
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 struct UnicodeHygienePolicyFile {

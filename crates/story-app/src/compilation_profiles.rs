@@ -1,18 +1,31 @@
 //! Managed publication-profile configuration and compile-run records.
 
 use super::{
-    AppError, CompileBuildResult, CompileRunRecord, ManagedCompileArtifact, ManagedCompileManifest,
-    Result, WriterApp, compile_source_map_bytes, create_project_file_new, publish_compile_file_set,
-    recover_compile_file_set, reject_project_symlink_components,
-    validate_compile_configuration_name, validate_managed_compile_output,
-    write_project_file_atomically,
+    AppError, CompileBuildResult, CompileRunRecord, Result, WriterApp, compile_source_map_bytes,
+    create_project_file_new, publish_compile_file_set, recover_compile_file_set,
+    reject_project_symlink_components, validate_compile_configuration_name,
+    validate_managed_compile_output, write_project_file_atomically,
 };
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+struct ManagedCompileManifest {
+    version: u16,
+    configurations: std::collections::BTreeMap<String, Vec<ManagedCompileArtifact>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+struct ManagedCompileArtifact {
+    path: String,
+    sha256: String,
+}
+
 use story_core::AssemblyId;
 
 impl WriterApp {
