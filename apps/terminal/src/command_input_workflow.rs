@@ -18,12 +18,13 @@ impl AppState {
         };
         self.hidden_command_prefix_len = None;
         if mode == Some('E')
-            && let Some(mut pending) = self.pending_publication_replacement.take()
+            && let Some(mut pending) = self.document_insertion_state.take_publication_replacement()
         {
             match pending.stage {
                 PublicationReplacementInputStage::Pattern => {
                     if cmd.trim().is_empty() {
-                        self.pending_publication_replacement = Some(pending);
+                        self.document_insertion_state
+                            .set_publication_replacement(pending);
                         self.mode = Some('E');
                         self.message =
                             "Find pattern cannot be empty · enter a pattern or Esc cancels".into();
@@ -37,7 +38,8 @@ impl AppState {
                     self.mode = Some('E');
                     self.message =
                         "Enter replacement text · Enter saves this rule · Esc cancels".into();
-                    self.pending_publication_replacement = Some(pending);
+                    self.document_insertion_state
+                        .set_publication_replacement(pending);
                     return Ok(());
                 }
                 PublicationReplacementInputStage::Replacement => {
@@ -534,16 +536,21 @@ impl AppState {
             return self.handle_scene_custom_field_definition_input(&cmd);
         }
         if mode == Some('E') {
-            if self.pending_semantic_index_entry.is_some() {
+            if self
+                .document_insertion_state
+                .semantic_index_entry()
+                .is_some()
+            {
                 return self.save_semantic_index_entry(&cmd);
             }
             if self.scene_association_state.creation().is_some() {
                 return self.finish_scene_association_creation(&cmd);
             }
-            if let Some(field) = self.pending_book_publication_field.take() {
+            if let Some(field) = self.document_insertion_state.take_book_publication_field() {
                 if field == BookPublicationField::QuickCompileFormat {
                     let Some(format) = story_document::CompileFormat::parse(cmd.trim()) else {
-                        self.pending_book_publication_field = Some(field);
+                        self.document_insertion_state
+                            .set_book_publication_field(field);
                         self.mode = Some('E');
                         self.prompt = cmd;
                         self.message = "Unsupported Compile format · enter EPUB, DOCX, Markdown, or another supported format; no setting changed".into();
@@ -563,7 +570,8 @@ impl AppState {
                 let mut project = self.app.get_project()?;
                 match field {
                     BookPublicationField::Title if cmd.trim().is_empty() => {
-                        self.pending_book_publication_field = Some(field);
+                        self.document_insertion_state
+                            .set_book_publication_field(field);
                         self.mode = Some('E');
                         self.prompt = cmd;
                         self.message =
@@ -580,7 +588,8 @@ impl AppState {
                     &project.author,
                     &project.genre,
                 ) {
-                    self.pending_book_publication_field = Some(field);
+                    self.document_insertion_state
+                        .set_book_publication_field(field);
                     self.mode = Some('E');
                     self.prompt = cmd;
                     self.message =

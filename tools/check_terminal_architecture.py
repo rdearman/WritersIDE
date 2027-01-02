@@ -120,6 +120,32 @@ def main() -> int:
             "state objects, not return to AppState"
         )
 
+    document_insertion_state = (
+        ROOT / "apps/terminal/src/document_insertion_state.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        app_state is None
+        or re.search(
+            r"^\s{4}pending_(?:semantic_index_entry|publication_replacement|book_publication_field)\s*:",
+            app_state.group("body"),
+            re.MULTILINE,
+        )
+        or "document_insertion_state: DocumentInsertionState" not in app_state.group("body")
+        or not all(
+            operation in document_insertion_state
+            for operation in (
+                "struct DocumentInsertionState",
+                "fn semantic_index_entry(",
+                "fn take_semantic_index_entry(",
+                "fn take_publication_replacement(",
+                "fn take_book_publication_field(",
+            )
+        )
+    ):
+        errors.append(
+            "pending semantic-index and publication manuscript-input lifecycles must stay behind DocumentInsertionState"
+        )
+
     find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
         encoding="utf-8"
     )
@@ -629,6 +655,22 @@ def main() -> int:
     ):
         errors.append(
             "Scene split, merge and guarded recovery operations must remain in scene_merge.rs"
+        )
+
+    symbol_export = (ROOT / "crates/story-app/src/symbol_export.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod symbol_export;" not in story_app_root
+        or "pub fn list_project_symbols(" not in symbol_export
+        or "pub fn build_emacs_tags_export(" not in symbol_export
+        or "pub fn export_emacs_tags(" not in symbol_export
+        or "pub fn list_project_symbols(" in story_app_root
+        or "pub fn build_emacs_tags_export(" in story_app_root
+        or "pub fn export_emacs_tags(" in story_app_root
+    ):
+        errors.append(
+            "project symbol inventory and TAGS export must remain in symbol_export.rs behind WriterApp"
         )
 
     scrivener_import = (ROOT / "crates/story-app/src/scrivener_import.rs").read_text(

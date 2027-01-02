@@ -219,12 +219,13 @@ impl AppState {
         let rule = existing_index
             .and_then(|index| recipe.presentation.replacement_rules.get(index).cloned())
             .unwrap_or_default();
-        self.pending_publication_replacement = Some(PendingPublicationReplacement {
-            profile: profile.to_owned(),
-            existing_index,
-            stage: PublicationReplacementInputStage::Pattern,
-            rule: rule.clone(),
-        });
+        self.document_insertion_state
+            .set_publication_replacement(PendingPublicationReplacement {
+                profile: profile.to_owned(),
+                existing_index,
+                stage: PublicationReplacementInputStage::Pattern,
+                rule: rule.clone(),
+            });
         self.help_panel = None;
         self.mode = Some('E');
         self.prompt = rule.pattern;

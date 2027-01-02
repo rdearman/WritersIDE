@@ -4616,3 +4616,37 @@ field defaults as before. The targeted
 `tests::project_model::saving_project_as_template_preserves_structure_but_never_copies_prose`
 test passed, as did `cargo check -p story-app`; the architecture guard keeps
 this workflow out of the crate root.
+
+
+### Pending manuscript insertion state boundary
+
+`AppState` now delegates the pending semantic-index entry, publication
+replacement edit and Book publication-field edit lifecycles to
+`DocumentInsertionState`. The owner exposes typed set/take/clear/query
+operations, while preserving the existing edit validation, document revision
+checks, publication persistence and Escape behavior in the established
+workflows. `cargo check --locked --offline -p writers-ide-terminal` passed;
+the new owner lifecycle test and semantic-index production PTY workflow passed.
+This is an ownership boundary, not a new manuscript editing path.
+
+
+### Stable symbol export application boundary
+
+The `WriterApp` methods that collect project symbols and emit the safe Markdown
+symbol index plus Emacs TAGS file now live in `story-app/src/symbol_export.rs`.
+The public façade and project-safe atomic writes are unchanged. The focused
+`emacs_tags_export_points_to_stable_symbol_index_entries_and_keeps_utf8_offsets`
+application regression passed. The broader workspace and T4 suites were not
+run for this bounded extraction.
+
+
+### Remaining storage boundary constraint
+
+The storage crate root remains oversized and requires a staged extraction
+across schema/migrations, project lifecycle, outline operations, documents,
+metadata, history and reporting. At this checkpoint
+`crates/story-storage/src/lib.rs` has protected author-owned uncommitted P0
+save/schema work. It was inspected read-only and not included in this
+increment; storage decomposition must resume after that change is committed or
+otherwise cleanly separated. Existing extracted storage boundaries remain
+`project_save.rs` and `diagnostic_transaction.rs`.

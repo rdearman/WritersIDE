@@ -189,8 +189,13 @@ use destructive_action_rendering::{
 };
 mod diagnostic_log;
 mod diagnostics;
+mod document_insertion_state;
 #[cfg(test)]
 use diagnostics::pane_navigation_debug_key_label;
+use document_insertion_state::{
+    BookPublicationField, DocumentInsertionState, PendingPublicationReplacement,
+    PendingSemanticIndexEntry, PublicationReplacementInputStage,
+};
 mod editor_clipboard_workflow;
 mod editor_insertion_dialogs;
 mod editor_macro_workflow;
@@ -1011,47 +1016,6 @@ impl BulkItemKind {
     }
 }
 
-#[derive(Clone, Debug)]
-struct PendingSemanticIndexEntry {
-    entry_id: Option<story_core::IndexEntryId>,
-    scene_id: SceneId,
-    buffer_id: String,
-    buffer_revision: u64,
-    start_byte: u64,
-    end_byte: u64,
-    quote: String,
-    prefix: String,
-    suffix: String,
-    stage: u8,
-    term: String,
-    subentry: Option<String>,
-    sort_as: Option<String>,
-    see: Option<String>,
-    see_also: Option<String>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum PublicationReplacementInputStage {
-    Pattern,
-    Replacement,
-}
-
-#[derive(Clone, Debug)]
-struct PendingPublicationReplacement {
-    profile: String,
-    existing_index: Option<usize>,
-    stage: PublicationReplacementInputStage,
-    rule: story_document::PublicationReplacementRule,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum BookPublicationField {
-    Title,
-    Author,
-    Genre,
-    QuickCompileFormat,
-}
-
 struct AppState {
     app: WriterApp,
     project_session: ProjectSessionState,
@@ -1068,9 +1032,7 @@ struct AppState {
     message: String,
     help_panel: Option<HelpPanel>,
     scene_split: SceneSplitState,
-    pending_semantic_index_entry: Option<PendingSemanticIndexEntry>,
-    pending_publication_replacement: Option<PendingPublicationReplacement>,
-    pending_book_publication_field: Option<BookPublicationField>,
+    document_insertion_state: DocumentInsertionState,
     scene_association_state: SceneAssociationState,
     scene_query_builder: SceneQueryBuilderState,
     outline_return: OutlineReturnState,
@@ -5251,9 +5213,7 @@ impl AppState {
             message,
             help_panel: None,
             scene_split: SceneSplitState::default(),
-            pending_semantic_index_entry: None,
-            pending_publication_replacement: None,
-            pending_book_publication_field: None,
+            document_insertion_state: DocumentInsertionState::default(),
             scene_association_state: SceneAssociationState::default(),
             scene_query_builder: SceneQueryBuilderState::default(),
             outline_return: OutlineReturnState::default(),
@@ -12371,10 +12331,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         handle_find_panel_key(s, k)?;
         return Ok(false);
     }
-    if s.pending_semantic_index_entry.is_some() && s.mode == Some('E') {
+    if s.document_insertion_state.semantic_index_entry().is_some() && s.mode == Some('E') {
         match k.code {
             KeyCode::Esc => {
-                s.pending_semantic_index_entry = None;
+                s.document_insertion_state.clear_semantic_index_entry();
                 s.mode = None;
                 s.prompt.clear();
                 s.prompt_selection_anchor = None;
@@ -12395,12 +12355,16 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         return Ok(false);
     }
-    if s.pending_publication_replacement.is_some() && s.mode == Some('E') {
+    if s.document_insertion_state
+        .publication_replacement()
+        .is_some()
+        && s.mode == Some('E')
+    {
         match k.code {
             KeyCode::Esc => {
                 let profile = s
-                    .pending_publication_replacement
-                    .take()
+                    .document_insertion_state
+                    .take_publication_replacement()
                     .map(|pending| pending.profile);
                 s.mode = None;
                 s.prompt.clear();
@@ -12424,10 +12388,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         return Ok(false);
     }
-    if s.pending_book_publication_field.is_some() && s.mode == Some('E') {
+    if s.document_insertion_state.has_book_publication_field() && s.mode == Some('E') {
         match k.code {
             KeyCode::Esc => {
-                s.pending_book_publication_field = None;
+                s.document_insertion_state.take_book_publication_field();
                 s.mode = None;
                 s.prompt.clear();
                 s.prompt_selection_anchor = None;
@@ -12774,7 +12738,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         if s.mode == Some('E') && k.code == KeyCode::Esc {
             s.mode = None;
             s.prompt.clear();
-            if s.pending_book_publication_field.take().is_some() {
+            if s.document_insertion_state
+                .take_book_publication_field()
+                .is_some()
+            {
                 s.message = "Book publication detail edit cancelled · unchanged".into();
                 return Ok(false);
             }

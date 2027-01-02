@@ -351,3 +351,11 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep project-template capture and instantiation with the project lifecycle
   use cases, preserving the rule that template capture excludes canonical
   manuscript prose and project-specific data.
+- Keep pending manuscript insertion workflows (semantic index entries and
+  publication text/field edits) behind `DocumentInsertionState` in
+  `apps/terminal/src/document_insertion_state.rs`. Consumers must use its
+  lifecycle methods so cancellation, retry and continuation do not own
+  unrelated pending-input fields directly in `AppState`.
+- Keep stable project-symbol inventory and Emacs TAGS export in
+  `story-app/src/symbol_export.rs`; `WriterApp` remains the façade and the
+  export must continue to use its existing project-safe atomic file writer.

@@ -443,7 +443,8 @@ impl AppState {
             BookPublicationField::Genre => "Book genre",
             BookPublicationField::QuickCompileFormat => "Quick Compile format",
         };
-        self.pending_book_publication_field = Some(field);
+        self.document_insertion_state
+            .set_book_publication_field(field);
         self.mode = Some('E');
         self.prompt = value;
         self.prompt_cursor = grapheme_count(&self.prompt);

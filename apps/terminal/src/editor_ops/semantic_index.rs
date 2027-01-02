@@ -52,23 +52,24 @@ impl AppState {
             .rev()
             .collect::<String>();
         let suffix = source[end..].graphemes(true).take(3).collect::<String>();
-        self.pending_semantic_index_entry = Some(PendingSemanticIndexEntry {
-            entry_id: None,
-            scene_id,
-            buffer_id,
-            buffer_revision: buffer.revision,
-            start_byte: start as u64,
-            end_byte: end as u64,
-            quote: quote.to_owned(),
-            prefix,
-            suffix,
-            stage: 0,
-            term: String::new(),
-            subentry: None,
-            sort_as: None,
-            see: None,
-            see_also: None,
-        });
+        self.document_insertion_state
+            .set_semantic_index_entry(PendingSemanticIndexEntry {
+                entry_id: None,
+                scene_id,
+                buffer_id,
+                buffer_revision: buffer.revision,
+                start_byte: start as u64,
+                end_byte: end as u64,
+                quote: quote.to_owned(),
+                prefix,
+                suffix,
+                stage: 0,
+                term: String::new(),
+                subentry: None,
+                sort_as: None,
+                see: None,
+                see_also: None,
+            });
         self.mode = Some('E');
         self.prompt = quote.split_whitespace().collect::<Vec<_>>().join(" ");
         self.prompt_cursor = grapheme_count(&self.prompt);
@@ -149,23 +150,25 @@ impl AppState {
                     };
                     let entry = &record.entry;
                     self.help_panel = None;
-                    self.pending_semantic_index_entry = Some(PendingSemanticIndexEntry {
-                        entry_id: Some(entry.id),
-                        scene_id: record.scene_id,
-                        buffer_id: String::new(),
-                        buffer_revision: 0,
-                        start_byte: record.start_byte,
-                        end_byte: record.end_byte,
-                        quote: record.quote.clone(),
-                        prefix: String::new(),
-                        suffix: String::new(),
-                        stage: 0,
-                        term: entry.term.clone(),
-                        subentry: entry.subentry.clone(),
-                        sort_as: entry.sort_as.clone(),
-                        see: entry.see.clone(),
-                        see_also: entry.see_also.clone(),
-                    });
+                    self.document_insertion_state.set_semantic_index_entry(
+                        PendingSemanticIndexEntry {
+                            entry_id: Some(entry.id),
+                            scene_id: record.scene_id,
+                            buffer_id: String::new(),
+                            buffer_revision: 0,
+                            start_byte: record.start_byte,
+                            end_byte: record.end_byte,
+                            quote: record.quote.clone(),
+                            prefix: String::new(),
+                            suffix: String::new(),
+                            stage: 0,
+                            term: entry.term.clone(),
+                            subentry: entry.subentry.clone(),
+                            sort_as: entry.sort_as.clone(),
+                            see: entry.see.clone(),
+                            see_also: entry.see_also.clone(),
+                        },
+                    );
                     self.mode = Some('E');
                     self.prompt = entry.term.clone();
                     self.prompt_cursor = grapheme_count(&self.prompt);
@@ -235,12 +238,13 @@ impl AppState {
         &mut self,
         term: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(mut pending) = self.pending_semantic_index_entry.take() else {
+        let Some(mut pending) = self.document_insertion_state.take_semantic_index_entry() else {
             self.message = "Index entry form expired · no index mark was created".into();
             return Ok(());
         };
         if pending.stage == 0 && term.trim().is_empty() {
-            self.pending_semantic_index_entry = Some(pending);
+            self.document_insertion_state
+                .set_semantic_index_entry(pending);
             self.mode = Some('E');
             self.message = "Index term cannot be empty · enter a subject or press Esc".into();
             return Ok(());
@@ -278,7 +282,8 @@ impl AppState {
             self.prompt_cursor = grapheme_count(&self.prompt);
             self.prompt_selection_anchor = None;
             self.message = format!("{label} · {hint} · Enter continues · Esc cancels");
-            self.pending_semantic_index_entry = Some(pending);
+            self.document_insertion_state
+                .set_semantic_index_entry(pending);
             return Ok(());
         }
         let was_edit = pending.entry_id.is_some();
