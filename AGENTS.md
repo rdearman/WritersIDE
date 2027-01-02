@@ -311,6 +311,8 @@ indicate a credible data-integrity risk. Do not weaken tests.
   compiling the crate-root test block.
 - Keep character, association, relationship, and entity-metadata use-case
   regression coverage in `story-app/src/tests/narrative_entities.rs`.
+- Keep compile publication, crash journaling, assembly ordering and imported
+  Scrivener layout regression coverage in `story-app/src/tests/publication.rs`.
 - Keep the pending background system-print worker and its completion polling
   behind `PrintExecutionState` in `apps/terminal/src/print_workflow.rs`; do
   not expose the receiver as an `AppState` field.

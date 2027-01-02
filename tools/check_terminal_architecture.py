@@ -719,6 +719,23 @@ def main() -> int:
         errors.append(
             "character, metadata and relationship regressions must remain grouped in story-app tests/narrative_entities.rs"
         )
+    publication_tests = (ROOT / "crates/story-app/src/tests/publication.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod publication;" not in story_app_root
+        or "fn compile_publication_journal_rolls_back_after_crash_and_project_relocation()"
+        not in publication_tests
+        or "fn one_off_compile_publication_protects_sources_and_requires_explicit_overwrite()"
+        not in publication_tests
+        or "fn compile_publication_journal_rolls_back_after_crash_and_project_relocation()"
+        in story_app_root
+        or "fn one_off_compile_publication_protects_sources_and_requires_explicit_overwrite()"
+        in story_app_root
+    ):
+        errors.append(
+            "compile publication safety, journaling and imported-layout regressions must remain in story-app tests/publication.rs"
+        )
     scene_merge_tests = (
         ROOT / "crates/story-app/src/tests/scene_merge.rs"
     ).read_text(encoding="utf-8")

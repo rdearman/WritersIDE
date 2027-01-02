@@ -4499,3 +4499,12 @@ tests were moved unchanged to `story-app/src/tests/narrative_entities.rs`.
 The module preserves names and assertions and is enforced by the architecture
 guard. All eleven `cargo test -p story-app tests::narrative_entities::` cases
 passed; this is focused verification, not full regression qualification.
+
+### Story-app publication regression module
+
+Six tests for compile output protection, publication-journal recovery,
+assembly inclusion/order, and Scrivener layout interpretation were moved
+unchanged to `story-app/src/tests/publication.rs`. The architecture guard
+keeps this group independently selectable. All six
+`cargo test -p story-app tests::publication::` tests passed; full regression
+qualification remains outstanding.
