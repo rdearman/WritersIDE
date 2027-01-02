@@ -682,7 +682,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 .wrap(Wrap { trim: true }),
                 sections[1],
             );
-            let focus = if s.menu.is_some() {
+            let focus = if s.menu_state.is_open() {
                 "menu"
             } else if s.workspace == Workspace::Editor
                 && !s.focused_pane_is_editable_manuscript_buffer()
@@ -802,7 +802,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     }
                 )
             } else {
-                let focus = if s.menu.is_some() {
+                let focus = if s.menu_state.is_open() {
                     "menu"
                 } else if s.workspace == Workspace::Editor
                     && !s.focused_pane_is_editable_manuscript_buffer()
@@ -1079,7 +1079,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     {
         draw_inactive_workspace_panes(f, s, rows[1], layout);
     }
-    if s.menu.is_some() {
+    if s.menu_state.is_open() {
         draw_menu_overlay(f, s);
     }
     if s.file_browser.is_some() {

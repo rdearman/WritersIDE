@@ -146,7 +146,7 @@ impl AppState {
             editing_custom_date: false,
             editing_backup_destination: false,
         });
-        self.menu = None;
+        self.menu_state.close();
         self.message =
             "Editor Preferences · arrows change a choice · Enter saves · Esc cancels".into();
     }

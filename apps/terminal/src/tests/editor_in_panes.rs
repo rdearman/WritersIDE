@@ -1793,7 +1793,7 @@ fn view_toggle_label_uses_the_focused_pane_context() {
         state.focused_registered_pane().unwrap().workspace,
         Workspace::Cards
     );
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: VIEW_MENU_INDEX,
         selected: 0,
     });

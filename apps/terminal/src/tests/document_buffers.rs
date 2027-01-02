@@ -1957,7 +1957,7 @@ fn buffer_menu_and_contextual_help_preference_are_consistent() {
             .iter()
             .position(|entry| state.command_disabled_reason(*entry).is_some())
         {
-            state.menu.as_mut().unwrap().selected = selected;
+            state.menu_state.set_selected(selected);
             let mut terminal =
                 ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 40)).unwrap();
             terminal.draw(|frame| draw(frame, &mut state)).unwrap();
@@ -1972,11 +1972,13 @@ fn buffer_menu_and_contextual_help_preference_are_consistent() {
         }
     }
     state.open_menu_category(buffer_menu);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_visible_entries()
-        .iter()
-        .position(|entry| entry.id == "buffer.save")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_visible_entries()
+            .iter()
+            .position(|entry| entry.id == "buffer.save")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();

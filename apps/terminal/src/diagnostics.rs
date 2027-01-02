@@ -1073,7 +1073,7 @@ pub(super) fn pane_navigation_debug_key_label(key: KeyEvent) -> String {
 
 fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
     let mut active = Vec::new();
-    if state.menu.is_some() {
+    if state.menu_state.is_open() {
         active.push("menu");
     }
     if state.file_browser.is_some() {

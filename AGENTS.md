@@ -180,6 +180,10 @@ indicate a credible data-integrity risk. Do not weaken tests.
   active/idle and lifecycle operations; do not add the former raw
   `active_challenge` option back to `AppState` or mirror challenge state in
   another activity owner.
+- Keep the active top-level menu root and selected command in
+  `MenuInteractionState`. Workflows may query a copied menu state or use
+  lifecycle/selection operations, but must not reintroduce an optional menu
+  field directly on `AppState`.
 - Treat `PaneState` identity as registry-owned. Read a live identity through
   `PaneState::id()` and change a registered identity only through
   `PaneStates::reassign_identity()`, which updates focus, preferred-peer,

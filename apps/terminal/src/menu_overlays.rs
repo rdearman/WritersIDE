@@ -19,7 +19,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub(super) fn draw_menu_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let area = diagnostics::workspace_area(f.area());
-    let menu = s.menu.unwrap_or(MenuState {
+    let menu = s.menu_state.current().unwrap_or(MenuState {
         top: 0,
         selected: 0,
     });

@@ -1451,11 +1451,13 @@ fn grammar_check_refuses_dirty_target_scene_when_buffer_facade_differs() {
         .position(|name| *name == "Review")
         .unwrap();
     state.open_menu_category(review_menu);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_visible_entries()
-        .iter()
-        .position(|command| command.id == "proofread.grammar-check")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_visible_entries()
+            .iter()
+            .position(|command| command.id == "proofread.grammar-check")
+            .unwrap(),
+    );
     let error = state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap_err();
@@ -1500,7 +1502,7 @@ fn review_menu_enter_dispatches_grammar_check_for_an_open_scene() {
         .iter()
         .position(|command| command.id == "proofread.grammar-check")
         .unwrap();
-    state.menu.as_mut().unwrap().selected = selected;
+    state.menu_state.set_selected(selected);
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();

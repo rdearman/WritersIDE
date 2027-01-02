@@ -4039,8 +4039,8 @@ position operations. Rendering and input handlers consume this owner rather
 than independent root fields. Existing replacement validation and document
 revision checks remain in their workflows.
 
-The static field inventory now contains 121 `AppState` fields (22 with an
-explicit owner hint and 99 awaiting review). `FindReplaceState` is referenced
+The static field inventory now contains 121 `AppState` fields (24 with an
+explicit owner hint and 97 awaiting review). `FindReplaceState` is referenced
 from 17 modules including tests; this identifies coordination call sites and
 is not a claim of exclusive subsystem ownership. A focused standalone owner
 test covers activity defaults and preview-position transitions. The terminal
@@ -4071,8 +4071,8 @@ the owner to start and finish the lifecycle. Challenge policy and terminal
 effects remain in the writing-challenge workflow, and persisted challenge
 records remain owned by `WriterApp`.
 
-The regenerated field/access inventory records 121 root fields: 23 with an
-explicit subsystem owner hint and 98 still requiring field-by-field review.
+The regenerated field/access inventory records 121 root fields: 24 with an
+explicit subsystem owner hint and 97 still requiring field-by-field review.
 `WritingChallengeState` is accessed by 27 modules because many operations
 must reject project, pane or buffer transitions while the isolated session is
 active. That fan-out is visible and remains a candidate for narrower
@@ -4081,3 +4081,37 @@ challenge by assigning a root `Option`. An owner-level lifecycle test covers
 start, timer-state mutation and finish; the focused production PTY challenge
 filter passed 6/6, including timeout and repeated Kamikaze penalties. These
 are targeted results, not full T4 qualification or human acceptance.
+
+### Top-level menu interaction ownership
+
+The transient menu root and highlighted command are now held by
+`MenuInteractionState`, rather than an `Option<MenuState>` field on
+`AppState`. The owner exposes lifecycle operations, a copied read projection,
+and focused selection/root updates. Rendering, help, tutorials, command
+dispatch and other workflows can inspect or close menu state without owning
+its storage representation. The authoritative menu interaction remains in
+`menu_workflow`; persisted command bindings and menu command definitions are
+unchanged. `AppState` still coordinates when other activities close the menu,
+so the 32-module access fan-out is recorded for future capability-boundary
+work rather than hidden by moving code alone.
+
+The inventory identifies 121 root fields, 24 with named owner hints and 97
+still awaiting field-by-field review. `menu_state` has 274 lexical read or
+uncertain-access candidates across the menu workflow and its consumers; the
+inventory is not a Rust dataflow proof. The architecture guard now rejects a
+raw `menu` field on `AppState` and checks the menu owner interface.
+
+Verification: terminal `cargo check` passed. The owner lifecycle unit test
+passed. The 68-test menu-filter run produced 65 passes and three failures:
+the expected File-menu command list differs from current registered commands,
+the Plugins-root test expects a root unavailable in its fixture, and a scene
+menu rendering assertion did not find its inclusion row. These assertions
+were not weakened. The extraction preserves the former `Option<MenuState>`
+copy/read, mutation and assignment semantics; the failures are recorded as
+unresolved menu-suite results, not as a verified pass. The run is focused and
+does not constitute complete PTY/T4 qualification or human acceptance. A
+focused production PTY invocation also failed when the harness expected the
+Reference Library text after an idle Escape and observed an empty snapshot;
+the harness source was already author-modified and was not changed. This is
+an unresolved production workflow failure, with cause not established by this
+state extraction.

@@ -107,7 +107,7 @@ fn outline_shortcuts_and_structural_menu_follow_the_approved_context_bindings() 
     // Scene Cards is the other presentation of the same Outline. Its
     // shortcut hints and central dispatcher must expose the same chapter
     // and section insertion bindings there as well.
-    state.menu = None;
+    state.menu_state.close();
     state.workspace = Workspace::Cards;
     for (id, expected) in [
         ("structure.chapter", "Alt+Insert"),
@@ -249,10 +249,12 @@ fn outline_edit_menu_renames_section_and_chapter_headings_without_changing_struc
         .unwrap();
     state.open_menu_category(outline);
     let entries = state.menu_visible_entries();
-    state.menu.as_mut().unwrap().selected = entries
-        .iter()
-        .position(|entry| entry.id == "document.rename-heading")
-        .unwrap();
+    state.menu_state.set_selected(
+        entries
+            .iter()
+            .position(|entry| entry.id == "document.rename-heading")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -325,10 +327,12 @@ fn generic_rename_action_also_renames_a_selected_cards_chapter_heading() {
     assert_eq!(state.command_disabled_reason(rename), None);
     state.open_menu_category(OUTLINE_MENU_INDEX);
     let entries = state.menu_visible_entries();
-    state.menu.as_mut().unwrap().selected = entries
-        .iter()
-        .position(|entry| entry.id == "document.rename-heading")
-        .unwrap();
+    state.menu_state.set_selected(
+        entries
+            .iter()
+            .position(|entry| entry.id == "document.rename-heading")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -382,10 +386,12 @@ fn generic_delete_action_routes_a_selected_cards_chapter_to_recoverable_removal(
     assert_eq!(state.command_disabled_reason(delete), None);
     state.open_menu_category(OUTLINE_MENU_INDEX);
     let entries = state.menu_visible_entries();
-    state.menu.as_mut().unwrap().selected = entries
-        .iter()
-        .position(|entry| entry.id == "document.delete-selected")
-        .unwrap();
+    state.menu_state.set_selected(
+        entries
+            .iter()
+            .position(|entry| entry.id == "document.delete-selected")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -817,7 +823,7 @@ fn outline_conversion_dialog_converts_compatible_node_and_preserves_identity() {
         .iter()
         .position(|spec| spec.id == "document.convert-heading")
         .expect("conversion is available from the Edit menu");
-    state.menu.as_mut().unwrap().selected = convert;
+    state.menu_state.set_selected(convert);
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -1881,7 +1887,7 @@ fn nonfiction_outline_reorders_chapters_through_visible_outline_menu_actions() {
         .iter()
         .position(|category| *category == "Outline")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: outline_menu,
         selected: 0,
     });
@@ -1892,10 +1898,12 @@ fn nonfiction_outline_reorders_chapters_through_visible_outline_menu_actions() {
         .collect::<Vec<_>>();
     assert!(visible.contains(&"outline.move-up"));
     assert!(visible.contains(&"outline.move-down"));
-    state.menu.as_mut().unwrap().selected = visible
-        .iter()
-        .position(|command| *command == "outline.move-down")
-        .unwrap();
+    state.menu_state.set_selected(
+        visible
+            .iter()
+            .position(|command| *command == "outline.move-down")
+            .unwrap(),
+    );
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -2015,7 +2023,7 @@ fn outline_insert_key_dispatches_in_nonprimary_pane() {
         KeyEvent::new(KeyCode::Insert, KeyModifiers::SHIFT),
     )
     .unwrap();
-    assert!(state.menu.is_some());
+    assert!(state.menu_state.is_open());
     assert_eq!(state.mode, None);
 }
 
@@ -4659,15 +4667,17 @@ fn empty_chapters_are_visible_selectable_reorderable_and_persist_in_scene_cards(
         .iter()
         .position(|category| *category == "Outline")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: outline_menu,
         selected: 0,
     });
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == "structure.chapter")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == "structure.chapter")
+            .unwrap(),
+    );
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -5405,7 +5415,7 @@ fn tab_preserves_view_context_and_scene_cards_remain_an_outline_presentation() {
         .iter()
         .position(|name| *name == "Navigate")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: navigate,
         selected: 0,
     });
@@ -5427,7 +5437,7 @@ fn tab_preserves_view_context_and_scene_cards_remain_an_outline_presentation() {
         .iter()
         .position(|name| *name == "View")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: view_menu,
         selected: 0,
     });
@@ -5471,11 +5481,13 @@ fn empty_chapter_removal_and_restoration_are_visible_and_recoverable() {
         .unwrap();
 
     state.open_menu_category(OUTLINE_MENU_INDEX);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == "document.delete-selected")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == "document.delete-selected")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -5492,11 +5504,13 @@ fn empty_chapter_removal_and_restoration_are_visible_and_recoverable() {
     );
 
     state.open_menu_category(OUTLINE_MENU_INDEX);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == "document.removed-nodes")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == "document.removed-nodes")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -5505,11 +5519,13 @@ fn empty_chapter_removal_and_restoration_are_visible_and_recoverable() {
         matches!(outline_rows(&state).first(), Some(OutlineRow::Chapter { id, title, .. }) if *id == chapter && title == "Empty Chapter")
     );
     state.open_menu_category(OUTLINE_MENU_INDEX);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == "document.restore-node")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == "document.restore-node")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -6204,11 +6220,13 @@ fn visible_section_prose_removal_and_restoration_preserve_content_and_compile_st
         .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
         .unwrap();
     state.open_menu_category(OUTLINE_MENU_INDEX);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == "document.remove-content-unit")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == "document.remove-content-unit")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -6217,11 +6235,13 @@ fn visible_section_prose_removal_and_restoration_preserve_content_and_compile_st
     assert_eq!(state.app.list_content_units(false).unwrap().len(), 1);
 
     state.open_menu_category(OUTLINE_MENU_INDEX);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == "document.remove-content-unit")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == "document.remove-content-unit")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -6240,22 +6260,26 @@ fn visible_section_prose_removal_and_restoration_preserve_content_and_compile_st
     );
 
     state.open_menu_category(OUTLINE_MENU_INDEX);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == "document.removed-content-units")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == "document.removed-content-units")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
     assert!(state.removed_content_units_list);
     assert_eq!(outline_rows(&state), vec![OutlineRow::ContentUnit(unit)]);
     state.open_menu_category(OUTLINE_MENU_INDEX);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == "document.restore-content-unit")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == "document.restore-content-unit")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -6459,7 +6483,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         unicode_paste_review: None,
         manuscript_status_settings: None,
         writing_challenge: WritingChallengeState::default(),
-        menu: None,
+        menu_state: MenuInteractionState::default(),
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Outline),
         pane_layout: None,
@@ -6615,7 +6639,7 @@ fn structural_undo_and_redo_are_available_without_opening_a_manuscript() {
         .iter()
         .position(|command| command.id == "edit.undo")
         .unwrap();
-    state.menu.as_mut().unwrap().selected = undo_index;
+    state.menu_state.set_selected(undo_index);
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -6645,7 +6669,7 @@ fn structural_undo_and_redo_are_available_without_opening_a_manuscript() {
         .iter()
         .position(|command| command.id == "edit.redo")
         .unwrap();
-    state.menu.as_mut().unwrap().selected = redo_index;
+    state.menu_state.set_selected(redo_index);
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();

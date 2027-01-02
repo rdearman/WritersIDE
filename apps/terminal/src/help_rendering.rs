@@ -21,7 +21,7 @@ pub(super) fn context_help_panel(state: &AppState) -> HelpPanel {
         "Special Character Picker".to_owned()
     } else if state.recent_project_picker.is_some() {
         "Recent Projects".to_owned()
-    } else if let Some(menu) = state.menu {
+    } else if let Some(menu) = state.menu_state.current() {
         format!("{} menu", MENU_CATEGORIES[menu.top])
     } else if state.find_replace_state.is_open() {
         "Search dialogue".to_owned()
@@ -94,7 +94,7 @@ pub(super) fn context_help_panel(state: &AppState) -> HelpPanel {
     } else if matches!(state.mode, Some('R' | 'K')) {
         lines.push("Conflict choices: review both versions, save a recovery copy, use the saved copy, or explicitly keep your changes".to_owned());
     }
-    if state.menu.is_some() {
+    if state.menu_state.is_open() {
         lines.push(
             "Menu controls: ←/→ choose a menu · ↑/↓ choose an action · Enter runs · Esc closes · Search All Commands is available from each menu"
                 .to_owned(),

@@ -77,7 +77,7 @@ impl AppState {
             lines,
             scroll: 0,
         });
-        self.menu = None;
+        self.menu_state.close();
         self.message = "Backup Status · arrows scroll · Esc closes".into();
         Ok(())
     }

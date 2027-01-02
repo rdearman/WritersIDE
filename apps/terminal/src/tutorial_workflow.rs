@@ -30,11 +30,12 @@ impl AppState {
             return;
         };
         let state_verified = match action {
-            "menu" => self.menu.is_some(),
+            "menu" => self.menu_state.is_open(),
             "navigate-menu" => self
-                .menu
+                .menu_state
+                .current()
                 .is_some_and(|menu| MENU_CATEGORIES[menu.top] == "Navigate"),
-            "outline-select" => self.menu.is_some_and(|menu| {
+            "outline-select" => self.menu_state.current().is_some_and(|menu| {
                 MENU_CATEGORIES[menu.top] == "Navigate"
                     && self
                         .menu_visible_entries()
@@ -324,7 +325,7 @@ impl AppState {
         next_action: Option<&str>,
         demo_scene: Option<&str>,
     ) -> Result<bool, Box<dyn std::error::Error>> {
-        self.menu = None;
+        self.menu_state.close();
         match next_action {
             Some("menu") => self.switch(Workspace::Dashboard),
             Some("navigate-menu") => {
@@ -342,7 +343,7 @@ impl AppState {
                         .iter()
                         .position(|command| command.id == "view.outline")
                         .unwrap_or(0);
-                    self.menu.as_mut().unwrap().selected = selected;
+                    self.menu_state.set_selected(selected);
                 }
             }
             Some("scene") => {
@@ -624,7 +625,7 @@ pub(super) fn handle_tutorial_key(
         s.message = format!("Next: {}", tutorial_expected_action_hint(s));
         return Ok(Some(false));
     }
-    if tutorial_has_focus && s.menu.is_none() && k.code == KeyCode::Esc {
+    if tutorial_has_focus && s.menu_state.is_closed() && k.code == KeyCode::Esc {
         s.help_panel = None;
         s.message = "Tutorial paused · Help > Resume Tutorial returns to this step".into();
         return Ok(Some(false));

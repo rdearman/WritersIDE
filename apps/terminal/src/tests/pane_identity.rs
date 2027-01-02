@@ -103,7 +103,7 @@ fn configured_menu_sequences_use_visible_menu_actions_and_preserve_pane() {
 
     let opener = KeyEvent::new(KeyCode::Char('v'), KeyModifiers::ALT);
     handle(&mut state, opener).unwrap();
-    assert!(state.menu.is_some());
+    assert!(state.menu_state.is_open());
     assert!(state.pending_command_sequence.is_some());
     handle(
         &mut state,
@@ -111,7 +111,7 @@ fn configured_menu_sequences_use_visible_menu_actions_and_preserve_pane() {
     )
     .unwrap();
     assert!(state.editor_display().show_formatting_marks);
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
     assert_eq!(state.focused_pane_id(), pane_id);
     assert_eq!(state.cursor, cursor);
 
@@ -124,7 +124,7 @@ fn configured_menu_sequences_use_visible_menu_actions_and_preserve_pane() {
     )
     .unwrap();
     assert!(!state.editor_display().show_formatting_marks);
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
 
     handle(&mut state, opener).unwrap();
     handle(
@@ -132,11 +132,11 @@ fn configured_menu_sequences_use_visible_menu_actions_and_preserve_pane() {
         KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.menu.is_some());
+    assert!(state.menu_state.is_open());
     assert!(state.message.contains("not available in this menu"));
     assert_eq!(state.focused_pane_id(), pane_id);
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
 }
 
 #[test]
@@ -3889,7 +3889,7 @@ fn switch_view_search_reuses_the_focused_window_and_restores_its_source() {
         .iter()
         .position(|command| command.id == "window.switch-view")
         .expect("View menu exposes Switch View");
-    state.menu.as_mut().unwrap().selected = switch_view;
+    state.menu_state.set_selected(switch_view);
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -4165,7 +4165,7 @@ fn reference_actions_follow_pane_content_not_original_pane_position() {
         .iter()
         .position(|entry| entry.id == "window.return-to-writing")
         .unwrap();
-    state.menu.as_mut().unwrap().selected = return_index;
+    state.menu_state.set_selected(return_index);
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -4450,7 +4450,7 @@ fn editor_keeps_dirty_document_buffers_when_opening_another_scene() {
         unicode_paste_review: None,
         manuscript_status_settings: None,
         writing_challenge: WritingChallengeState::default(),
-        menu: None,
+        menu_state: MenuInteractionState::default(),
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Outline),
         pane_layout: None,
@@ -4766,7 +4766,7 @@ fn keyboard_save_is_not_a_quit_or_workspace_command() {
         unicode_paste_review: None,
         manuscript_status_settings: None,
         writing_challenge: WritingChallengeState::default(),
-        menu: None,
+        menu_state: MenuInteractionState::default(),
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Dashboard),
         pane_layout: None,
@@ -4941,7 +4941,7 @@ fn revisions_workspace_restores_only_the_selected_changed_hunk() {
         unicode_paste_review: None,
         manuscript_status_settings: None,
         writing_challenge: WritingChallengeState::default(),
-        menu: None,
+        menu_state: MenuInteractionState::default(),
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Revisions),
         pane_layout: None,
@@ -5270,7 +5270,7 @@ fn project_search_routes_each_story_entity_to_its_record_workspace() {
         unicode_paste_review: None,
         manuscript_status_settings: None,
         writing_challenge: WritingChallengeState::default(),
-        menu: None,
+        menu_state: MenuInteractionState::default(),
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Search),
         pane_layout: None,
@@ -5530,7 +5530,7 @@ fn tutorial_modal_uses_enter_for_progress_and_never_leaks_f6_to_workspace() {
             .unwrap()
             .verified_actions,
         state.workspace,
-        state.menu,
+        state.menu_state.current(),
         state.message
     );
     assert!(

@@ -164,7 +164,7 @@ impl AppState {
                     selected_event: None,
                     selected_choice: 0,
                 });
-                self.menu = None;
+                self.menu_state.close();
                 self.message = "Create a series, then choose the Scrivener source · Enter continues · Esc cancels".into();
                 return Ok(());
             }
@@ -282,7 +282,7 @@ impl AppState {
             selected_event: None,
             selected_choice: 0,
         });
-        self.menu = None;
+        self.menu_state.close();
         self.message = if kind == SeriesFormKind::CreateCrossReference {
             "Choose a target Scene, Chapter, or Section · type to filter · ↑/↓ choose · Enter selects · Esc cancels"
                 .into()

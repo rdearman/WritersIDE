@@ -35,14 +35,14 @@ fn select_series_menu_action(
         .iter()
         .position(|category| *category == "File")
         .ok_or("File menu category is missing")?;
-    state.menu = Some(MenuState { top, selected: 0 });
+    state.menu_state.set(MenuState { top, selected: 0 });
     command_by_id(command_id).ok_or("Series command is not registered")?;
     let direct = state
         .menu_visible_entries()
         .iter()
         .position(|spec| spec.id == command_id);
     if let Some(selected) = direct {
-        state.menu.as_mut().unwrap().selected = selected;
+        state.menu_state.set_selected(selected);
         state.handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))?;
     } else {
         let search = state
@@ -50,7 +50,7 @@ fn select_series_menu_action(
             .iter()
             .position(|spec| spec.id == "command.palette-open")
             .ok_or("File menu has no Search All Commands action")?;
-        state.menu.as_mut().unwrap().selected = search;
+        state.menu_state.set_selected(search);
         state.handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))?;
         let palette = state
             .command_palette

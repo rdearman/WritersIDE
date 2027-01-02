@@ -85,15 +85,17 @@ fn recent_project_picker_opens_selected_project_and_updates_history() {
         .iter()
         .position(|category| *category == "File")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: file_menu,
         selected: 0,
     });
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == "file.recent-projects")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == "file.recent-projects")
+            .unwrap(),
+    );
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -413,7 +415,7 @@ fn file_menu_opens_an_existing_project_by_path() {
         .iter()
         .position(|name| *name == "File")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: file_menu,
         selected: 0,
     });
@@ -422,7 +424,7 @@ fn file_menu_opens_an_existing_project_by_path() {
         .iter()
         .position(|command| command.id == "file.open-project")
         .expect("Open Project should be a common File action");
-    state.menu.as_mut().unwrap().selected = open_project_index;
+    state.menu_state.set_selected(open_project_index);
 
     handle(
         &mut state,
@@ -510,7 +512,7 @@ fn close_project_safely_returns_to_start_and_preserves_the_closed_project() {
         .iter()
         .position(|command| command.id == "file.close-project")
         .unwrap();
-    state.menu.as_mut().unwrap().selected = close_index;
+    state.menu_state.set_selected(close_index);
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -702,7 +704,7 @@ fn file_menu_creates_a_new_project_without_reusing_an_existing_directory() {
         .iter()
         .position(|name| *name == "File")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: file_menu,
         selected: 0,
     });
@@ -768,7 +770,7 @@ fn file_menu_new_project_mnemonic_and_shortcut_do_not_route_to_navigate() {
     )
     .unwrap();
     assert!(state.file_browser.is_some());
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
     assert!(matches!(
         state.file_browser.as_ref().unwrap().purpose,
         FileBrowserPurpose::NewProject
@@ -782,7 +784,7 @@ fn file_menu_new_project_mnemonic_and_shortcut_do_not_route_to_navigate() {
     )
     .unwrap();
     assert!(state.file_browser.is_some());
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
     assert!(matches!(
         state.file_browser.as_ref().unwrap().purpose,
         FileBrowserPurpose::NewProject
@@ -1045,7 +1047,7 @@ fn removing_a_series_book_keeps_project_and_can_be_restored_from_file_menu() {
         .iter()
         .position(|category| *category == "File")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: file_menu,
         selected: 0,
     });
@@ -1057,7 +1059,7 @@ fn removing_a_series_book_keeps_project_and_can_be_restored_from_file_menu() {
     assert!(file_actions.contains(&"series.remove-selected-book"));
     assert!(file_actions.contains(&"series.removed-books"));
     assert!(!file_actions.contains(&"series.restore-selected-book"));
-    state.menu = None;
+    state.menu_state.close();
     state
         .execute_legacy_palette_command("series-remove-selected-book")
         .unwrap();
@@ -1078,7 +1080,7 @@ fn removing_a_series_book_keeps_project_and_can_be_restored_from_file_menu() {
         "The opening remains safe."
     );
     assert!(workspace_items(&state)[0].contains("project retained"));
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: file_menu,
         selected: 0,
     });
@@ -1089,7 +1091,7 @@ fn removing_a_series_book_keeps_project_and_can_be_restored_from_file_menu() {
         .collect::<Vec<_>>();
     assert!(!removed_file_actions.contains(&"series.remove-selected-book"));
     assert!(removed_file_actions.contains(&"series.restore-selected-book"));
-    state.menu = None;
+    state.menu_state.close();
 
     state
         .execute_legacy_palette_command("series-restore-selected-book")
@@ -1356,7 +1358,7 @@ fn project_keybinding_commands_validate_persist_and_reload_immediately() {
     )
     .unwrap();
     assert_eq!(state.workspace, Workspace::Editor);
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
     state
         .execute_legacy_palette_command("keybinding-remove Ctrl+/")
         .unwrap();
@@ -2676,7 +2678,7 @@ fn registered_quit_command_is_global_and_uses_safe_dialogue() {
         "Ctrl+Q"
     );
     clean.toggle_menu();
-    assert!(clean.menu.is_some());
+    assert!(clean.menu_state.is_open());
     assert!(
         !handle(
             &mut clean,
@@ -2685,7 +2687,7 @@ fn registered_quit_command_is_global_and_uses_safe_dialogue() {
         .unwrap()
     );
     assert!(clean.project_transition.quit_requested());
-    assert!(clean.menu.is_none());
+    assert!(clean.menu_state.is_closed());
 
     clean.project_transition.set_quit_requested(false);
     clean.show_context_help();
@@ -3222,7 +3224,7 @@ fn recursive_window_splits_close_and_restore_without_losing_documents() {
         .iter()
         .position(|command| command.id == "window.split-side-by-side")
         .expect("View menu exposes side-by-side split");
-    state.menu.as_mut().unwrap().selected = split_command;
+    state.menu_state.set_selected(split_command);
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -3630,7 +3632,7 @@ fn maximize_menu_action_toggles_and_restores_the_exact_recursive_layout() {
             .any(|command| command.id == "window.restore-layout"),
         "the menu should expose one toggle, not competing maximize/restore rows"
     );
-    state.menu = None;
+    state.menu_state.close();
     state
         .execute_legacy_palette_command("window-maximize")
         .unwrap();
@@ -3746,7 +3748,7 @@ fn previous_position_without_history_is_a_nonfatal_menu_action_and_preserves_uns
         .iter()
         .position(|command| command.id == "search.return-position")
         .unwrap();
-    state.menu.as_mut().unwrap().selected = previous;
+    state.menu_state.set_selected(previous);
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -4462,7 +4464,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         unicode_paste_review: None,
         manuscript_status_settings: None,
         writing_challenge: WritingChallengeState::default(),
-        menu: None,
+        menu_state: MenuInteractionState::default(),
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Outline),
         pane_layout: None,
@@ -5185,11 +5187,13 @@ fn reference_library_remove_and_restore_work_through_menus_without_touching_sour
         .position(|item| *item == "Research")
         .unwrap();
     state.open_menu_category(research_menu);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == "research.remove-reference")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == "research.remove-reference")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -5199,11 +5203,13 @@ fn reference_library_remove_and_restore_work_through_menus_without_touching_sour
     assert!(copied_path.exists());
 
     state.open_menu_category(research_menu);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == "research.remove-reference")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == "research.remove-reference")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -5237,21 +5243,25 @@ fn reference_library_remove_and_restore_work_through_menus_without_touching_sour
     );
 
     state.open_menu_category(research_menu);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == "research.removed-references")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == "research.removed-references")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
     assert!(state.reading_removed_list);
     state.open_menu_category(research_menu);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == "research.restore-reference")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == "research.restore-reference")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -5447,7 +5457,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         unicode_paste_review: None,
         manuscript_status_settings: None,
         writing_challenge: WritingChallengeState::default(),
-        menu: None,
+        menu_state: MenuInteractionState::default(),
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Search),
         pane_layout: None,
@@ -5739,7 +5749,7 @@ fn navigation_tutorial_requires_verified_menu_write_save_explicit_view_switch_an
         KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.menu.is_some());
+    assert!(state.menu_state.is_open());
     assert!(
         state.help_panel.is_some(),
         "practice card stays visible in menu"
@@ -5752,7 +5762,7 @@ fn navigation_tutorial_requires_verified_menu_write_save_explicit_view_switch_an
     .unwrap();
     assert_eq!(state.workspace, Workspace::Dashboard);
     assert_eq!(
-        state.menu.unwrap().top,
+        state.menu_state.current().unwrap().top,
         0,
         "wrong action keeps menu context"
     );
@@ -5770,7 +5780,7 @@ fn navigation_tutorial_requires_verified_menu_write_save_explicit_view_switch_an
     )
     .unwrap();
     assert_eq!(state.workspace, Workspace::Dashboard);
-    assert_eq!(state.menu.unwrap().top, NAVIGATE_MENU_INDEX);
+    assert_eq!(state.menu_state.current().unwrap().top, NAVIGATE_MENU_INDEX);
     handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
     assert_eq!(tutorial_next_action(&state), Some("outline"));
     handle(
@@ -5825,7 +5835,7 @@ fn navigation_tutorial_requires_verified_menu_write_save_explicit_view_switch_an
     )
     .unwrap();
     for _ in 0..MENU_CATEGORIES.len() {
-        if MENU_CATEGORIES[state.menu.unwrap().top] == "View" {
+        if MENU_CATEGORIES[state.menu_state.current().unwrap().top] == "View" {
             break;
         }
         handle(
@@ -5845,7 +5855,7 @@ fn navigation_tutorial_requires_verified_menu_write_save_explicit_view_switch_an
                 .position(|command| command.id == "view.cards")
         })
         .expect("View menu exposes an outliner presentation");
-    state.menu.as_mut().unwrap().selected = visible_view;
+    state.menu_state.set_selected(visible_view);
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -5858,7 +5868,7 @@ fn navigation_tutorial_requires_verified_menu_write_save_explicit_view_switch_an
         )
         .unwrap();
         for _ in 0..MENU_CATEGORIES.len() {
-            if MENU_CATEGORIES[state.menu.unwrap().top] == "View" {
+            if MENU_CATEGORIES[state.menu_state.current().unwrap().top] == "View" {
                 break;
             }
             handle(
@@ -5872,7 +5882,7 @@ fn navigation_tutorial_requires_verified_menu_write_save_explicit_view_switch_an
             .iter()
             .position(|command| command.id == "view.cards")
             .expect("Scene Cards menu exposes the Outline presentation toggle");
-        state.menu.as_mut().unwrap().selected = outline;
+        state.menu_state.set_selected(outline);
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -5896,7 +5906,7 @@ fn navigation_tutorial_requires_verified_menu_write_save_explicit_view_switch_an
     )
     .unwrap();
     for _ in 0..=MENU_CATEGORIES.len() {
-        if MENU_CATEGORIES[state.menu.unwrap().top] == "Help" {
+        if MENU_CATEGORIES[state.menu_state.current().unwrap().top] == "Help" {
             break;
         }
         handle(
@@ -5905,11 +5915,14 @@ fn navigation_tutorial_requires_verified_menu_write_save_explicit_view_switch_an
         )
         .unwrap();
     }
-    assert_eq!(MENU_CATEGORIES[state.menu.unwrap().top], "Help");
+    assert_eq!(
+        MENU_CATEGORIES[state.menu_state.current().unwrap().top],
+        "Help"
+    );
     assert!(
         state
             .menu_visible_entries()
-            .get(state.menu.unwrap().selected)
+            .get(state.menu_state.current().unwrap().selected)
             .is_some_and(|command| command.id == "help.resume-tutorial")
     );
     handle(
@@ -5965,12 +5978,13 @@ fn tutorial_resume_restores_the_menu_context_for_the_next_unverified_action() {
     }
     assert_eq!(tutorial_next_action(&state), Some("outline-select"));
 
-    state.menu = None;
+    state.menu_state.close();
     state.switch(Workspace::Dashboard);
     state.resume_tutorial_at(&preferences_path).unwrap();
 
     let menu = state
-        .menu
+        .menu_state
+        .current()
         .expect("menu restored at the expected lesson step");
     assert_eq!(MENU_CATEGORIES[menu.top], "Navigate");
     assert_eq!(tutorial_next_action(&state), Some("outline-select"));
@@ -6686,7 +6700,7 @@ fn help_is_reachable_from_dirty_quit_dialogue_via_f10_menu_and_returns_to_dialog
         KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.menu.is_some());
+    assert!(state.menu_state.is_open());
     assert_eq!(state.mode, Some('q'));
 
     let help_menu = MENU_CATEGORIES
@@ -6705,9 +6719,9 @@ fn help_is_reachable_from_dirty_quit_dialogue_via_f10_menu_and_returns_to_dialog
         )
         .unwrap();
     }
-    assert_eq!(state.menu.unwrap().top, help_menu);
+    assert_eq!(state.menu_state.current().unwrap().top, help_menu);
     assert_eq!(state.menu_commands()[1].id, "help.context");
-    state.menu.as_mut().unwrap().selected = 1;
+    state.menu_state.set_selected(1);
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),

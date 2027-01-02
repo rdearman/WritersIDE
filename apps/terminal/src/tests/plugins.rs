@@ -176,7 +176,7 @@ reason = "Read the selected passage to count its words"
         "a disabled plugin must not create a Plugins menu"
     );
     state.open_menu_category(PLUGIN_MENU_INDEX);
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
     assert!(state.message.contains("No enabled plugin commands"));
     state.open_menu_category(
         MENU_CATEGORIES

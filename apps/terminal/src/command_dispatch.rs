@@ -25,7 +25,7 @@ impl AppState {
                     .get(index)
                     .cloned()
                     .ok_or("plugin command is no longer available in this context")?;
-                self.menu = None;
+                self.menu_state.close();
                 self.run_plugin_command_choice(choice)?;
             }
             CommandAction::Workspace(workspace) => {
@@ -67,7 +67,7 @@ impl AppState {
             CommandAction::ChangeProjectType => match self.app.get_project() {
                 Ok(project) => {
                     self.book_type_dialog = Some(project.book_type);
-                    self.menu = None;
+                    self.menu_state.close();
                     self.command_palette = None;
                     self.message = "Book Type · ↑/↓ choose · Enter applies · Esc cancels".into();
                 }
@@ -360,7 +360,7 @@ impl AppState {
             CommandAction::WindowSplit(orientation) => self.split_focused_window(orientation)?,
             CommandAction::WindowPrefix => {
                 self.pane_navigation.set_prefix_active(true);
-                self.menu = None;
+                self.menu_state.close();
                 self.command_palette = None;
                 self.message = r"Pane prefix · 1–4 focus · Tab next · Shift+Tab previous · H/V split · G/R resize · X close · M maximise · P layouts · ? help · Esc cancels".into();
             }
@@ -543,7 +543,7 @@ impl AppState {
             }
             CommandAction::ShowWelcome => self.show_welcome()?,
             CommandAction::ResumeTutorial => {
-                self.menu = None;
+                self.menu_state.close();
                 self.command_palette = None;
                 self.resume_tutorial()?;
             }

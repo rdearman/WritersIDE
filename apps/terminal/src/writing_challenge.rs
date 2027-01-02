@@ -274,7 +274,7 @@ impl AppState {
             .iter()
             .map(|(id, title, _, _)| (*id, title.clone()))
             .collect();
-        self.menu = None;
+        self.menu_state.close();
         self.command_palette = None;
         self.challenge_setup = Some(ChallengeSetupDialog {
             target_words: "500".into(),
@@ -301,7 +301,7 @@ impl AppState {
             self.message = "No recoverable challenge drafts".into();
             return Ok(());
         }
-        self.menu = None;
+        self.menu_state.close();
         self.command_palette = None;
         self.challenge_draft_picker = Some(ChallengeDraftPicker {
             drafts,
@@ -601,7 +601,7 @@ impl AppState {
         }
         if self.workspace != Workspace::Editor
             || self.mode.is_some()
-            || self.menu.is_some()
+            || self.menu_state.is_open()
             || self.pane_states.focused_id() != challenge.previous_pane_id
         {
             self.writing_challenge

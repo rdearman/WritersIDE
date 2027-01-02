@@ -10,8 +10,8 @@ use crate::key_sequence::{KEY_SEQUENCE_TIMEOUT, key_sequence_starts_with, key_se
 use crate::trace_test_menu_enter;
 use crate::{
     AppState, CHARACTER_MENU_COMMANDS, CommandAction, CommandPaletteState, CommandSpec,
-    MENU_CATEGORIES, MENU_COMMON_COMMANDS, MenuState, NAVIGATE_MENU_INDEX, OUTLINE_MENU_INDEX,
-    OutlineRow, PLUGIN_MENU_INDEX, PendingCommandSequence, RESEARCH_MENU_INDEX, TABLE_MENU_INDEX,
+    MENU_CATEGORIES, MENU_COMMON_COMMANDS, NAVIGATE_MENU_INDEX, OUTLINE_MENU_INDEX, OutlineRow,
+    PLUGIN_MENU_INDEX, PendingCommandSequence, RESEARCH_MENU_INDEX, TABLE_MENU_INDEX,
     VIEW_MENU_INDEX, Workspace, command_by_id, command_registry, focused_outline_row,
     is_manuscript_outliner, load_replace_undo, menu_category, outline_rows, pane_is_authoring_view,
     same_keycode, selected_scene_for_workspace,
@@ -100,23 +100,23 @@ impl AppState {
             && !is_manuscript_outliner(workspace)
             && workspace != Workspace::Characters
         {
-            self.menu = None;
+            self.menu_state.close();
             self.message = "Open Outline or Characters to use its workspace actions".into();
             return;
         }
         if top == RESEARCH_MENU_INDEX
             && !matches!(workspace, Workspace::Research | Workspace::Reading)
         {
-            self.menu = None;
+            self.menu_state.close();
             self.message = "Open Research or the Reference Library to use research actions".into();
             return;
         }
         if top == PLUGIN_MENU_INDEX && !menu_category_available(self, top) {
-            self.menu = None;
+            self.menu_state.close();
             self.message = "No enabled plugin commands are available".into();
             return;
         }
-        self.menu = Some(MenuState { top, selected: 0 });
+        self.menu_state.open(top, 0);
         if self.editor_preferences.contextual_help {
             self.message = format!(
                 "{} menu · ↑/↓ choose · Enter runs · Left/Right changes menu · Esc closes",
@@ -125,7 +125,7 @@ impl AppState {
         }
     }
     pub(super) fn menu_commands(&self) -> Vec<CommandSpec> {
-        let Some(menu) = self.menu else {
+        let Some(menu) = self.menu_state.current() else {
             return Vec::new();
         };
         let menu_index = menu.top.min(MENU_CATEGORIES.len() - 1);
@@ -990,10 +990,10 @@ impl AppState {
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
         diagnostics::handler("menu", "handle_menu_key");
-        let mut menu = self.menu.ok_or("menu is closed")?;
+        let mut menu = self.menu_state.current().ok_or("menu is closed")?;
         match key.code {
             KeyCode::Esc => {
-                self.menu = None;
+                self.menu_state.close();
                 self.message = "Menu closed; editor focus restored".into();
                 return Ok(());
             }
@@ -1003,11 +1003,12 @@ impl AppState {
                     .iter()
                     .position(|index| *index == menu.top)
                     .unwrap_or(0);
-                menu.top = visible[(current + visible.len() - 1) % visible.len()];
-                menu.selected = 0;
-                self.menu = Some(menu);
+                self.menu_state
+                    .set_top(visible[(current + visible.len() - 1) % visible.len()]);
+                self.menu_state.set_selected(0);
                 if self
-                    .menu
+                    .menu_state
+                    .current()
                     .is_some_and(|menu| MENU_CATEGORIES[menu.top] == "Navigate")
                 {
                     self.record_tutorial_action("navigate-menu");
@@ -1020,11 +1021,12 @@ impl AppState {
                     .iter()
                     .position(|index| *index == menu.top)
                     .unwrap_or(0);
-                menu.top = visible[(current + 1) % visible.len()];
-                menu.selected = 0;
-                self.menu = Some(menu);
+                self.menu_state
+                    .set_top(visible[(current + 1) % visible.len()]);
+                self.menu_state.set_selected(0);
                 if self
-                    .menu
+                    .menu_state
+                    .current()
                     .is_some_and(|menu| MENU_CATEGORIES[menu.top] == "Navigate")
                 {
                     self.record_tutorial_action("navigate-menu");
@@ -1051,26 +1053,26 @@ impl AppState {
                 if let Some(spec) = entries.get(menu.selected).copied() {
                     if let Some(reason) = self.command_disabled_reason(spec) {
                         self.message = format!("{} unavailable: {reason}", spec.label);
-                        self.menu = Some(menu);
+                        self.menu_state.set(menu);
                         return Ok(());
                     }
                     if spec.id == "edit.snippet-insert" {
-                        self.menu = None;
+                        self.menu_state.close();
                         self.open_snippet_chooser();
                         return Ok(());
                     }
                     if spec.id == "scene.create" {
-                        self.menu = None;
+                        self.menu_state.close();
                         self.start_scene_creation()?;
                         return Ok(());
                     }
                     if spec.id == "scene.move" {
-                        self.menu = None;
+                        self.menu_state.close();
                         self.start_scene_move()?;
                         return Ok(());
                     }
                     if spec.id == "proofread.grammar-check" {
-                        self.menu = None;
+                        self.menu_state.close();
                         if self
                             .focused_registered_pane()
                             .is_some_and(|pane| pane.continuous_edit.is_some())
@@ -1103,7 +1105,7 @@ impl AppState {
                         return Ok(());
                     }
                     if spec.id == "analysis.spellcheck" {
-                        self.menu = None;
+                        self.menu_state.close();
                         return self.dispatch_registered_command_id(spec.id);
                     }
                     if matches!(spec.action, CommandAction::PluginCommandAt(_)) {
@@ -1111,7 +1113,7 @@ impl AppState {
                     }
                     if spec.takes_arguments {
                         if spec.id == "analysis.thesaurus" {
-                            self.menu = None;
+                            self.menu_state.close();
                             self.dispatch_registered_command_id(spec.id)?;
                             return Ok(());
                         }
@@ -1125,15 +1127,15 @@ impl AppState {
                             spec.action,
                             CommandAction::CreateSection | CommandAction::CreateChapter
                         ) {
-                            self.menu = None;
+                            self.menu_state.close();
                             self.prompt_for_registered_command(spec)?;
                             return Ok(());
                         }
-                        self.menu = None;
+                        self.menu_state.close();
                         self.prompt_for_registered_command(spec)?;
                         return Ok(());
                     }
-                    self.menu = None;
+                    self.menu_state.close();
                     if matches!(spec.action, CommandAction::PluginCommandAt(_)) {
                         self.dispatch_registered_with_args(spec.action, None)?;
                     } else {
@@ -1168,22 +1170,22 @@ impl AppState {
                     menu.selected = index;
                     if let Some(reason) = self.command_disabled_reason(spec) {
                         self.message = format!("{} unavailable: {reason}", spec.label);
-                        self.menu = Some(menu);
+                        self.menu_state.set(menu);
                         return Ok(());
                     }
                     if spec.id == "scene.create" {
-                        self.menu = None;
+                        self.menu_state.close();
                         self.start_scene_creation()?;
                         return Ok(());
                     }
                     if spec.id == "scene.move" {
-                        self.menu = None;
+                        self.menu_state.close();
                         self.start_scene_move()?;
                         return Ok(());
                     }
                     if spec.takes_arguments {
                         if spec.id == "analysis.thesaurus" {
-                            self.menu = None;
+                            self.menu_state.close();
                             self.dispatch_registered_command_id(spec.id)?;
                             return Ok(());
                         }
@@ -1197,15 +1199,15 @@ impl AppState {
                             spec.action,
                             CommandAction::CreateSection | CommandAction::CreateChapter
                         ) {
-                            self.menu = None;
+                            self.menu_state.close();
                             self.prompt_for_registered_command(spec)?;
                             return Ok(());
                         }
-                        self.menu = None;
+                        self.menu_state.close();
                         self.prompt_for_registered_command(spec)?;
                         return Ok(());
                     }
-                    self.menu = None;
+                    self.menu_state.close();
                     if matches!(spec.action, CommandAction::PluginCommandAt(_)) {
                         self.dispatch_registered_with_args(spec.action, None)?;
                     } else {
@@ -1222,9 +1224,8 @@ impl AppState {
                                 .is_some_and(|first| first.eq_ignore_ascii_case(&ch))
                         })
                 {
-                    menu.top = index;
-                    menu.selected = 0;
-                    self.menu = Some(menu);
+                    self.menu_state.set_top(index);
+                    self.menu_state.set_selected(0);
                     return Ok(());
                 }
             }
@@ -1233,10 +1234,11 @@ impl AppState {
         menu.selected = menu
             .selected
             .min(self.menu_visible_entries().len().saturating_sub(1));
-        self.menu = Some(menu);
+        self.menu_state.set(menu);
         if matches!(key.code, KeyCode::Up | KeyCode::Down)
             && self
-                .menu
+                .menu_state
+                .current()
                 .is_some_and(|menu| MENU_CATEGORIES[menu.top] == "Navigate")
             && self
                 .menu_visible_entries()
@@ -1248,7 +1250,7 @@ impl AppState {
         Ok(())
     }
     pub(super) fn is_configured_opener_for_current_menu(&self, key: KeyEvent) -> bool {
-        self.menu.is_some_and(|menu| {
+        self.menu_state.current().is_some_and(|menu| {
             self.command_bindings.iter().any(|(event, id)| {
                 same_keycode(event.code, key.code)
                     && event.modifiers == key.modifiers
@@ -1265,13 +1267,10 @@ impl AppState {
         self.pending_command_sequence = None;
         self.command_palette = None;
         self.recent_project_picker = None;
-        if self.menu.take().is_some() {
+        if self.menu_state.take().is_some() {
             self.message = "Menu closed; editor focus restored".into();
         } else {
-            self.menu = Some(MenuState {
-                top: 0,
-                selected: 0,
-            });
+            self.menu_state.open(0, 0);
             if self.editor_preferences.contextual_help {
                 self.message = "Main menu · arrows navigate · Enter selects · Esc closes".into();
             }
@@ -1398,9 +1397,7 @@ impl AppState {
                     .iter()
                     .position(|command| command.id == command_id)
                 {
-                    if let Some(menu) = self.menu.as_mut() {
-                        menu.selected = index;
-                    }
+                    self.menu_state.set_selected(index);
                     return self
                         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
                         .map(|()| true);
@@ -1432,7 +1429,7 @@ impl AppState {
         self.dispatch_registered_with_args(action, None)
     }
     pub(super) fn open_command_palette(&mut self, view_only: bool) {
-        self.menu = None;
+        self.menu_state.close();
         let recent_commands = match load_command_history(self.app.project_root()) {
             Ok(commands) => commands,
             Err(error) => {

@@ -25,7 +25,7 @@ impl AppState {
         self.command_palette = None;
         self.recent_project_picker = None;
         self.find_replace_state.close_panel();
-        self.menu = None;
+        self.menu_state.close();
         self.series_form = None;
         self.keybinding_manager = None;
         self.macro_preview = None;
@@ -388,7 +388,7 @@ impl AppState {
     }
 
     pub(super) fn show_project_close_confirmation(&mut self) {
-        self.menu = None;
+        self.menu_state.close();
         self.command_palette = None;
         self.help_panel = None;
         self.mode = Some('X');

@@ -34,7 +34,7 @@ impl AppState {
             editing_endpoint: false,
             rules: None,
         });
-        self.menu = None;
+        self.menu_state.close();
         self.message = "Grammar Engine Settings · ↑/↓ choose · ←/→ change engine · Enter edits endpoint · Ctrl+S saves · Esc cancels".into();
         Ok(())
     }
@@ -64,7 +64,7 @@ impl AppState {
                 new_rule: String::new(),
             }),
         });
-        self.menu = None;
+        self.menu_state.close();
         self.message = "Grammar Rules · type to filter · Space toggles · Ctrl+N adds an ID · Ctrl+S saves · Esc closes".into();
         Ok(())
     }

@@ -249,10 +249,12 @@ fn scene_menu_is_contextual_and_exposes_reversible_scene_actions() {
     assert!(screen.contains("Include / Exclude"), "{screen}");
     assert!(screen.contains("(Space)"), "{screen}");
 
-    state.menu.as_mut().unwrap().selected = entries
-        .iter()
-        .position(|entry| entry.id == "scene.toggle-inclusion")
-        .unwrap();
+    state.menu_state.set_selected(
+        entries
+            .iter()
+            .position(|entry| entry.id == "scene.toggle-inclusion")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -261,10 +263,12 @@ fn scene_menu_is_contextual_and_exposes_reversible_scene_actions() {
 
     state.open_menu_category(OUTLINE_MENU_INDEX);
     let entries = state.menu_visible_entries();
-    state.menu.as_mut().unwrap().selected = entries
-        .iter()
-        .position(|entry| entry.id == "document.rename-heading")
-        .unwrap();
+    state.menu_state.set_selected(
+        entries
+            .iter()
+            .position(|entry| entry.id == "document.rename-heading")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -294,10 +298,12 @@ fn scene_menu_is_contextual_and_exposes_reversible_scene_actions() {
 
     state.open_menu_category(OUTLINE_MENU_INDEX);
     let entries = state.menu_visible_entries();
-    state.menu.as_mut().unwrap().selected = entries
-        .iter()
-        .position(|entry| entry.id == "scene.field")
-        .unwrap();
+    state.menu_state.set_selected(
+        entries
+            .iter()
+            .position(|entry| entry.id == "scene.field")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -966,10 +972,12 @@ fn scene_menu_is_contextual_and_exposes_reversible_scene_actions() {
 
     state.open_menu_category(OUTLINE_MENU_INDEX);
     let entries = state.menu_visible_entries();
-    state.menu.as_mut().unwrap().selected = entries
-        .iter()
-        .position(|entry| entry.id == "scene.create")
-        .unwrap();
+    state.menu_state.set_selected(
+        entries
+            .iter()
+            .position(|entry| entry.id == "scene.create")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -998,10 +1006,12 @@ fn scene_menu_is_contextual_and_exposes_reversible_scene_actions() {
 
     state.open_menu_category(OUTLINE_MENU_INDEX);
     let entries = state.menu_visible_entries();
-    state.menu.as_mut().unwrap().selected = entries
-        .iter()
-        .position(|entry| entry.id == "document.delete-selected")
-        .unwrap();
+    state.menu_state.set_selected(
+        entries
+            .iter()
+            .position(|entry| entry.id == "document.delete-selected")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -1079,10 +1089,12 @@ fn generic_duplicate_action_copies_a_prose_document_and_selects_the_copy() {
     assert_eq!(state.command_disabled_reason(duplicate_command), None);
     state.open_menu_category(OUTLINE_MENU_INDEX);
     let commands = state.menu_visible_entries();
-    state.menu.as_mut().unwrap().selected = commands
-        .iter()
-        .position(|command| command.id == "document.duplicate-selected")
-        .unwrap();
+    state.menu_state.set_selected(
+        commands
+            .iter()
+            .position(|command| command.id == "document.duplicate-selected")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -1385,19 +1397,19 @@ fn edit_menu_creates_story_link_from_named_entities_without_uuid_syntax() {
         .iter()
         .position(|category| *category == "Insert")
         .unwrap();
-    state.menu = Some(MenuState { top, selected: 0 });
+    state.menu_state.set(MenuState { top, selected: 0 });
     let selected = state
         .menu_commands()
         .iter()
         .position(|command| command.id == "link.create")
         .unwrap();
-    state.menu = Some(MenuState { top, selected });
+    state.menu_state.set(MenuState { top, selected });
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
     assert_eq!(
         state.series_form.as_ref().unwrap().kind,
         SeriesFormKind::CreateStoryLink
@@ -1415,13 +1427,13 @@ fn edit_menu_creates_story_link_from_named_entities_without_uuid_syntax() {
     assert_eq!(links[0].target, story_core::EntityRef::Character(character));
     assert_eq!(links[0].label, "Opening witness");
     assert!(state.message.contains("Created related relationship"));
-    state.menu = Some(MenuState { top, selected: 0 });
+    state.menu_state.set(MenuState { top, selected: 0 });
     let selected = state
         .menu_commands()
         .iter()
         .position(|command| command.id == "link.delete")
         .unwrap();
-    state.menu = Some(MenuState { top, selected });
+    state.menu_state.set(MenuState { top, selected });
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -1503,7 +1515,7 @@ fn menu_shortcut_cancels_a_pending_sequence_and_remains_reserved() {
         KeyEvent::new(KeyCode::Char('/'), KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert!(state.menu.is_some());
+    assert!(state.menu_state.is_open());
     assert!(state.pending_command_sequence.is_none());
 }
 
@@ -1638,7 +1650,7 @@ fn command_shortcuts_allow_function_keys_and_reject_duplicates_reserved_keys_and
     )
     .unwrap();
     assert_eq!(state.workspace, Workspace::Editor);
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
     let project = state.app;
     let config = project.project_root().join(".writers-ide/keybindings.toml");
     fs::write(
@@ -2488,10 +2500,12 @@ fn tools_inspect_unicode_opens_navigable_results_and_previews_one_safe_normalisa
         .unwrap();
     state.open_menu_category(tools);
     let entries = state.menu_visible_entries();
-    state.menu.as_mut().unwrap().selected = entries
-        .iter()
-        .position(|entry| entry.id == command.id)
-        .unwrap();
+    state.menu_state.set_selected(
+        entries
+            .iter()
+            .position(|entry| entry.id == command.id)
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -2854,15 +2868,15 @@ fn menu_shortcuts_are_registry_driven_and_plain_slash_remains_prose() {
         KeyEvent::new(KeyCode::Char('/'), KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert!(state.menu.is_some());
-    state.menu = None;
+    assert!(state.menu_state.is_open());
+    state.menu_state.close();
     handle(
         &mut state,
         KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.menu.is_some());
-    state.menu = None;
+    assert!(state.menu_state.is_open());
+    state.menu_state.close();
     // Slash is ordinary manuscript input when the editor owns focus.
     handle(
         &mut state,
@@ -2891,7 +2905,7 @@ fn function_key_override_and_menu_chord_sequence_are_registry_driven() {
     )
     .unwrap();
     assert_eq!(state.workspace, Workspace::Analytics);
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
 
     state.workspace = Workspace::Editor;
     handle(&mut state, KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE)).unwrap();
@@ -2917,10 +2931,10 @@ fn function_key_override_and_menu_chord_sequence_are_registry_driven() {
         KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.menu.is_some());
+    assert!(state.menu_state.is_open());
     assert!(state.pending_command_sequence.is_none());
 
-    state.menu = None;
+    state.menu_state.close();
     state.command_bindings = vec![(parse_shortcut("Alt+F").unwrap(), "menu.file".to_owned())];
     assert_eq!(
         effective_command_shortcuts(&state, command_by_id("menu.file").unwrap()),
@@ -2931,9 +2945,9 @@ fn function_key_override_and_menu_chord_sequence_are_registry_driven() {
         KeyEvent::new(KeyCode::Char('f'), KeyModifiers::ALT),
     )
     .unwrap();
-    assert_eq!(state.menu.as_ref().map(|menu| menu.top), Some(0));
+    assert_eq!(state.menu_state.current().map(|menu| menu.top), Some(0));
 
-    state.menu = None;
+    state.menu_state.close();
     state.command_bindings = vec![(parse_shortcut("F1").unwrap(), "view.analytics".to_owned())];
     assert!(effective_command_shortcuts(&state, command_by_id("help.context").unwrap()).is_empty());
     handle(&mut state, KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE)).unwrap();
@@ -3173,7 +3187,7 @@ fn help_overlay_routes_to_menu_without_consuming_plain_slash() {
     )
     .unwrap();
     assert!(state.help_panel.is_none());
-    assert!(state.menu.is_some());
+    assert!(state.menu_state.is_open());
 }
 
 #[test]
@@ -3188,7 +3202,7 @@ fn conventional_ctrl_slash_terminal_byte_opens_menu_from_its_decoded_ctrl_seven_
         Some("menu.main")
     );
     handle(&mut state, decoded_control_slash).unwrap();
-    assert!(state.menu.is_some());
+    assert!(state.menu_state.is_open());
 }
 
 #[test]
@@ -3204,16 +3218,16 @@ fn escape_prefixed_ctrl_slash_opens_menu_without_overriding_explicit_binding() {
     let menu_key = KeyEvent::new(KeyCode::Char('/'), KeyModifiers::CONTROL);
     assert_eq!(normalize_standard_terminal_key(&state, ambiguous), menu_key);
     handle(&mut state, ambiguous).unwrap();
-    assert!(state.menu.is_some());
+    assert!(state.menu_state.is_open());
 
-    state.menu = None;
+    state.menu_state.close();
     state.command_bindings = vec![(ambiguous, "help.context".into())];
     assert_eq!(
         normalize_standard_terminal_key(&state, ambiguous),
         ambiguous
     );
     handle(&mut state, ambiguous).unwrap();
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
     assert!(state.help_panel.is_some());
 }
 
@@ -3895,7 +3909,7 @@ fn selected_scenes_open_as_ordered_live_continuous_documents() {
     let mut state = AppState::new(app, default_bindings());
     state.workspace = Workspace::Outline;
     state.selected_scenes = [last, first].into_iter().collect();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: OUTLINE_MENU_INDEX,
         selected: 0,
     });
@@ -4198,7 +4212,7 @@ fn review_menu_conflict_actions_preserve_both_versions_and_are_explicit() {
             .iter()
             .any(|command| command.id == "edit.resolve-save-conflict")
     );
-    state.menu = None;
+    state.menu_state.close();
     state
         .dispatch_registered_command_id("edit.resolve-save-conflict")
         .unwrap();
@@ -4454,7 +4468,7 @@ fn menus_are_flat_curated_lists_and_keep_all_commands_searchable() {
         if top == OUTLINE_MENU_INDEX {
             state.workspace = Workspace::Cards;
         }
-        state.menu = Some(MenuState { top, selected: 0 });
+        state.menu_state.set(MenuState { top, selected: 0 });
         let entries = state.menu_visible_entries();
         let ids = entries.iter().map(|command| command.id).collect::<Vec<_>>();
         let mut expected = MENU_COMMON_COMMANDS[top]
@@ -4611,7 +4625,7 @@ fn research_menu_root_appears_only_in_research_and_reference_contexts() {
     state.workspace = Workspace::Editor;
     assert!(!visible_menu_category_indices(&state).contains(&research_index));
     state.open_menu_category(research_index);
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
     assert!(
         state
             .message
@@ -4641,7 +4655,7 @@ fn research_menu_root_appears_only_in_research_and_reference_contexts() {
                 .iter()
                 .all(|command| !command.label.contains("UUID"))
         );
-        state.menu = None;
+        state.menu_state.close();
     }
 
     state.workspace = Workspace::Outline;
@@ -4653,7 +4667,7 @@ fn menu_rows_fit_compact_terminals_and_keep_effective_shortcuts_visible() {
     let directory = tempfile::tempdir().unwrap();
     let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: 0,
         selected: 0,
     });
@@ -4672,7 +4686,7 @@ fn menu_rows_fit_compact_terminals_and_keep_effective_shortcuts_visible() {
     assert!(save_row.contains("Ctrl+S"), "{save_row}");
     assert!(save_row.starts_with("Save Project"), "{save_row}");
 
-    state.menu.as_mut().unwrap().top = 1;
+    state.menu_state.set_top(1);
     for (id, shortcut) in [
         ("edit.undo", "Ctrl+Z"),
         ("edit.redo", "Ctrl+Y"),
@@ -4756,7 +4770,7 @@ fn menu_is_flat_and_enter_runs_a_direct_action() {
         .iter()
         .position(|category| *category == "File")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: file_menu,
         selected: 0,
     });
@@ -4783,20 +4797,22 @@ fn menu_is_flat_and_enter_runs_a_direct_action() {
         .handle_menu_key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE))
         .unwrap();
     assert_eq!(
-        state.menu.unwrap().top,
+        state.menu_state.current().unwrap().top,
         (file_menu + 1) % MENU_CATEGORIES.len()
     );
-    assert!(state.menu.is_some());
+    assert!(state.menu_state.is_open());
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
         .unwrap();
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
 
     state.open_menu_category(file_menu);
-    state.menu.as_mut().unwrap().selected = entries
-        .iter()
-        .position(|command| command.id == "command.palette-open")
-        .unwrap();
+    state.menu_state.set_selected(
+        entries
+            .iter()
+            .position(|command| command.id == "command.palette-open")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -4812,7 +4828,7 @@ fn primary_menu_shows_action_labels_without_redundant_descriptions() {
         .iter()
         .position(|category| *category == "File")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: file,
         selected: 2,
     });
@@ -4932,8 +4948,8 @@ fn each_top_level_menu_has_a_stable_directly_bindable_command() {
         KeyEvent::new(KeyCode::Char('e'), KeyModifiers::ALT),
     )
     .unwrap();
-    assert_eq!(state.menu.map(|menu| menu.top), Some(1));
-    state.menu = None;
+    assert_eq!(state.menu_state.current().map(|menu| menu.top), Some(1));
+    state.menu_state.close();
     state.command_bindings = vec![(
         KeyEvent::new(KeyCode::Char('f'), KeyModifiers::ALT),
         "menu.file".into(),
@@ -4943,7 +4959,7 @@ fn each_top_level_menu_has_a_stable_directly_bindable_command() {
         KeyEvent::new(KeyCode::Char('f'), KeyModifiers::ALT),
     )
     .unwrap();
-    assert_eq!(state.menu.map(|menu| menu.top), Some(0));
+    assert_eq!(state.menu_state.current().map(|menu| menu.top), Some(0));
     let bar = menu_bar_line(&state, 300)
         .spans
         .iter()
@@ -4973,7 +4989,7 @@ fn each_top_level_menu_has_a_stable_directly_bindable_command() {
     assert_eq!(format_o.unwrap().content.as_ref(), "o");
     assert_eq!(format_o.unwrap().style.fg, Some(Color::Blue));
 
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: 0,
         selected: 0,
     });
@@ -4986,7 +5002,7 @@ fn each_top_level_menu_has_a_stable_directly_bindable_command() {
         KeyEvent::new(KeyCode::Char('i'), KeyModifiers::ALT),
     )
     .unwrap();
-    assert_eq!(state.menu.map(|menu| menu.top), Some(2));
+    assert_eq!(state.menu_state.current().map(|menu| menu.top), Some(2));
 }
 
 #[test]
@@ -5032,10 +5048,13 @@ fn blank_dashboard_start_writing_creates_the_right_first_document_for_each_book_
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert_eq!(MENU_CATEGORIES[import_state.menu.unwrap().top], "File");
+    assert_eq!(
+        MENU_CATEGORIES[import_state.menu_state.current().unwrap().top],
+        "File"
+    );
     let file_actions = import_state.menu_commands();
     assert_eq!(
-        file_actions[import_state.menu.unwrap().selected].id,
+        file_actions[import_state.menu_state.current().unwrap().selected].id,
         "file.open-project"
     );
     assert!(
@@ -5145,11 +5164,13 @@ fn scene_removal_and_restoration_are_named_confirmed_and_preserve_scene_state() 
     let scene_menu = OUTLINE_MENU_INDEX;
     let remove = command_by_id("document.delete-selected").unwrap();
     state.open_menu_category(scene_menu);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == remove.id)
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == remove.id)
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -5158,11 +5179,13 @@ fn scene_removal_and_restoration_are_named_confirmed_and_preserve_scene_state() 
     assert_eq!(state.app.list_scenes(false).unwrap().len(), 1);
 
     state.open_menu_category(scene_menu);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == remove.id)
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == remove.id)
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -5184,11 +5207,13 @@ fn scene_removal_and_restoration_are_named_confirmed_and_preserve_scene_state() 
     );
 
     state.open_menu_category(scene_menu);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == "scene.removed-list")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == "scene.removed-list")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -5196,11 +5221,13 @@ fn scene_removal_and_restoration_are_named_confirmed_and_preserve_scene_state() 
     assert_eq!(scene_card_ids(&state), vec![scene]);
     let restore = command_by_id("scene.restore").unwrap();
     state.open_menu_category(scene_menu);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_commands()
-        .iter()
-        .position(|command| command.id == restore.id)
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == restore.id)
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -5470,7 +5497,7 @@ fn analysis_writing_progress_opens_the_author_facing_dashboard() {
         KeyEvent::new(KeyCode::Char('y'), KeyModifiers::ALT),
     )
     .unwrap();
-    assert_eq!(state.menu.unwrap().top, analysis_menu);
+    assert_eq!(state.menu_state.current().unwrap().top, analysis_menu);
     let compact = menu_bar_line(&state, 80)
         .spans
         .iter()
@@ -5509,7 +5536,7 @@ fn analysis_writing_progress_opens_the_author_facing_dashboard() {
         .unwrap_or_else(|| {
             panic!(
                 "menu {} exposes report workspace; actual rows: {:?}",
-                state.menu.unwrap().top,
+                state.menu_state.current().unwrap().top,
                 analysis_commands
                     .iter()
                     .map(|command| command.id)
@@ -5521,7 +5548,7 @@ fn analysis_writing_progress_opens_the_author_facing_dashboard() {
         .handle_menu_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE))
         .unwrap();
     assert_eq!(state.workspace, Workspace::Analytics);
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
 }
 
 #[test]
@@ -5804,7 +5831,7 @@ fn active_tutorial_allows_arrow_navigation_to_help_resume_command() {
     assert_eq!(
         state
             .menu_visible_entries()
-            .get(state.menu.unwrap().selected)
+            .get(state.menu_state.current().unwrap().selected)
             .unwrap()
             .id,
         "help.resume-tutorial"
@@ -5959,7 +5986,7 @@ fn guided_tutorial_requires_real_actions_and_resumes_at_the_current_lesson_conte
         .iter()
         .position(|command| command.id == "search.find-panel")
         .unwrap();
-    state.menu.as_mut().unwrap().selected = find_index;
+    state.menu_state.set_selected(find_index);
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -6012,7 +6039,7 @@ fn guided_tutorial_requires_real_actions_and_resumes_at_the_current_lesson_conte
         .iter()
         .position(|command| command.id == "compile.format")
         .unwrap();
-    state.menu.as_mut().unwrap().selected = compile_index;
+    state.menu_state.set_selected(compile_index);
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -6159,7 +6186,7 @@ fn help_menu_resumes_active_tutorial_without_losing_edits() {
         .iter()
         .position(|category| *category == "Help")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: help_menu,
         selected: 0,
     });
@@ -6192,7 +6219,7 @@ fn help_menu_resumes_active_tutorial_without_losing_edits() {
         .editor
         .replace_active(vec!["Unsaved sentence stays here.".into()]);
     state.editor.dirty = true;
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: help_menu,
         selected: 0,
     });
@@ -6216,7 +6243,7 @@ fn help_menu_resumes_active_tutorial_without_losing_edits() {
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
     assert_eq!(state.editor, ["Unsaved sentence stays here."]);
     assert!(state.editor.dirty);
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
@@ -6405,7 +6432,7 @@ fn tutorial_can_be_hidden_and_resumed_from_the_visible_help_menu() {
         .iter()
         .position(|category| *category == "Help")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: help_menu,
         selected: 0,
     });
@@ -6460,11 +6487,13 @@ fn view_menu_exposes_only_applicable_reference_window_actions() {
         |state: &AppState, id: &str| state.menu_commands().iter().any(|command| command.id == id);
     let activate = |state: &mut AppState, id: &str| {
         open_view_menu(state);
-        state.menu.as_mut().unwrap().selected = state
-            .menu_commands()
-            .iter()
-            .position(|command| command.id == id)
-            .unwrap_or_else(|| panic!("{id} is absent from the View menu"));
+        state.menu_state.set_selected(
+            state
+                .menu_commands()
+                .iter()
+                .position(|command| command.id == id)
+                .unwrap_or_else(|| panic!("{id} is absent from the View menu")),
+        );
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();

@@ -109,14 +109,14 @@ def main() -> int:
         r"temporary_project|project_persistence_failed|session_revision|scratch_guard|"
         r"scene_move_target|structural_move_target|last_file_browser_directory|"
             r"horizontal_split_ratio|vertical_split_ratio|recent_projects_path|"
-        r"kill_ring|kill_ring_index|last_yank|outline_clipboard|find_panel|active_challenge|"
+        r"kill_ring|kill_ring_index|last_yank|outline_clipboard|find_panel|active_challenge|menu|"
         r"pending_replace|multi_replace_preview|replace_preview_target|replace_preview_match)\s*:",
         app_state.group("body"),
         re.MULTILINE,
     ):
         errors.append(
             "project transition/session flags, outline move targets, file-browser location, "
-            "Recent Projects location, kill-ring/yank state, Outliner clipboard, Find/Replace activity state, Write-or-Die challenge state, or raw split ratios must remain owned by their typed "
+            "Recent Projects location, kill-ring/yank state, Outliner clipboard, Find/Replace activity state, Write-or-Die challenge state, menu interaction state, or raw split ratios must remain owned by their typed "
             "state objects, not return to AppState"
         )
 
@@ -134,6 +134,23 @@ def main() -> int:
     ):
         errors.append(
             "FindReplaceState must own staged targets and preview position behind typed state operations"
+        )
+
+    menu_state = (ROOT / "apps/terminal/src/menu_state.rs").read_text(encoding="utf-8")
+    if not all(
+        item in menu_state
+        for item in (
+            "struct MenuInteractionState",
+            "fn current(",
+            "fn set_selected(",
+            "fn set_top(",
+            "fn is_open(",
+            "fn open(",
+            "fn close(",
+        )
+    ):
+        errors.append(
+            "MenuInteractionState must own menu lifecycle and selection behind typed operations"
         )
 
     challenge_state = (

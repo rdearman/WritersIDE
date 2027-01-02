@@ -17,7 +17,7 @@ impl AppState {
             selected: 0,
             choices,
         });
-        self.menu = None;
+        self.menu_state.close();
         self.message = "Inspect Unicode · ↑/↓ scope · Enter scans · Esc cancels".into();
     }
     pub(super) fn selected_outline_branch(&self) -> Option<NodeId> {
@@ -710,7 +710,7 @@ impl AppState {
             stage: UnicodePolicyDialogStage::Scope,
             selected: 0,
         });
-        self.menu = None;
+        self.menu_state.close();
         self.message =
             "Unicode Input Policy · choose project default or a document language".into();
         Ok(())

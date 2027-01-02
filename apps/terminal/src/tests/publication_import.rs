@@ -47,7 +47,7 @@ fn insert_cross_reference_uses_the_current_scene_and_a_guided_target_picker() {
         .iter()
         .position(|category| *category == "Insert")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: insert,
         selected: 0,
     });
@@ -56,7 +56,7 @@ fn insert_cross_reference_uses_the_current_scene_and_a_guided_target_picker() {
         .iter()
         .position(|command| command.id == "xref.create")
         .expect("Cross-Reference is directly available from Insert");
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: insert,
         selected,
     });
@@ -704,7 +704,7 @@ fn displayed_menu_routes_dispatch_show_source_and_compile_export() {
         .iter()
         .position(|category| *category == "View")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: view_menu,
         selected: 0,
     });
@@ -723,7 +723,7 @@ fn displayed_menu_routes_dispatch_show_source_and_compile_export() {
         .iter()
         .position(|category| *category == "Publish")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: publish_menu,
         selected: 0,
     });
@@ -1012,7 +1012,7 @@ fn new_scene_command_from_selectable_book_creates_and_compiles_a_direct_book_sce
         .iter()
         .position(|spec| spec.id == "scene.create")
         .unwrap();
-    state.menu.as_mut().unwrap().selected = command;
+    state.menu_state.set_selected(command);
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -1092,11 +1092,13 @@ fn new_scene_command_from_selectable_book_creates_and_compiles_a_direct_book_sce
         .position(|row| matches!(row, OutlineRow::Book(_)))
         .unwrap();
     state.open_menu_category(OUTLINE_MENU_INDEX);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_visible_entries()
-        .iter()
-        .position(|command| command.id == "structure.chapter")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_visible_entries()
+            .iter()
+            .position(|command| command.id == "structure.chapter")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -1131,11 +1133,13 @@ fn new_scene_command_from_selectable_book_creates_and_compiles_a_direct_book_sce
         .position(|row| matches!(row, OutlineRow::Book(_)))
         .unwrap();
     state.open_menu_category(OUTLINE_MENU_INDEX);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_visible_entries()
-        .iter()
-        .position(|command| command.id == "structure.section")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_visible_entries()
+            .iter()
+            .position(|command| command.id == "structure.section")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -1184,7 +1188,7 @@ fn new_scene_command_from_selectable_book_creates_and_compiles_a_direct_book_sce
         .iter()
         .position(|spec| spec.id == "scene.move")
         .unwrap();
-    state.menu.as_mut().unwrap().selected = command;
+    state.menu_state.set_selected(command);
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -1215,11 +1219,13 @@ fn new_scene_command_from_selectable_book_creates_and_compiles_a_direct_book_sce
     );
     state.select_scene_in_current_outliner(created.scene.id);
     state.open_menu_category(OUTLINE_MENU_INDEX);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_visible_entries()
-        .iter()
-        .position(|spec| spec.id == "scene.move")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_visible_entries()
+            .iter()
+            .position(|spec| spec.id == "scene.move")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -1630,11 +1636,13 @@ fn compile_configuration_menu_creates_and_runs_builtin_preset() {
         .position(|category| *category == "Publish")
         .unwrap();
     state.open_menu_category(publish);
-    state.menu.as_mut().unwrap().selected = state
-        .menu_visible_entries()
-        .iter()
-        .position(|entry| entry.id == "compile.configuration")
-        .unwrap();
+    state.menu_state.set_selected(
+        state
+            .menu_visible_entries()
+            .iter()
+            .position(|entry| entry.id == "compile.configuration")
+            .unwrap(),
+    );
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -2311,7 +2319,7 @@ fn series_import_offers_inline_series_creation_while_other_actions_explain_prere
     );
 
     select_series_menu_action(&mut state, "series.import-scrivener").unwrap();
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
     assert_eq!(
         state.series_form.as_ref().unwrap().kind,
         SeriesFormKind::CreateSeriesThenImport
@@ -2340,7 +2348,7 @@ fn blank_project_open_or_import_action_starts_with_open_project() {
     )
     .unwrap();
 
-    let menu = state.menu.as_ref().expect("File menu should open");
+    let menu = state.menu_state.current().expect("File menu should open");
     assert_eq!(MENU_CATEGORIES[menu.top], "File");
     assert_eq!(state.menu_commands()[menu.selected].id, "file.open-project");
     assert!(state.message.contains("Open a project folder"));
@@ -2368,7 +2376,7 @@ fn compile_format_command_uses_book_default_and_can_create_docx() {
         .iter()
         .position(|command| command.id == "compile.format")
         .unwrap();
-    state.menu.as_mut().unwrap().selected = compile_index;
+    state.menu_state.set_selected(compile_index);
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -3098,7 +3106,7 @@ fn picture_command_imports_managed_image_with_alt_text_and_undo_support() {
         .iter()
         .position(|command| command.id == "edit.insert-picture")
         .expect("Insert menu exposes Picture");
-    state.menu.as_mut().unwrap().selected = command;
+    state.menu_state.set_selected(command);
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();

@@ -106,7 +106,7 @@ pub(super) fn tutorial_key_is_expected(state: &AppState, key: KeyEvent) -> bool 
     if tutorial_key_matches_command(state, "menu.main", key) {
         return true;
     }
-    if state.menu.is_some() {
+    if state.menu_state.is_open() {
         return match tutorial_next_action(state) {
             Some("cards" | "reference-open" | "compile") => {
                 if matches!(
@@ -119,7 +119,8 @@ pub(super) fn tutorial_key_is_expected(state: &AppState, key: KeyEvent) -> bool 
                     return false;
                 }
                 let entries = state.menu_visible_entries();
-                let selected = entries.get(state.menu.map_or(0, |menu| menu.selected));
+                let selected =
+                    entries.get(state.menu_state.current().map_or(0, |menu| menu.selected));
                 let command_id = selected.map(|command| command.id).unwrap_or_default();
                 match tutorial_next_action(state) {
                     Some("cards") => command_id == "view.cards",
@@ -133,12 +134,13 @@ pub(super) fn tutorial_key_is_expected(state: &AppState, key: KeyEvent) -> bool 
             }
             Some("outline-select") => {
                 state
-                    .menu
+                    .menu_state
+                    .current()
                     .is_some_and(|menu| MENU_CATEGORIES[menu.top] == "Navigate")
                     && matches!(key.code, KeyCode::Up | KeyCode::Down | KeyCode::Esc)
             }
             Some("outline") => {
-                state.menu.is_some_and(|menu| {
+                state.menu_state.current().is_some_and(|menu| {
                     MENU_CATEGORIES[menu.top] == "Navigate"
                         && state
                             .menu_visible_entries()
@@ -154,7 +156,7 @@ pub(super) fn tutorial_key_is_expected(state: &AppState, key: KeyEvent) -> bool 
                     return true;
                 }
                 key.code == KeyCode::Enter
-                    && state.menu.is_some_and(|menu| {
+                    && state.menu_state.current().is_some_and(|menu| {
                         MENU_CATEGORIES[menu.top] == "View"
                             && state.menu_visible_entries().get(menu.selected).is_some_and(
                                 |command| matches!(command.id, "view.outline" | "view.cards"),
@@ -169,7 +171,7 @@ pub(super) fn tutorial_key_is_expected(state: &AppState, key: KeyEvent) -> bool 
             Some("save") => {
                 tutorial_editor_input_key(state, key)
                     || matches!(key.code, KeyCode::Left | KeyCode::Right | KeyCode::Esc)
-                    || (state.menu.is_some_and(|menu| {
+                    || (state.menu_state.current().is_some_and(|menu| {
                         let selected_is_save = state
                             .menu_visible_entries()
                             .get(menu.selected)
@@ -178,16 +180,17 @@ pub(super) fn tutorial_key_is_expected(state: &AppState, key: KeyEvent) -> bool 
                             && (matches!(key.code, KeyCode::Up | KeyCode::Down)
                                 || (key.code == KeyCode::Enter && selected_is_save))
                     }))
-                    || (state.menu.is_none()
+                    || (state.menu_state.is_closed()
                         && tutorial_key_matches_command(state, "file.save", key))
             }
             Some("resume") => {
                 matches!(key.code, KeyCode::Left | KeyCode::Right | KeyCode::Esc)
                     || (state
-                        .menu
+                        .menu_state
+                        .current()
                         .is_some_and(|menu| MENU_CATEGORIES[menu.top] == "Help")
                         && matches!(key.code, KeyCode::Up | KeyCode::Down))
-                    || (state.menu.is_some_and(|menu| {
+                    || (state.menu_state.current().is_some_and(|menu| {
                         MENU_CATEGORIES[menu.top] == "Help"
                             && state
                                 .menu_visible_entries()
@@ -203,7 +206,7 @@ pub(super) fn tutorial_key_is_expected(state: &AppState, key: KeyEvent) -> bool 
                 ) || (key.code == KeyCode::Enter
                     && state
                         .menu_visible_entries()
-                        .get(state.menu.map_or(0, |menu| menu.selected))
+                        .get(state.menu_state.current().map_or(0, |menu| menu.selected))
                         .is_some_and(|command| command.id == "search.find-panel"))
                     || state.find_replace_state.panel().is_some_and(|_| {
                         matches!(

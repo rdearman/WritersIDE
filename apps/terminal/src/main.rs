@@ -213,6 +213,8 @@ mod key_sequence;
 mod keybinding_dialog;
 mod kill_ring_state;
 use kill_ring_state::{KillRingState, LastYank};
+mod menu_state;
+use menu_state::{MenuInteractionState, MenuState};
 mod outline_clipboard_state;
 use outline_clipboard_state::{OutlineClipboardItem, OutlineClipboardState};
 mod keybinding_render;
@@ -1222,7 +1224,7 @@ struct AppState {
     special_character_picker: Option<SpecialCharacterPicker>,
     find_replace_state: FindReplaceState,
     writing_challenge: WritingChallengeState,
-    menu: Option<MenuState>,
+    menu_state: MenuInteractionState,
     pane_states: PaneStates,
     pane_navigation: PaneNavigationState,
     pane_layout: Option<pane_layout::PaneLayout>,
@@ -1410,7 +1412,7 @@ struct RenderContextKey {
 fn render_context_key(state: &AppState) -> RenderContextKey {
     RenderContextKey {
         workspace: state.workspace,
-        menu: state.menu.map(|menu| menu.top),
+        menu: state.menu_state.current().map(|menu| menu.top),
         help_title: state.help_panel.as_ref().map(|panel| panel.title.clone()),
         command_palette: state.command_palette.is_some(),
         recent_projects: state.recent_project_picker.is_some(),
@@ -1901,12 +1903,6 @@ enum CursorMotion {
     Down,
     Home,
     End,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct MenuState {
-    top: usize,
-    selected: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -2821,7 +2817,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
     }
     let modal_is_open = state.mode.is_some()
         || state.command_palette.is_some()
-        || state.menu.is_some()
+        || state.menu_state.is_open()
         || state.find_replace_state.is_open()
         || state.keybinding_manager.is_some()
         || state.series_form.is_some()
@@ -5488,7 +5484,7 @@ impl AppState {
             unicode_paste_review: None,
             manuscript_status_settings: None,
             writing_challenge: WritingChallengeState::default(),
-            menu: None,
+            menu_state: MenuInteractionState::default(),
             pane_navigation: PaneNavigationState::default(),
             pane_states,
             // A newly opened or created project begins with one ordinary
@@ -8882,7 +8878,8 @@ fn trace_test_menu_input(stage: &str, state: &AppState, key: KeyEvent) {
         return;
     };
     let menu = state
-        .menu
+        .menu_state
+        .current()
         .map(|menu| format!("{}/{}", menu.top, menu.selected))
         .unwrap_or_else(|| "closed".into());
     use std::io::Write;
@@ -9087,7 +9084,7 @@ fn menu_bar_line(state: &AppState, width: usize) -> Line<'static> {
     let menu_key = menu_key.split(" or ").next().unwrap_or("F10");
     menu_render::render_bar(
         &menu_bar_items(state),
-        state.menu.map(|menu| menu.top),
+        state.menu_state.current().map(|menu| menu.top),
         width,
         menu_key,
     )
@@ -10602,7 +10599,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     // key. Modal controls and menus retain their own cancellation semantics.
     if k.code == KeyCode::Esc
         && k.modifiers.is_empty()
-        && s.menu.is_none()
+        && s.menu_state.is_closed()
         && s.mode.is_none()
         && s.help_panel.is_none()
         && s.command_palette.is_none()
@@ -10622,7 +10619,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && s.menu.is_none()
+        && s.menu_state.is_closed()
         && s.find_replace_state.is_closed()
         && s.mode.is_none()
         && s.keybinding_manager.is_none()
@@ -10660,7 +10657,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         dispatch_key_command(s, command)?;
         if matches!(command.action, CommandAction::OpenMenuCategory(_))
-            && s.menu.is_some()
+            && s.menu_state.is_open()
             && s.context_command_bindings.iter().any(|binding| {
                 binding.context == "menu"
                     && binding.sequence.len() > 1
@@ -10677,7 +10674,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if !field_clipboard_key
         && s.help_panel.is_none()
-        && s.menu.is_none()
+        && s.menu_state.is_closed()
         && let Some(choice) = s.plugin_command_for_shortcut(k)
     {
         s.plugin_command_choices = vec![choice];
@@ -12229,7 +12226,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             return Ok(false);
         }
     }
-    if s.menu.is_some() {
+    if s.menu_state.is_open() {
         // Explicit modified shortcuts continue to work while a menu is open.
         // Do not let their character component fall through as an unmodified
         // menu/category mnemonic (for example Ctrl+N must stay New Project).
@@ -15193,13 +15190,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         .iter()
                         .position(|category| *category == "File")
                         .unwrap_or(0);
-                    s.menu = Some(MenuState { top, selected: 0 });
+                    s.menu_state.set(MenuState { top, selected: 0 });
                     let selected = s
                         .menu_commands()
                         .iter()
                         .position(|command| command.id == "file.open-project")
                         .unwrap_or(0);
-                    s.menu.as_mut().unwrap().selected = selected;
+                    s.menu_state.set_selected(selected);
                     s.message = "Open a project folder or choose an import action from File".into();
                 }
                 2 => {

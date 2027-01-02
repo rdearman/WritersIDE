@@ -1430,7 +1430,7 @@ fn editor_accepts_shifted_characters_and_moves_between_lines() {
         unicode_paste_review: None,
         manuscript_status_settings: None,
         writing_challenge: WritingChallengeState::default(),
-        menu: None,
+        menu_state: MenuInteractionState::default(),
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Editor),
         pane_layout: None,
@@ -1481,7 +1481,7 @@ fn special_character_picker_searches_codepoints_inserts_undoably_and_remembers_r
         .iter()
         .position(|command| command.id == "edit.insert-special-character")
         .expect("Insert menu should expose the character picker");
-    state.menu.as_mut().unwrap().selected = selected;
+    state.menu_state.set_selected(selected);
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -1729,7 +1729,7 @@ fn reading_entity_link_can_navigate_to_story_character() {
         unicode_paste_review: None,
         manuscript_status_settings: None,
         writing_challenge: WritingChallengeState::default(),
-        menu: None,
+        menu_state: MenuInteractionState::default(),
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Reading),
         pane_layout: None,

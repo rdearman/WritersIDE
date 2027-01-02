@@ -580,7 +580,7 @@ fn snippet_preview_is_cancelable_stale_safe_and_undoable() {
         KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.menu.is_some());
+    assert!(state.menu_state.is_open());
     assert!(state.snippet_preview.is_some());
     handle(
         &mut state,
@@ -1396,7 +1396,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         unicode_paste_review: None,
         manuscript_status_settings: None,
         writing_challenge: WritingChallengeState::default(),
-        menu: None,
+        menu_state: MenuInteractionState::default(),
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Editor),
         pane_layout: None,
@@ -1430,7 +1430,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
     assert_eq!(state.cursor, (0, 5));
     assert_eq!(state.editor_selection, selection);
     assert!(state.editor.dirty);
-    assert!(state.menu.is_some());
+    assert!(state.menu_state.is_open());
     assert_eq!(
         state.command_disabled_reason(command_by_id("file.save").unwrap()),
         None
@@ -1440,15 +1440,15 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
     )
     .unwrap();
-    assert_eq!(state.menu.unwrap().top, 1);
+    assert_eq!(state.menu_state.current().unwrap().top, 1);
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
     )
     .unwrap();
-    assert_eq!(state.menu.unwrap().top, 2);
+    assert_eq!(state.menu_state.current().unwrap().top, 2);
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
 
     handle(
         &mut state,
@@ -1458,16 +1458,19 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
     assert_eq!(state.editor, vec!["text/".to_owned()]);
     assert_eq!(state.cursor, (0, 5));
     assert_eq!(state.editor_selection, selection);
-    assert!(state.menu.is_some());
+    assert!(state.menu_state.is_open());
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE),
     )
     .unwrap();
-    assert_eq!(MENU_CATEGORIES[state.menu.unwrap().top], "File");
+    assert_eq!(
+        MENU_CATEGORIES[state.menu_state.current().unwrap().top],
+        "File"
+    );
     assert!(state.message.contains("Save all manuscript buffers"));
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
     assert_eq!(state.workspace, Workspace::Editor);
     assert_eq!(state.editor, vec!["text/".to_owned()]);
     assert_eq!(state.cursor, (0, 5));
@@ -1483,7 +1486,10 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
     )
     .unwrap();
-    assert_eq!(MENU_CATEGORIES[state.menu.unwrap().top], "Insert");
+    assert_eq!(
+        MENU_CATEGORIES[state.menu_state.current().unwrap().top],
+        "Insert"
+    );
     let ids = state
         .menu_commands()
         .into_iter()
@@ -1492,7 +1498,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
     assert!(!ids.contains(&"scene.create"));
     assert!(!ids.contains(&"structure.chapter"));
     assert!(ids.contains(&"edit.snippet-insert"));
-    state.menu = None;
+    state.menu_state.close();
     state.workspace = Workspace::Outline;
     state.open_menu_category(OUTLINE_MENU_INDEX);
     let ids = state
@@ -1502,14 +1508,15 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         .collect::<Vec<_>>();
     assert!(ids.contains(&"scene.create"));
     assert!(ids.contains(&"structure.chapter"));
-    state.menu.as_mut().unwrap().selected =
-        ids.iter().position(|id| *id == "scene.create").unwrap();
+    state
+        .menu_state
+        .set_selected(ids.iter().position(|id| *id == "scene.create").unwrap());
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.menu.is_none());
+    assert!(state.menu_state.is_closed());
     assert_eq!(state.mode, Some('N'));
     assert!(state.prompt.is_empty());
     assert_eq!(state.editor, vec!["text/".to_owned()]);
@@ -3326,7 +3333,7 @@ fn table_menu_edits_rows_and_columns_atomically_with_undo() {
     state.cursor = editor_position_from_byte(original, original.find("Ada").unwrap()).unwrap();
     assert!(state.cursor_is_table_row());
 
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: TABLE_MENU_INDEX,
         selected: 0,
     });
@@ -3355,7 +3362,7 @@ fn table_menu_edits_rows_and_columns_atomically_with_undo() {
         &["Alt+A"],
         "the contextual Table menu has a direct keyboard entry point"
     );
-    state.menu = None;
+    state.menu_state.close();
 
     state.cursor = editor_position_from_byte(original, original.find("42").unwrap()).unwrap();
     state
@@ -4471,7 +4478,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         unicode_paste_review: None,
         manuscript_status_settings: None,
         writing_challenge: WritingChallengeState::default(),
-        menu: None,
+        menu_state: MenuInteractionState::default(),
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Editor),
         pane_layout: None,
@@ -4627,7 +4634,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         unicode_paste_review: None,
         manuscript_status_settings: None,
         writing_challenge: WritingChallengeState::default(),
-        menu: None,
+        menu_state: MenuInteractionState::default(),
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Editor),
         pane_layout: None,
@@ -4760,7 +4767,7 @@ fn insert_menu_offers_a_snippet_chooser_and_moves_configuration_to_tools() {
         .iter()
         .position(|category| *category == "Insert")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: insert,
         selected: 0,
     });
@@ -4789,7 +4796,7 @@ fn insert_menu_offers_a_snippet_chooser_and_moves_configuration_to_tools() {
         .iter()
         .position(|category| *category == "Tools")
         .unwrap();
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: tools,
         selected: 0,
     });
@@ -4820,7 +4827,7 @@ fn insert_menu_offers_a_snippet_chooser_and_moves_configuration_to_tools() {
             .any(|command| command.id == "edit.snippet-save")
     );
 
-    state.menu = None;
+    state.menu_state.close();
     state
         .dispatch_registered_command_id("edit.snippet-insert")
         .unwrap();
@@ -4954,13 +4961,13 @@ fn manuscript_and_reference_text_stay_contiguous_across_resizes_and_view_changes
         assert!(tutorial_screen.contains("Lesson 1 complete"));
         assert!(tutorial_screen.contains("▶ Continue to Lesson 2 · press Enter"));
         state.help_panel = None;
-        state.menu = Some(MenuState {
+        state.menu_state.set(MenuState {
             top: 0,
             selected: 0,
         });
         assert_ne!(render_context_key(&state), editor_surface);
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
-        state.menu = None;
+        state.menu_state.close();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
         let after_menu_close = terminal
             .backend()
@@ -5028,7 +5035,7 @@ fn removed_scenes_view_has_an_empty_state_and_returns_to_prior_selection() {
             command.id == "scene.removed-list" && command.label == "Return to Outline"
         })
         .unwrap();
-    state.menu.as_mut().unwrap().selected = return_command;
+    state.menu_state.set_selected(return_command);
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -5194,7 +5201,7 @@ fn external_text_file_opens_read_only_and_copies_selected_text_into_manuscript()
     assert_eq!(state.workspace, Workspace::Editor);
     assert_eq!(state.pane_states.focused_id(), external_pane_id);
     assert_eq!(state.pane_states.panes().len(), 2);
-    state.menu = Some(MenuState {
+    state.menu_state.set(MenuState {
         top: 0,
         selected: 0,
     });
@@ -5226,7 +5233,7 @@ fn external_text_file_opens_read_only_and_copies_selected_text_into_manuscript()
             .contains("Focus a read-only external reference")
     );
     assert!(state.focus_manual_pane(external_pane_id));
-    state.menu = None;
+    state.menu_state.close();
     let external_pane = state.focused_registered_pane().unwrap();
     assert!(external_pane.content.is_empty());
     assert_eq!(
@@ -5426,7 +5433,7 @@ fn edit_menu_exposes_working_selection_clipboard_and_undo_actions() {
             .iter()
             .position(|command| command.id == command_id)
             .unwrap_or_else(|| panic!("{command_id} is absent from the Edit menu"));
-        state.menu.as_mut().unwrap().selected = selected;
+        state.menu_state.set_selected(selected);
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
@@ -5470,7 +5477,7 @@ fn edit_menu_selects_unicode_words_and_multiline_paragraphs_without_editing_text
             .iter()
             .position(|command| command.id == command_id)
             .unwrap_or_else(|| panic!("{command_id} is absent from the Edit menu"));
-        state.menu.as_mut().unwrap().selected = selected;
+        state.menu_state.set_selected(selected);
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
@@ -5531,7 +5538,7 @@ fn edit_menu_deletes_word_sentence_and_paragraph_with_undo() {
             .iter()
             .position(|command| command.id == command_id)
             .unwrap_or_else(|| panic!("{command_id} is absent from the Edit menu"));
-        state.menu.as_mut().unwrap().selected = selected;
+        state.menu_state.set_selected(selected);
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
@@ -5601,7 +5608,7 @@ fn edit_menu_joins_adjacent_paragraphs_undoably_and_persists() {
             .iter()
             .position(|command| command.id == command_id)
             .unwrap_or_else(|| panic!("{command_id} is absent from the Edit menu"));
-        state.menu.as_mut().unwrap().selected = selected;
+        state.menu_state.set_selected(selected);
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
@@ -5660,7 +5667,7 @@ fn edit_menu_duplicates_selection_or_paragraph_with_undo_and_persistence() {
             .iter()
             .position(|command| command.id == "edit.duplicate-selection")
             .unwrap();
-        state.menu.as_mut().unwrap().selected = selected;
+        state.menu_state.set_selected(selected);
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
@@ -5744,7 +5751,7 @@ fn format_menu_actions_indent_unwrap_change_case_and_undo() {
             .iter()
             .position(|command| command.id == command_id)
             .unwrap_or_else(|| panic!("{command_id} is absent from menu {menu_index}"));
-        state.menu.as_mut().unwrap().selected = selected;
+        state.menu_state.set_selected(selected);
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
@@ -5933,7 +5940,7 @@ fn insert_date_time_and_file_are_menu_driven_undoable_and_leave_sources_unchange
         .iter()
         .position(|command| command.id == "edit.insert-date-time")
         .unwrap();
-    state.menu.as_mut().unwrap().selected = date_time;
+    state.menu_state.set_selected(date_time);
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -5955,7 +5962,7 @@ fn insert_date_time_and_file_are_menu_driven_undoable_and_leave_sources_unchange
             .iter()
             .position(|command| command.id == command_id)
             .unwrap();
-        state.menu.as_mut().unwrap().selected = selected;
+        state.menu_state.set_selected(selected);
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
@@ -5974,7 +5981,7 @@ fn insert_date_time_and_file_are_menu_driven_undoable_and_leave_sources_unchange
         .iter()
         .position(|command| command.id == "edit.insert-file")
         .unwrap();
-    state.menu.as_mut().unwrap().selected = insert_file;
+    state.menu_state.set_selected(insert_file);
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -6095,10 +6102,11 @@ fn view_menu_keeps_switch_view_available_outside_the_editor() {
     assert!(ids.contains(&"window.switch-view"));
     assert!(ids.contains(&"command.palette-open"));
 
-    state.menu.as_mut().unwrap().selected = ids
-        .iter()
-        .position(|id| *id == "window.switch-view")
-        .unwrap();
+    state.menu_state.set_selected(
+        ids.iter()
+            .position(|id| *id == "window.switch-view")
+            .unwrap(),
+    );
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();

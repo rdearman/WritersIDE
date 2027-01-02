@@ -55,7 +55,7 @@ pub(super) fn keybinding_manager_commands(manager: &KeybindingManagerState) -> V
 }
 
 pub(super) fn active_keybinding_context(state: &AppState) -> &'static str {
-    if state.menu.is_some() {
+    if state.menu_state.is_open() {
         "menu"
     } else if state.mode.is_some()
         || state.find_replace_state.is_open()

@@ -38,6 +38,7 @@ OWNER_HINTS = {
     "outline_clipboard_state": "OutlineClipboardState",
     "find_replace_state": "FindReplaceState (query, staged preview, and preview selection owner)",
     "writing_challenge": "WritingChallengeState (isolated challenge and workspace restoration owner)",
+    "menu_state": "MenuInteractionState (open root and active selection owner)",
     "grammar_worker": "GrammarBackgroundWorker (task lifecycle owner)",
     "plugin_host": "PluginHost (plugin subsystem owner)",
 }

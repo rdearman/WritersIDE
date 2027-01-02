@@ -2348,7 +2348,7 @@ pub(super) fn handle_outline_clipboard_key(
     k: KeyEvent,
 ) -> Result<bool, Box<dyn std::error::Error>> {
     if state.workspace == Workspace::Outline
-        && state.menu.is_none()
+        && state.menu_state.is_closed()
         && state.command_palette.is_none()
         && state.mode.is_none()
         && state.help_panel.is_none()

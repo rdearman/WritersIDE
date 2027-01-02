@@ -461,7 +461,7 @@ impl AppState {
         };
         let document = first.document.clone();
         let occurrences = first.occurrences.clone();
-        self.menu = None;
+        self.menu_state.close();
         if let Some(origin) = self.pane_states.get_mut(origin_pane_id) {
             // Spell Check owns the transient source highlight for the life of
             // this review. Clear any previous review marker before assigning
