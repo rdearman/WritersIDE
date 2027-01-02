@@ -4016,6 +4016,17 @@ start with high-value cross-subsystem flows and narrow interfaces at their
 boundaries. The generated inventory does not itself claim that an `AppState`
 field has been fully encapsulated.
 
+### Story-app import test boundaries
+
+Six synthetic import application tests were inline in `story-app`'s large
+crate root. The two Ranperen tests now live in `src/tests/ranperen.rs`; the
+staged manuscript and Org tests live in `src/tests/document_import.rs`. Their
+identifiers, fixtures and assertions are retained. Targeted serial runs passed
+2/2 Ranperen tests and 4/4 document-import tests. The architecture guard
+requires both modules and rejects their representative integration tests
+returning to `lib.rs`. This is test-suite separation only; importer
+implementations and production behavior are unchanged.
+
 ### Find and Replace activity ownership
 
 Find/Replace had five independent fields on `AppState`: the query panel,

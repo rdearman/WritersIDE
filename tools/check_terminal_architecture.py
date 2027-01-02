@@ -309,6 +309,36 @@ def main() -> int:
             "project snapshot and recovery regression tests must remain in their logical story-app test module"
         )
 
+    ranperen_tests = (ROOT / "crates/story-app/src/tests/ranperen.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod ranperen;" not in story_app_root
+        or "fn ranperen_import_maps_synthetic_planning_rows_and_keeps_source_read_only()"
+        not in ranperen_tests
+        or "fn ranperen_import_maps_synthetic_planning_rows_and_keeps_source_read_only()"
+        in story_app_root
+    ):
+        errors.append(
+            "Ranperen import regression tests must remain grouped in tests/ranperen.rs"
+        )
+
+    document_import_tests = (
+        ROOT / "crates/story-app/src/tests/document_import.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod document_import;" not in story_app_root
+        or "fn staged_manuscript_import_creates_scenes_and_provenance()"
+        not in document_import_tests
+        or "fn org_heading_import_maps_level_one_to_chapters_and_level_two_to_scenes()"
+        not in document_import_tests
+        or "fn staged_manuscript_import_creates_scenes_and_provenance()"
+        in story_app_root
+    ):
+        errors.append(
+            "staged and Org document import regression tests must remain in tests/document_import.rs"
+        )
+
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(
         encoding="utf-8"
     )
