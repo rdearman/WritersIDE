@@ -209,3 +209,6 @@ indicate a credible data-integrity risk. Do not weaken tests.
   `story-app/src/lib.rs` or add a parallel persistence path.
 - Keep scene merge checkpoints and guarded Undo/Redo history in the
   `story-app` scene-merge subsystem, not as a raw `WriterApp` history field.
+- Keep project Git history, snapshot, restore and recovery use cases in
+  `story-app/src/project_history.rs`; preserve the existing public `WriterApp`
+  API while preventing this subsystem from returning to the façade root.

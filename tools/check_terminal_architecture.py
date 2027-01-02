@@ -135,6 +135,19 @@ def main() -> int:
             "WriterApp plugin transaction and scene-merge history must remain behind subsystem owners"
         )
 
+    project_history = (ROOT / "crates/story-app/src/project_history.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "pub fn git_snapshot(" not in project_history
+        or "pub fn restore_git_snapshot_in_place(" not in project_history
+        or re.search(r"^\s+pub fn git_snapshot\(", story_app_root, re.MULTILINE)
+        or re.search(r"^\s+pub fn restore_git_snapshot_in_place\(", story_app_root, re.MULTILINE)
+    ):
+        errors.append(
+            "WriterApp Git history/snapshot/restore use cases must remain in project_history.rs"
+        )
+
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(
         encoding="utf-8"
     )

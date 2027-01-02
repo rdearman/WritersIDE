@@ -3853,3 +3853,15 @@ outline_clipboard -- --test-threads=1` passed two unit tests;
 --test-threads=1` passed both production PTY workflows for multi-Scene and
 structural-subtree Ctrl+C/Ctrl+V. The architecture guard prevents the prior
 raw `outline_clipboard` field from returning to AppState.
+
+### Story-app project history subsystem
+
+Git snapshot, history inspection, remote backup/retrieval and restore/recovery
+use cases have moved from the `WriterApp` façade root to
+`crates/story-app/src/project_history.rs`. The public `WriterApp` methods and
+existing `ProjectStore` safety boundary remain unchanged; no Git or database
+access path was duplicated. `cargo check -p story-app` passed, and
+`cargo test -p story-app git_ -- --test-threads=1` passed all ten snapshot,
+restore, scene/content recovery and remote-branch tests. The architecture
+guard now checks that the central snapshot/restore operations stay in this
+subsystem. No full workspace regression or package was run.
