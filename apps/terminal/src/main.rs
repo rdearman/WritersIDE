@@ -201,9 +201,11 @@ use document_insertion_state::{
     BookPublicationField, DocumentInsertionState, PendingPublicationReplacement,
     PendingSemanticIndexEntry, PublicationReplacementInputStage,
 };
+mod editor_automation_state;
 mod editor_clipboard_workflow;
 mod editor_insertion_dialogs;
 mod editor_macro_workflow;
+use editor_automation_state::{EditorAutomationState, RecordedCommand};
 mod editor_ops;
 mod editor_preferences;
 mod editor_workspace;
@@ -958,13 +960,7 @@ struct AppState {
     clipboard_state: ClipboardState,
     outline_clipboard_state: OutlineClipboardState,
     snippet_state: SnippetState,
-    registers: BTreeMap<String, String>,
-    macros: BTreeMap<String, Vec<story_core::EditMacroOp>>,
-    recording_macro: Option<(String, Vec<story_core::EditMacroOp>)>,
-    command_macros: BTreeMap<String, Vec<RecordedCommand>>,
-    recording_command_macro: Option<(String, Vec<RecordedCommand>)>,
-    text_expansion: TextExpansionConfig,
-    user_text_expansion: TextExpansionConfig,
+    editor_automation: EditorAutomationState,
     editor_preferences: EditorPreferences,
     passage_marks: PassageMarkState,
     kill_ring_state: KillRingState,
@@ -1955,12 +1951,6 @@ struct EditorToolsFile {
 struct UserSnippetsFile {
     #[serde(default)]
     snippets: BTreeMap<String, String>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-struct RecordedCommand {
-    command_id: String,
-    invocation: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -4909,13 +4899,14 @@ impl AppState {
             clipboard_state: ClipboardState::default(),
             outline_clipboard_state: OutlineClipboardState::default(),
             snippet_state: SnippetState::new(tools.snippets, user_snippets, user_snippets_path),
-            registers: tools.registers,
-            macros: tools.macros,
-            recording_macro: None,
-            command_macros: tools.command_macros,
-            recording_command_macro: tools.recording_command_macro,
-            text_expansion,
-            user_text_expansion,
+            editor_automation: EditorAutomationState::new(
+                tools.registers,
+                tools.macros,
+                tools.command_macros,
+                tools.recording_command_macro,
+                text_expansion,
+                user_text_expansion,
+            ),
             editor_preferences,
             passage_marks: PassageMarkState::from_saved(tools.bookmarks),
             kill_ring_state: KillRingState::from_entries(tools.kill_ring),
@@ -4948,10 +4939,10 @@ impl AppState {
         let bytes = serde_json::to_vec_pretty(&EditorToolsFile {
             version: 1,
             snippets: self.snippet_state.project().clone(),
-            registers: self.registers.clone(),
-            macros: self.macros.clone(),
-            command_macros: self.command_macros.clone(),
-            recording_command_macro: self.recording_command_macro.clone(),
+            registers: self.editor_automation.registers().clone(),
+            macros: self.editor_automation.macros().clone(),
+            command_macros: self.editor_automation.command_macros().clone(),
+            recording_command_macro: self.editor_automation.recording_command_macro().cloned(),
             bookmarks: self.passage_marks.saved().clone(),
             kill_ring: self.kill_ring_state.entries().to_vec(),
         })?;
@@ -5521,12 +5512,15 @@ impl AppState {
                     .ok_or("editor cursor is outside the focused buffer")?
                     .clone()
             };
-            self.registers.insert(name.trim().to_owned(), value);
+            self.editor_automation
+                .registers_mut()
+                .insert(name.trim().to_owned(), value);
             self.persist_editor_tools()?;
             self.message = format!("Saved register {}", name.trim());
         } else if let Some(name) = cmd.strip_prefix("register-insert ") {
             let value = self
-                .registers
+                .editor_automation
+                .registers()
                 .get(name.trim())
                 .ok_or("unknown session register")?
                 .clone();
@@ -5543,11 +5537,19 @@ impl AppState {
             }
             let mut values = names
                 .iter()
-                .map(|name| self.registers.get(*name).cloned().ok_or("unknown register"))
+                .map(|name| {
+                    self.editor_automation
+                        .registers()
+                        .get(*name)
+                        .cloned()
+                        .ok_or("unknown register")
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             values.rotate_right(1);
             for (name, value) in names.iter().zip(values) {
-                self.registers.insert((*name).to_owned(), value);
+                self.editor_automation
+                    .registers_mut()
+                    .insert((*name).to_owned(), value);
             }
             self.persist_editor_tools()?;
             self.message = format!("Rotated {} registers (right)", names.len());
@@ -5696,7 +5698,9 @@ impl AppState {
                 .split_once(' ')
                 .ok_or("use macro-define NAME OP|OP...")?;
             let operations = parse_macro_recipe(recipe)?;
-            self.macros.insert(name.to_owned(), operations);
+            self.editor_automation
+                .macros_mut()
+                .insert(name.to_owned(), operations);
             self.persist_editor_tools()?;
             self.message = format!("Saved macro {name}");
         } else if let Some(name) = cmd.strip_prefix("macro-record ") {
@@ -5704,26 +5708,33 @@ impl AppState {
             if name.is_empty() {
                 return Err("macro name cannot be empty".into());
             }
-            if self.recording_macro.is_some() {
+            if self.editor_automation.recording_macro().is_some() {
                 return Err("stop the current macro recording first".into());
             }
-            self.recording_macro = Some((name.to_owned(), Vec::new()));
+            self.editor_automation
+                .set_recording_macro(Some((name.to_owned(), Vec::new())));
             self.message = format!("Recording macro {name}; edit text, then run macro-stop");
         } else if cmd == "macro-stop" {
             let (name, operations) = self
-                .recording_macro
-                .take()
+                .editor_automation
+                .take_recording_macro()
                 .ok_or("no macro is being recorded")?;
             if operations.is_empty() {
                 self.message = format!("Discarded empty macro {name}");
             } else {
-                self.macros.insert(name.clone(), operations);
+                self.editor_automation
+                    .macros_mut()
+                    .insert(name.clone(), operations);
                 self.persist_editor_tools()?;
                 self.message = format!("Saved recorded macro {name}");
             }
         } else if let Some(arguments) = cmd.strip_prefix("macro-preview ") {
             let (name, repetitions) = parse_macro_run_arguments(arguments)?;
-            let operations = self.macros.get(name).ok_or("unknown saved macro")?;
+            let operations = self
+                .editor_automation
+                .macros()
+                .get(name)
+                .ok_or("unknown saved macro")?;
             let repeated = repeated_macro_operations(operations, repetitions)?;
             let buffer_id = self
                 .focused_registered_buffer_identity()
@@ -5750,7 +5761,12 @@ impl AppState {
             );
         } else if let Some(arguments) = cmd.strip_prefix("macro-run ") {
             let (name, repetitions) = parse_macro_run_arguments(arguments)?;
-            let operations = self.macros.get(name).ok_or("unknown saved macro")?.clone();
+            let operations = self
+                .editor_automation
+                .macros()
+                .get(name)
+                .ok_or("unknown saved macro")?
+                .clone();
             let repeated = repeated_macro_operations(&operations, repetitions)?;
             let buffer_id = self
                 .focused_registered_buffer_identity()
@@ -5824,33 +5840,41 @@ impl AppState {
             if abbreviation.is_empty() || abbreviation.chars().any(char::is_whitespace) {
                 return Err("abbreviation must be non-empty and contain no whitespace".into());
             }
-            self.user_text_expansion
+            self.editor_automation
+                .user_text_expansion_mut()
                 .mappings
                 .insert(abbreviation.to_owned(), replacement.trim().to_owned());
-            save_text_expansion_file(&user_text_expansion_path(), &self.user_text_expansion)?;
+            save_text_expansion_file(
+                &user_text_expansion_path(),
+                &self.editor_automation.user_text_expansion(),
+            )?;
             self.message = format!("Saved personal text expansion {abbreviation}");
         } else if let Some(abbreviation) = cmd.strip_prefix("text-expansion-user-remove ") {
             if self
-                .user_text_expansion
+                .editor_automation
+                .user_text_expansion_mut()
                 .mappings
                 .remove(abbreviation.trim())
                 .is_none()
             {
                 return Err("unknown personal text expansion".into());
             }
-            save_text_expansion_file(&user_text_expansion_path(), &self.user_text_expansion)?;
+            save_text_expansion_file(
+                &user_text_expansion_path(),
+                &self.editor_automation.user_text_expansion(),
+            )?;
             self.message = format!("Removed personal text expansion {}", abbreviation.trim());
         } else if let Some(value) = cmd.strip_prefix("text-expansion-user ") {
             match value.trim() {
                 "on" | "off" => {
-                    self.user_text_expansion.enabled = value.trim() == "on";
+                    self.editor_automation.user_text_expansion_mut().enabled = value.trim() == "on";
                     save_text_expansion_file(
                         &user_text_expansion_path(),
-                        &self.user_text_expansion,
+                        &self.editor_automation.user_text_expansion(),
                     )?;
                     self.message = format!(
                         "Personal text expansion {}",
-                        if self.user_text_expansion.enabled {
+                        if self.editor_automation.user_text_expansion().enabled {
                             "enabled"
                         } else {
                             "disabled"
@@ -5859,7 +5883,8 @@ impl AppState {
                 }
                 "list" => {
                     self.message = self
-                        .user_text_expansion
+                        .editor_automation
+                        .user_text_expansion()
                         .mappings
                         .iter()
                         .map(|(abbreviation, replacement)| {
@@ -5878,30 +5903,41 @@ impl AppState {
             if abbreviation.is_empty() || abbreviation.chars().any(char::is_whitespace) {
                 return Err("abbreviation must be non-empty and contain no whitespace".into());
             }
-            self.text_expansion
+            self.editor_automation
+                .text_expansion_mut()
                 .mappings
                 .insert(abbreviation.to_owned(), replacement.trim().to_owned());
-            save_text_expansion(self.app.project_root(), &self.text_expansion)?;
+            save_text_expansion(
+                self.app.project_root(),
+                &self.editor_automation.text_expansion(),
+            )?;
             self.message = format!("Saved text expansion {abbreviation}");
         } else if let Some(abbreviation) = cmd.strip_prefix("text-expansion-remove ") {
             if self
-                .text_expansion
+                .editor_automation
+                .text_expansion_mut()
                 .mappings
                 .remove(abbreviation.trim())
                 .is_none()
             {
                 return Err("unknown text expansion".into());
             }
-            save_text_expansion(self.app.project_root(), &self.text_expansion)?;
+            save_text_expansion(
+                self.app.project_root(),
+                &self.editor_automation.text_expansion(),
+            )?;
             self.message = format!("Removed text expansion {}", abbreviation.trim());
         } else if let Some(value) = cmd.strip_prefix("text-expansion ") {
             match value.trim() {
                 "on" | "off" => {
-                    self.text_expansion.enabled = value.trim() == "on";
-                    save_text_expansion(self.app.project_root(), &self.text_expansion)?;
+                    self.editor_automation.text_expansion_mut().enabled = value.trim() == "on";
+                    save_text_expansion(
+                        self.app.project_root(),
+                        &self.editor_automation.text_expansion(),
+                    )?;
                     self.message = format!(
                         "Text expansion {}",
-                        if self.text_expansion.enabled {
+                        if self.editor_automation.text_expansion().enabled {
                             "enabled"
                         } else {
                             "disabled"
@@ -5910,13 +5946,18 @@ impl AppState {
                 }
                 "list" => {
                     let effective = merge_text_expansion_mappings(
-                        &self.user_text_expansion,
-                        &self.text_expansion,
+                        self.editor_automation.user_text_expansion(),
+                        self.editor_automation.text_expansion(),
                     );
                     self.message = effective
                         .iter()
                         .map(|(abbreviation, replacement)| {
-                            let scope = if self.text_expansion.mappings.contains_key(abbreviation) {
+                            let scope = if self
+                                .editor_automation
+                                .text_expansion()
+                                .mappings
+                                .contains_key(abbreviation)
+                            {
                                 "project"
                             } else {
                                 "user"

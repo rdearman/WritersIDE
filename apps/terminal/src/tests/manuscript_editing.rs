@@ -537,19 +537,22 @@ fn editor_tools_persist_and_native_extra_cursors_edit_together() {
     state.command().unwrap();
     state.prompt = "macro-define shout upper|insert:!".into();
     state.command().unwrap();
-    state.registers.insert("a".into(), "Saved text".into());
+    state
+        .editor_automation
+        .registers_mut()
+        .insert("a".into(), "Saved text".into());
     state.persist_editor_tools().unwrap();
     let reopened = WriterApp::open_project(root.path().join("Book")).unwrap();
     let loaded = AppState::new(reopened, default_bindings());
     assert!(loaded.snippet_state.project().contains_key("greeting"));
     assert_eq!(
-        loaded.macros["shout"],
+        loaded.editor_automation.macros()["shout"],
         [
             story_core::EditMacroOp::UppercaseSelection,
             story_core::EditMacroOp::Insert("!".into())
         ]
     );
-    assert_eq!(loaded.registers["a"], "Saved text");
+    assert_eq!(loaded.editor_automation.registers()["a"], "Saved text");
 }
 
 #[test]
@@ -640,14 +643,21 @@ fn recorded_edit_macro_persists_insertions_and_cursor_edits() {
     state.prompt = "macro-record punctuate".into();
     state.command().unwrap();
     state.paste_text("private pasted passage");
-    assert!(state.recording_macro.as_ref().unwrap().1.is_empty());
+    assert!(
+        state
+            .editor_automation
+            .recording_macro()
+            .unwrap()
+            .1
+            .is_empty()
+    );
     state.insert('!');
     state.record_macro_op(story_core::EditMacroOp::MoveLeft);
     state.backspace();
     state.prompt = "macro-stop".into();
     state.command().unwrap();
     assert_eq!(
-        state.macros["punctuate"],
+        state.editor_automation.macros()["punctuate"],
         [
             story_core::EditMacroOp::Insert("!".into()),
             story_core::EditMacroOp::MoveLeft,
@@ -656,7 +666,7 @@ fn recorded_edit_macro_persists_insertions_and_cursor_edits() {
     );
     let reopened = WriterApp::open_project(root.path().join("Book")).unwrap();
     let state = AppState::new(reopened, default_bindings());
-    assert_eq!(state.macros["punctuate"].len(), 3);
+    assert_eq!(state.editor_automation.macros()["punctuate"].len(), 3);
 }
 
 #[test]
@@ -670,9 +680,17 @@ fn command_macros_record_registry_ids_persist_and_replay_via_dispatcher() {
     state.prompt = "character Mara".into();
     state.command().unwrap();
     assert_eq!(state.app.list_characters().unwrap().len(), 1);
-    assert_eq!(state.recording_command_macro.as_ref().unwrap().1.len(), 1);
     assert_eq!(
-        state.recording_command_macro.as_ref().unwrap().1[0].command_id,
+        state
+            .editor_automation
+            .recording_command_macro()
+            .unwrap()
+            .1
+            .len(),
+        1
+    );
+    assert_eq!(
+        state.editor_automation.recording_command_macro().unwrap().1[0].command_id,
         "character.create"
     );
     drop(state);
@@ -680,7 +698,12 @@ fn command_macros_record_registry_ids_persist_and_replay_via_dispatcher() {
     let reopened = WriterApp::open_project(&project_path).unwrap();
     let mut state = AppState::new(reopened, default_bindings());
     assert_eq!(
-        state.recording_command_macro.as_ref().unwrap().1.len(),
+        state
+            .editor_automation
+            .recording_command_macro()
+            .unwrap()
+            .1
+            .len(),
         1,
         "in-progress command recording is recovered after reopening"
     );
@@ -690,7 +713,10 @@ fn command_macros_record_registry_ids_persist_and_replay_via_dispatcher() {
 
     let reopened = WriterApp::open_project(&project_path).unwrap();
     let mut state = AppState::new(reopened, default_bindings());
-    assert_eq!(state.command_macros["add_character"].len(), 1);
+    assert_eq!(
+        state.editor_automation.command_macros()["add_character"].len(),
+        1
+    );
     state.prompt = "command-macro-run add_character".into();
     state.command().unwrap();
     assert_eq!(state.app.list_characters().unwrap().len(), 2);
@@ -706,7 +732,7 @@ fn command_macro_rejects_a_stale_registry_invocation_before_running_steps() {
     let root = tempfile::tempdir().unwrap();
     let project = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
     let mut state = AppState::new(project, default_bindings());
-    state.command_macros.insert(
+    state.editor_automation.command_macros_mut().insert(
         "stale".into(),
         vec![RecordedCommand {
             command_id: "character.create".into(),
@@ -730,7 +756,8 @@ fn destructive_repeated_macros_preview_then_apply_as_one_undoable_edit() {
     state.editor.replace_active(vec!["word".into()]);
     state.editor.dirty = true;
     state
-        .macros
+        .editor_automation
+        .macros_mut()
         .insert("trim".into(), vec![story_core::EditMacroOp::Backspace]);
     state.prompt = "macro-run trim 2".into();
     state.command().unwrap();
@@ -781,8 +808,10 @@ fn destructive_repeated_macros_preview_then_apply_as_one_undoable_edit() {
 #[test]
 fn text_expansion_is_configurable_undoable_contextual_and_not_applied_to_paste() {
     let root = tempfile::tempdir().unwrap();
-    let app =
+    let mut app =
         WriterApp::create_project(root.path().join("Text Expansion"), "Text Expansion").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
     let mut config = TextExpansionConfig::default();
     config.triggers.push("tab".into());
     config
@@ -791,13 +820,19 @@ fn text_expansion_is_configurable_undoable_contextual_and_not_applied_to_paste()
     config.mappings.insert("%D%".into(), "short".into());
     save_text_expansion(app.project_root(), &config).unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.user_text_expansion = TextExpansionConfig::default();
+    state.open_scene(scene).unwrap();
     state
-        .user_text_expansion
+        .editor_automation
+        .user_text_expansion_mut()
+        .clone_from(&TextExpansionConfig::default());
+    state
+        .editor_automation
+        .user_text_expansion_mut()
         .mappings
         .insert("%DWAP%".into(), "personal override".into());
     state
-        .user_text_expansion
+        .editor_automation
+        .user_text_expansion_mut()
         .mappings
         .insert("%USER%".into(), "personal dictionary".into());
 
@@ -831,12 +866,12 @@ fn text_expansion_is_configurable_undoable_contextual_and_not_applied_to_paste()
     state.insert(' ');
     assert_eq!(state.editor, ["personal dictionary "]);
 
-    state.user_text_expansion.enabled = false;
+    state.editor_automation.user_text_expansion_mut().enabled = false;
     state.editor.replace_active(vec!["%USER%".into()]);
     state.cursor = (0, 6);
     state.insert(' ');
     assert_eq!(state.editor, ["%USER% "]);
-    state.user_text_expansion.enabled = true;
+    state.editor_automation.user_text_expansion_mut().enabled = true;
 
     state.editor.replace_active(vec!["%D%".into()]);
     state.cursor = (0, 3);
@@ -852,7 +887,7 @@ fn text_expansion_is_configurable_undoable_contextual_and_not_applied_to_paste()
         default_bindings(),
     );
     assert_eq!(
-        reopened.text_expansion.mappings["%DWAP%"],
+        reopened.editor_automation.text_expansion().mappings["%DWAP%"],
         "Department of Work and Pensions"
     );
 }
@@ -906,7 +941,7 @@ fn recorded_shift_selection_replays_as_a_text_replacement() {
     state.prompt = "macro-stop".into();
     state.command().unwrap();
     assert_eq!(
-        state.macros["replace-last"],
+        state.editor_automation.macros()["replace-last"],
         [
             story_core::EditMacroOp::SelectLeft,
             story_core::EditMacroOp::Insert("X".into())
@@ -917,7 +952,7 @@ fn recorded_shift_selection_replays_as_a_text_replacement() {
     state.cursor = (0, 3);
     state.editor_selection = None;
     state
-        .apply_edit_macro(&state.macros["replace-last"].clone())
+        .apply_edit_macro(&state.editor_automation.macros()["replace-last"].clone())
         .unwrap();
     assert_eq!(state.editor, ["deX"]);
 }
@@ -1327,13 +1362,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
         snippet_state: SnippetState::default(),
-        registers: BTreeMap::new(),
-        macros: BTreeMap::new(),
-        recording_macro: None,
-        command_macros: BTreeMap::new(),
-        recording_command_macro: None,
-        text_expansion: TextExpansionConfig::default(),
-        user_text_expansion: TextExpansionConfig::default(),
+        editor_automation: EditorAutomationState::default(),
         editor_preferences: EditorPreferences::default(),
         passage_marks: PassageMarkState::default(),
         kill_ring_state: KillRingState::default(),
@@ -4369,13 +4398,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
         snippet_state: SnippetState::default(),
-        registers: BTreeMap::new(),
-        macros: BTreeMap::new(),
-        recording_macro: None,
-        command_macros: BTreeMap::new(),
-        recording_command_macro: None,
-        text_expansion: TextExpansionConfig::default(),
-        user_text_expansion: TextExpansionConfig::default(),
+        editor_automation: EditorAutomationState::default(),
         editor_preferences: EditorPreferences::default(),
         passage_marks: PassageMarkState::default(),
         kill_ring_state: KillRingState::default(),
@@ -4479,13 +4502,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
         snippet_state: SnippetState::default(),
-        registers: BTreeMap::new(),
-        macros: BTreeMap::new(),
-        recording_macro: None,
-        command_macros: BTreeMap::new(),
-        recording_command_macro: None,
-        text_expansion: TextExpansionConfig::default(),
-        user_text_expansion: TextExpansionConfig::default(),
+        editor_automation: EditorAutomationState::default(),
         editor_preferences: EditorPreferences::default(),
         passage_marks: PassageMarkState::default(),
         kill_ring_state: KillRingState::default(),

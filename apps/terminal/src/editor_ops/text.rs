@@ -786,8 +786,8 @@ impl AppState {
         delimiter: &str,
         record_undo: bool,
     ) -> bool {
-        if !self.text_expansion.enabled
-            || !self.user_text_expansion.enabled
+        if !self.editor_automation.text_expansion().enabled
+            || !self.editor_automation.user_text_expansion().enabled
             || !self.extra_cursors.is_empty()
         {
             return false;
@@ -820,10 +820,11 @@ impl AppState {
             && (trigger_bytes > before_line.len() || !before_line.ends_with(delimiter)))
             || (!trigger.is_empty()
                 && !self
-                    .text_expansion
+                    .editor_automation
+                    .text_expansion()
                     .triggers
                     .iter()
-                    .chain(self.user_text_expansion.triggers.iter())
+                    .chain(self.editor_automation.user_text_expansion().triggers.iter())
                     .any(|configured| configured == trigger))
         {
             return false;
@@ -833,8 +834,10 @@ impl AppState {
         } else {
             line_cursor - trigger_bytes
         };
-        let mappings =
-            merge_text_expansion_mappings(&self.user_text_expansion, &self.text_expansion);
+        let mappings = merge_text_expansion_mappings(
+            &self.editor_automation.user_text_expansion(),
+            &self.editor_automation.text_expansion(),
+        );
         let candidates = mappings
             .iter()
             .filter(|(abbreviation, _)| {

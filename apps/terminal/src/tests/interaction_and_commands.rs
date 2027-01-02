@@ -2219,23 +2219,23 @@ fn named_registers_rotate_transactionally_and_persist() {
     let root = tempfile::tempdir().unwrap();
     let project = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
     let mut state = AppState::new(project, default_bindings());
-    state.registers.extend([
+    state.editor_automation.registers_mut().extend([
         ("a".into(), "one".into()),
         ("b".into(), "two".into()),
         ("c".into(), "three".into()),
     ]);
     state.prompt = "register-rotate a b c".into();
     state.command().unwrap();
-    assert_eq!(state.registers["a"], "three");
-    assert_eq!(state.registers["b"], "one");
-    assert_eq!(state.registers["c"], "two");
+    assert_eq!(state.editor_automation.registers()["a"], "three");
+    assert_eq!(state.editor_automation.registers()["b"], "one");
+    assert_eq!(state.editor_automation.registers()["c"], "two");
     state.prompt = "register-rotate a a".into();
     assert!(state.command().is_err());
     let reopened = WriterApp::open_project(root.path().join("Book")).unwrap();
     let state = AppState::new(reopened, default_bindings());
-    assert_eq!(state.registers["a"], "three");
-    assert_eq!(state.registers["b"], "one");
-    assert_eq!(state.registers["c"], "two");
+    assert_eq!(state.editor_automation.registers()["a"], "three");
+    assert_eq!(state.editor_automation.registers()["b"], "one");
+    assert_eq!(state.editor_automation.registers()["c"], "two");
 }
 
 #[test]

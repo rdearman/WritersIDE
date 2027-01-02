@@ -5054,3 +5054,14 @@ and the architecture guard prevents those raw slots from returning to the
 composition state. The terminal crate compiled and all fourteen filtered
 plugin unit tests passed; no production PTY pass is claimed by that filtered
 unit-test run.
+
+### Editor automation state ownership
+
+Named registers, edit-macro definitions and recording, command-macro
+definitions and recording, and project/user text-expansion settings now live
+under `EditorAutomationState`. The persisted `editor-tools.json` schema is
+unchanged; `AppState` constructs the owner from its existing persisted values.
+Focused verification passed for recorded and destructive macro workflows and
+for project/user text expansion. One text-expansion test previously exercised
+Undo without opening a registered manuscript buffer; its setup now opens a
+synthetic Scene before asserting author-facing Undo behavior.

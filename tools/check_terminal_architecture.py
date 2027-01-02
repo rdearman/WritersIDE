@@ -280,6 +280,90 @@ def main() -> int:
             "plugin command, configuration, and permission dialogue state must remain behind PluginCommandUiState"
         )
 
+    editor_automation_state = (
+        ROOT / "apps/terminal/src/editor_automation_state.rs"
+    ).read_text(encoding="utf-8")
+    editor_automation_owner = re.search(
+        r"struct EditorAutomationState\s*\{(?P<body>.*?)\n\}",
+        editor_automation_state,
+        re.DOTALL,
+    )
+    if (
+        analytics_app_state is None
+        or "editor_automation: EditorAutomationState"
+        not in analytics_app_state.group("body")
+        or re.search(
+            r"^\s{4}(?:registers|macros|recording_macro|command_macros|"
+            r"recording_command_macro|text_expansion|user_text_expansion)\s*:",
+            analytics_app_state.group("body"),
+            re.MULTILINE,
+        )
+        or editor_automation_owner is None
+        or re.search(
+            r"pub\(super\)\s+(?:registers|macros|recording_macro|command_macros|"
+            r"recording_command_macro|text_expansion|user_text_expansion)\s*:",
+            editor_automation_owner.group("body"),
+        )
+        or not all(
+            operation in editor_automation_state
+            for operation in (
+                "struct EditorAutomationState",
+                "fn registers(",
+                "fn macros(",
+                "fn recording_macro_mut(",
+                "fn command_macros(",
+                "fn take_recording_command_macro(",
+                "fn text_expansion(",
+                "fn user_text_expansion(",
+            )
+        )
+    ):
+        errors.append(
+            "editor registers, macro recording, and text-expansion state must remain behind EditorAutomationState"
+        )
+
+    editor_automation_state = (
+        ROOT / "apps/terminal/src/editor_automation_state.rs"
+    ).read_text(encoding="utf-8")
+    editor_automation_owner = re.search(
+        r"struct EditorAutomationState\s*\{(?P<body>.*?)\n\}",
+        editor_automation_state,
+        re.DOTALL,
+    )
+    if (
+        analytics_app_state is None
+        or "editor_automation: EditorAutomationState"
+        not in analytics_app_state.group("body")
+        or re.search(
+            r"^\s{4}(?:registers|macros|recording_macro|command_macros|"
+            r"recording_command_macro|text_expansion|user_text_expansion)\s*:",
+            analytics_app_state.group("body"),
+            re.MULTILINE,
+        )
+        or editor_automation_owner is None
+        or re.search(
+            r"pub\(super\)\s+(?:registers|macros|recording_macro|command_macros|"
+            r"recording_command_macro|text_expansion|user_text_expansion)\s*:",
+            editor_automation_owner.group("body"),
+        )
+        or not all(
+            operation in editor_automation_state
+            for operation in (
+                "struct EditorAutomationState",
+                "fn registers(",
+                "fn macros(",
+                "fn recording_macro_mut(",
+                "fn command_macros(",
+                "fn take_recording_command_macro(",
+                "fn text_expansion(",
+                "fn user_text_expansion(",
+            )
+        )
+    ):
+        errors.append(
+            "editor registers, macro recording, and text-expansion state must remain behind EditorAutomationState"
+        )
+
     for path in rust_files:
         relative = path.relative_to(ROOT).as_posix()
         lines = path.read_text(encoding="utf-8").splitlines()

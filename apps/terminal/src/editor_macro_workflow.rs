@@ -11,7 +11,7 @@ impl AppState {
         command: CommandSpec,
         invocation: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some((_, steps)) = self.recording_command_macro.as_mut() else {
+        let Some((_, steps)) = self.editor_automation.recording_command_macro_mut() else {
             return Ok(());
         };
         if command.id.starts_with("command-macro.") {
@@ -34,11 +34,12 @@ impl AppState {
         &mut self,
         name: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.recording_command_macro.is_some() {
+        if self.editor_automation.recording_command_macro().is_some() {
             return Err("stop command recording before replaying a command macro".into());
         }
         let steps = self
-            .command_macros
+            .editor_automation
+            .command_macros()
             .get(name)
             .ok_or("unknown saved command macro")?
             .clone();
@@ -96,7 +97,7 @@ impl AppState {
         }
         self.message = format!(
             "Replayed command macro {name} ({} steps)",
-            self.command_macros[name].len()
+            self.editor_automation.command_macros()[name].len()
         );
         Ok(())
     }
@@ -109,10 +110,11 @@ impl AppState {
             if name.is_empty() || name.chars().any(char::is_whitespace) {
                 return Err("use command-macro-record NAME with a single-word name".into());
             }
-            if self.recording_command_macro.is_some() {
+            if self.editor_automation.recording_command_macro().is_some() {
                 return Err("stop the current command macro recording first".into());
             }
-            self.recording_command_macro = Some((name.to_owned(), Vec::new()));
+            self.editor_automation
+                .set_recording_command_macro(Some((name.to_owned(), Vec::new())));
             self.persist_editor_tools()?;
             self.message =
                 format!("Recording command macro {name}; run commands, then command-macro-stop");
@@ -120,24 +122,27 @@ impl AppState {
         }
         if cmd == "command-macro-stop" {
             let (name, steps) = self
-                .recording_command_macro
-                .take()
+                .editor_automation
+                .take_recording_command_macro()
                 .ok_or("no command macro is being recorded")?;
             if steps.is_empty() {
                 self.persist_editor_tools()?;
                 self.message = format!("Discarded empty command macro {name}");
             } else {
-                self.command_macros.insert(name.clone(), steps.clone());
+                self.editor_automation
+                    .command_macros_mut()
+                    .insert(name.clone(), steps.clone());
                 self.persist_editor_tools()?;
                 self.message = format!("Saved command macro {name} ({} steps)", steps.len());
             }
             return Ok(true);
         }
         if cmd == "command-macro-list" {
-            self.message = if self.command_macros.is_empty() {
+            self.message = if self.editor_automation.command_macros().is_empty() {
                 "No saved command macros".into()
             } else {
-                self.command_macros
+                self.editor_automation
+                    .command_macros()
                     .iter()
                     .map(|(name, steps)| format!("{name} ({} steps)", steps.len()))
                     .collect::<Vec<_>>()
@@ -217,7 +222,7 @@ impl AppState {
         Ok(updated)
     }
     pub(super) fn record_macro_op(&mut self, operation: story_core::EditMacroOp) {
-        if let Some((_, operations)) = &mut self.recording_macro {
+        if let Some((_, operations)) = self.editor_automation.recording_macro_mut() {
             match operation {
                 story_core::EditMacroOp::Insert(text) => {
                     if let Some(story_core::EditMacroOp::Insert(previous)) = operations.last_mut() {

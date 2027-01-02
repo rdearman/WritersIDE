@@ -118,7 +118,7 @@ fn register_and_cursor_commands_use_focused_buffer_when_facade_is_stale() {
     state.editor_selection = Some((0, 4));
     state.prompt = "register-save selected-word".into();
     state.command().unwrap();
-    assert_eq!(state.registers["selected-word"], "two");
+    assert_eq!(state.editor_automation.registers()["selected-word"], "two");
 
     state.cursor = (0, 0);
     state.prompt = "cursor-add 0 7".into();
@@ -215,7 +215,8 @@ fn destructive_macro_preview_is_bound_to_its_document_buffer() {
     state.editor.get_buffer_mut(scratch_id).unwrap().dirty = true;
     state.editor.activate(scratch_id);
     state
-        .macros
+        .editor_automation
+        .macros_mut()
         .insert("trim".into(), vec![story_core::EditMacroOp::Backspace]);
 
     state.prompt = "macro-run trim 2".into();
@@ -1045,7 +1046,8 @@ fn text_expansion_uses_focused_buffer_when_active_identity_is_stale() {
     state.open_scene(scene).unwrap();
     let scene_buffer = format!("scene:{scene}");
     state
-        .text_expansion
+        .editor_automation
+        .text_expansion_mut()
         .mappings
         .insert("%D%".into(), "expanded".into());
     state.cursor = (0, 3);
