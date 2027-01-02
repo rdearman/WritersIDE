@@ -4351,7 +4351,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
     let mut state = AppState {
         app,
         project_session: ProjectSessionState::default(),
-        pending_system_print: None,
+        print_execution: PrintExecutionState::default(),
         scenes,
         removed_scene_rows: Vec::new(),
         outline_movement: OutlineMovementState::default(),
@@ -5333,7 +5333,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
     let mut state = AppState {
         app,
         project_session: ProjectSessionState::default(),
-        pending_system_print: None,
+        print_execution: PrintExecutionState::default(),
         scenes: scenes.into_iter().take(1).collect(),
         removed_scene_rows: Vec::new(),
         outline_movement: OutlineMovementState::default(),

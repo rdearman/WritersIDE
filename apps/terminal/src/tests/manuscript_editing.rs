@@ -1283,7 +1283,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
     let mut state = AppState {
         app,
         project_session: ProjectSessionState::default(),
-        pending_system_print: None,
+        print_execution: PrintExecutionState::default(),
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),
         outline_movement: OutlineMovementState::default(),
@@ -4354,7 +4354,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
     let mut state = AppState {
         app,
         project_session: ProjectSessionState::default(),
-        pending_system_print: None,
+        print_execution: PrintExecutionState::default(),
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),
         outline_movement: OutlineMovementState::default(),
@@ -4499,7 +4499,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
     let mut state = AppState {
         app: WriterApp::create_project(tempfile::tempdir().unwrap().path().join("N"), "N").unwrap(),
         project_session: ProjectSessionState::default(),
-        pending_system_print: None,
+        print_execution: PrintExecutionState::default(),
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),
         outline_movement: OutlineMovementState::default(),

@@ -6370,7 +6370,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
     let mut state = AppState {
         app,
         project_session: ProjectSessionState::default(),
-        pending_system_print: None,
+        print_execution: PrintExecutionState::default(),
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),
         outline_movement: OutlineMovementState::default(),

@@ -267,6 +267,25 @@ def main() -> int:
             "WritingChallengeState must own the isolated challenge lifecycle behind typed operations"
         )
 
+    print_workflow = (ROOT / "apps/terminal/src/print_workflow.rs").read_text(
+        encoding="utf-8"
+    )
+    if app_state is None or re.search(
+        r"^\s{4}pending_system_print\s*:", app_state.group("body"), re.MULTILINE
+    ) or not all(
+        item in print_workflow
+        for item in (
+            "struct PrintExecutionState",
+            "fn is_pending(",
+            "fn start(",
+            "fn poll(",
+            "struct PendingSystemPrint",
+        )
+    ):
+        errors.append(
+            "system-print worker ownership and completion polling must remain behind PrintExecutionState"
+        )
+
     story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(encoding="utf-8")
     outline_operations = (
         ROOT / "crates/story-app/src/outline_operations.rs"

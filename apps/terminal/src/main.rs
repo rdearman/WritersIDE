@@ -328,6 +328,7 @@ use plugin_runtime::{
     invoke_external_plugin, launch_external_plugin_worker, launch_plugin_ai_worker,
 };
 mod print_workflow;
+use print_workflow::PrintExecutionState;
 mod project_git_workflow;
 mod project_lifecycle_workflow;
 mod project_transition_state;
@@ -1063,7 +1064,7 @@ enum BookPublicationField {
 struct AppState {
     app: WriterApp,
     project_session: ProjectSessionState,
-    pending_system_print: Option<PendingSystemPrint>,
+    print_execution: PrintExecutionState,
     scenes: Vec<SceneRow>,
     removed_scene_rows: Vec<SceneRow>,
     outline_movement: OutlineMovementState,
@@ -1173,10 +1174,6 @@ struct AppState {
     plugin_ai_request_preview: Option<PluginAiRequestPreview>,
     pending_plugin_ai_request: Option<PluginAiRequestPreview>,
     pending_plugin_run: Option<PendingPluginInvocation>,
-}
-
-struct PendingSystemPrint {
-    receiver: mpsc::Receiver<Result<String, String>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -5256,7 +5253,7 @@ impl AppState {
         Self {
             app,
             project_session: ProjectSessionState::default(),
-            pending_system_print: None,
+            print_execution: PrintExecutionState::default(),
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             outline_movement: OutlineMovementState::default(),

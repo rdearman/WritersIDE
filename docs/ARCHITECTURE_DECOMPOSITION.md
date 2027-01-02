@@ -4434,3 +4434,18 @@ domain module.
 `cargo test -p story-app scrivener_profile` tests, the architecture guard and
 `git diff --check` passed. This does not claim full regression qualification
 or human acceptance.
+
+### Background print worker ownership
+
+`AppState` previously stored the pending printer worker's channel receiver
+directly. `PrintExecutionState` in `apps/terminal/src/print_workflow.rs` now
+owns worker start, pending status and completion/disconnect polling; the app
+workflow only turns the typed completion into user-facing status. The
+AppState access inventory and architecture guard were updated so the receiver
+cannot quietly return as an unowned root field.
+
+The two print-state lifecycle tests and the existing File → Print workflow
+test passed with `CARGO_BUILD_JOBS=1 cargo test -p writers-ide-terminal
+print_state_` and `cargo test -p writers-ide-terminal
+file_menu_print_opens_the_shared_print_pdf_workflow`. This is focused
+verification, not full terminal or T4 qualification.

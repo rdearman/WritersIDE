@@ -4337,7 +4337,7 @@ fn editor_keeps_dirty_document_buffers_when_opening_another_scene() {
     let mut state = AppState {
         app,
         project_session: ProjectSessionState::default(),
-        pending_system_print: None,
+        print_execution: PrintExecutionState::default(),
         scenes,
         removed_scene_rows: Vec::new(),
         outline_movement: OutlineMovementState::default(),
@@ -4642,7 +4642,7 @@ fn keyboard_save_is_not_a_quit_or_workspace_command() {
     let mut state = AppState {
         app: WriterApp::create_project(directory.path().join("N"), "N").unwrap(),
         project_session: ProjectSessionState::default(),
-        pending_system_print: None,
+        print_execution: PrintExecutionState::default(),
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),
         outline_movement: OutlineMovementState::default(),
@@ -4806,7 +4806,7 @@ fn revisions_workspace_restores_only_the_selected_changed_hunk() {
     let mut state = AppState {
         app,
         project_session: ProjectSessionState::default(),
-        pending_system_print: None,
+        print_execution: PrintExecutionState::default(),
         scenes,
         removed_scene_rows: Vec::new(),
         outline_movement: OutlineMovementState::default(),
@@ -5124,7 +5124,7 @@ fn project_search_routes_each_story_entity_to_its_record_workspace() {
     let mut state = AppState {
         app,
         project_session: ProjectSessionState::default(),
-        pending_system_print: None,
+        print_execution: PrintExecutionState::default(),
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),
         outline_movement: OutlineMovementState::default(),

@@ -1317,7 +1317,7 @@ fn editor_accepts_shifted_characters_and_moves_between_lines() {
     let mut state = AppState {
         app,
         project_session: ProjectSessionState::default(),
-        pending_system_print: None,
+        print_execution: PrintExecutionState::default(),
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),
         outline_movement: OutlineMovementState::default(),
@@ -1605,7 +1605,7 @@ fn reading_entity_link_can_navigate_to_story_character() {
     let mut state = AppState {
         app,
         project_session: ProjectSessionState::default(),
-        pending_system_print: None,
+        print_execution: PrintExecutionState::default(),
         scenes: Vec::new(),
         removed_scene_rows: Vec::new(),
         outline_movement: OutlineMovementState::default(),

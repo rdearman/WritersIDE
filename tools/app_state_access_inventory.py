@@ -38,6 +38,7 @@ OWNER_HINTS = {
     "outline_clipboard_state": "OutlineClipboardState",
     "find_replace_state": "FindReplaceState (query, staged preview, and preview selection owner)",
     "writing_challenge": "WritingChallengeState (isolated challenge and workspace restoration owner)",
+    "print_execution": "PrintExecutionState (background system-print worker lifecycle)",
     "menu_state": "MenuInteractionState (open root and active selection owner)",
     "custom_metadata_state": "CustomMetadataState (pending custom-field definition lifecycle)",
     "command_palette_state": "CommandPaletteSession (command-search and buffer-choice lifecycle)",

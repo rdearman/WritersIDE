@@ -3,10 +3,84 @@
 use crate::editor_ops::{continuous_selected_text, joined_line_range};
 use crate::external_process::submit_pdf_to_printer;
 use crate::{
-    AppState, FileBrowserPurpose, FileBrowserState, PendingSystemPrint, PrintScope,
-    PrintScopeContext, compile_source_id_from_buffer_key, editor_position_byte,
-    ordered_editor_positions,
+    AppState, FileBrowserPurpose, FileBrowserState, PrintScope, PrintScopeContext,
+    compile_source_id_from_buffer_key, editor_position_byte, ordered_editor_positions,
 };
+pub(super) struct PrintExecutionState {
+    pending: Option<PendingSystemPrint>,
+}
+
+impl Default for PrintExecutionState {
+    fn default() -> Self {
+        Self { pending: None }
+    }
+}
+
+struct PendingSystemPrint {
+    receiver: mpsc::Receiver<Result<String, String>>,
+}
+
+impl PrintExecutionState {
+    fn is_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    fn start(&mut self, receiver: mpsc::Receiver<Result<String, String>>) {
+        self.pending = Some(PendingSystemPrint { receiver });
+    }
+
+    fn poll(&mut self) -> Option<Result<String, String>> {
+        let pending = self.pending.as_ref()?;
+        let completion = match pending.receiver.try_recv() {
+            Ok(result) => Some(result),
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err(
+                "The system print worker ended before reporting a result".into(),
+            )),
+            Err(mpsc::TryRecvError::Empty) => None,
+        };
+        if completion.is_some() {
+            self.pending = None;
+        }
+        completion
+    }
+}
+
+#[cfg(test)]
+mod state_tests {
+    use super::PrintExecutionState;
+    use std::sync::mpsc;
+
+    #[test]
+    fn print_state_keeps_pending_worker_until_completion_then_releases_it() {
+        let mut state = PrintExecutionState::default();
+        assert!(!state.is_pending());
+        assert!(state.poll().is_none());
+
+        let (sender, receiver) = mpsc::channel();
+        state.start(receiver);
+        assert!(state.is_pending());
+        assert!(state.poll().is_none());
+
+        sender.send(Ok("job-17".into())).unwrap();
+        assert_eq!(state.poll(), Some(Ok("job-17".into())));
+        assert!(!state.is_pending());
+    }
+
+    #[test]
+    fn print_state_reports_a_worker_disconnect_and_clears_pending_state() {
+        let mut state = PrintExecutionState::default();
+        let (sender, receiver) = mpsc::channel();
+        state.start(receiver);
+        drop(sender);
+
+        let result = state.poll().expect("disconnect completes the operation");
+        assert_eq!(
+            result.unwrap_err(),
+            "The system print worker ended before reporting a result"
+        );
+        assert!(!state.is_pending());
+    }
+}
 use std::{sync::mpsc, thread};
 
 impl AppState {
@@ -74,7 +148,7 @@ impl AppState {
     }
 
     pub(super) fn start_system_print(&mut self, browser: &FileBrowserState) -> Result<(), String> {
-        if self.pending_system_print.is_some() {
+        if self.print_execution.is_pending() {
             return Err("A PDF print job is already being submitted".into());
         }
         let FileBrowserPurpose::Compile(format) = browser.purpose else {
@@ -147,7 +221,7 @@ impl AppState {
                 let _ = sender.send(result);
             })
             .map_err(|error| format!("Could not start the system print job: {error}"))?;
-        self.pending_system_print = Some(PendingSystemPrint { receiver });
+        self.print_execution.start(receiver);
         self.message = format!(
             "Submitting {} PDF to the default system printer in the background",
             context.label(scope)
@@ -156,20 +230,9 @@ impl AppState {
     }
 
     pub(super) fn poll_pending_system_print(&mut self) -> bool {
-        let Some(pending) = self.pending_system_print.as_ref() else {
+        let Some(result) = self.print_execution.poll() else {
             return false;
         };
-        let completion = match pending.receiver.try_recv() {
-            Ok(result) => Some(result),
-            Err(mpsc::TryRecvError::Disconnected) => Some(Err(
-                "The system print worker ended before reporting a result".into(),
-            )),
-            Err(mpsc::TryRecvError::Empty) => None,
-        };
-        let Some(result) = completion else {
-            return false;
-        };
-        self.pending_system_print = None;
         self.message = match result {
             Ok(job) if job.is_empty() => "PDF accepted by the default system printer".into(),
             Ok(job) => format!("PDF accepted by the default system printer · {job}"),
