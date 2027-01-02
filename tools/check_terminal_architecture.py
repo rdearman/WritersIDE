@@ -747,6 +747,22 @@ def main() -> int:
             "stable passage anchors, index entries and guarded reanchoring must remain in passage_index.rs"
         )
 
+    backup_archive = (ROOT / "crates/story-storage/src/backup_archive.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod backup_archive;" not in storage_root
+        or "pub fn backup_to(" not in backup_archive
+        or "pub fn backup_archive_to(" not in backup_archive
+        or "pub fn restore_archive_to(" not in backup_archive
+        or "pub fn backup_to(" in storage_root
+        or "pub fn backup_archive_to(" in storage_root
+        or "pub fn restore_archive_to(" in storage_root
+    ):
+        errors.append(
+            "backup creation, archive validation and restoration must remain in backup_archive.rs"
+        )
+
     scrivener_import = (ROOT / "crates/story-app/src/scrivener_import.rs").read_text(
         encoding="utf-8"
     )

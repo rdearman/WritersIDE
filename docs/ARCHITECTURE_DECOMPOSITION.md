@@ -4678,9 +4678,18 @@ Passage anchor creation/listing, semantic index entry persistence, language
 tags and hash-guarded passage reanchoring now live in
 `story-storage/src/passage_index.rs`. They share the stable anchor identity and
 source-revision contract, and use the existing connection and transaction
-helpers. The matching anchor/index and language-tag regressions are the next
-focused verification for this extraction; no schema or on-disk representation
-changed.
+helpers. The focused passage filter passed 3/3 and the semantic-index
+persistence/reanchoring regression passed 1/1; no schema or on-disk
+representation changed.
+
+
+### Backup and restore storage boundary
+
+Project directory backup, ZIP archive creation, hash-manifest verification and
+non-overwriting restore now live in `story-storage/src/backup_archive.rs`.
+Staging, SQLite online-backup consistency, source verification, sync and
+publication safeguards remain intact. Focused backup tests passed 10/10 and
+archive-restore path/symlink tests passed 2/2. No backup format or API changed.
 
 
 ### Remaining storage boundary constraint
@@ -4688,8 +4697,9 @@ changed.
 The storage crate root remains oversized and requires a staged extraction
 across schema/migrations, project lifecycle, outline operations, documents,
 metadata, history and reporting. At this checkpoint
-`crates/story-storage/src/lib.rs` has protected author-owned uncommitted P0
-save/schema work. It was inspected read-only and not included in this
-increment; storage decomposition must resume after that change is committed or
-otherwise cleanly separated. Existing extracted storage boundaries remain
-`project_save.rs` and `diagnostic_transaction.rs`.
+`crates/story-storage/src/lib.rs` still contains protected author-owned
+uncommitted P0 save/schema work. The extraction commits use partial staging so
+those schema/test hunks remain unstaged and untouched; subsequent root
+extractions must continue to preserve that boundary. Existing extracted
+storage boundaries also include `project_save.rs` and
+`diagnostic_transaction.rs`.

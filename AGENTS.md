@@ -370,5 +370,8 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep passage anchors, semantic index entries, passage language tags and
   guarded reanchoring in `story-storage/src/passage_index.rs`. Reanchoring
   must preserve source hashes and refuse stale or ambiguous passage matches.
+- Keep project directory/ZIP backup creation, manifest verification and
+  non-overwriting restore in `story-storage/src/backup_archive.rs`. Preserve
+  staging, file/directory sync, SHA-256 verification and destination refusal.
 - Keep scene-to-analysis row projection in `story-app/src/analytics_dataset.rs`;
   storage owns canonical data and `story-analysis` owns report algorithms.
