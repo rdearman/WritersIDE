@@ -265,6 +265,33 @@ def main() -> int:
             "Ranperen workbook mapping and import must remain in ranperen_import.rs"
         )
 
+    story_app_tests = (ROOT / "crates/story-app/src/tests/scrivener.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod scrivener;" not in story_app_root
+        or "fn scrivener_preview_import_preserves_hierarchy_prose_research_and_provenance()"
+        not in story_app_tests
+        or "fn scrivener_preview_import_preserves_hierarchy_prose_research_and_provenance()"
+        in story_app_root
+    ):
+        errors.append(
+            "Scrivener application regression tests must remain in their logical story-app test module"
+        )
+    project_history_tests = (
+        ROOT / "crates/story-app/src/tests/project_history.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod project_history;" not in story_app_root
+        or "fn git_snapshots_pair_manuscript_and_metadata_and_skip_unchanged_projects()"
+        not in project_history_tests
+        or "fn git_snapshots_pair_manuscript_and_metadata_and_skip_unchanged_projects()"
+        in story_app_root
+    ):
+        errors.append(
+            "project snapshot and recovery regression tests must remain in their logical story-app test module"
+        )
+
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(
         encoding="utf-8"
     )

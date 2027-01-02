@@ -235,3 +235,8 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep Ranperen workbook mapping, temporal conversions and the import use case
   in `story-app/src/ranperen_import.rs`; persist through the existing
   `WriterApp`/`ProjectStore` services and preserve the public method surface.
+- Keep large cohesive application regression groups in named child modules
+  under `story-app/src/tests/`, with shared helpers in the parent test module;
+  extracting tests must preserve their bodies, assertions and names.
+- Keep snapshot, restore, and remote-history regression workflows in
+  `story-app/src/tests/project_history.rs`.

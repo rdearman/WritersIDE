@@ -3951,6 +3951,22 @@ The existing synthetic tests passed for source-read-only import mapping and
 whole-name character matching. `cargo check -p story-app` passed, and the
 architecture guard keeps the importer out of `lib.rs`.
 
+### Story-app test-suite decomposition
+
+The nine Scrivener import and publication workflow tests now live in
+`src/tests/scrivener.rs`, as a child of the existing test module so the shared
+fixtures and private test helpers remain available. Test names and bodies were
+preserved. All nine ran and passed after extraction. This starts logical test
+separation without changing test behavior or moving unrelated test fixtures;
+other domain test groups remain to be decomposed at their next suitable
+workstream boundaries.
+
+The seven snapshot, remote-history, recovery and opt-in automatic snapshot
+workflow tests are now in `src/tests/project_history.rs`. Their names and
+assertions were retained, and all seven passed serially after extraction.
+Together, the two child test modules provide stable starting boundaries for
+continued domain-oriented separation of the remaining story-app tests.
+
 ### AppState pane-layout ownership
 
 The viewport rectangle and the horizontal/vertical split preferences now live
