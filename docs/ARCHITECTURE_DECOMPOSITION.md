@@ -5167,3 +5167,12 @@ lifecycle slots now belong to `SettingsDialogState`. Their existing workflow
 modules continue to handle validation and persistence, while rendering and
 diagnostics read through the typed owner. Test setup no longer initializes
 three unrelated `AppState` options independently.
+
+### Story-storage Scene duplication
+
+Scene duplication and its copied mixed-descendant hierarchy, manuscript files,
+associations, metadata and inclusion state now live in `scene_duplication.rs`.
+The operation retains the existing transaction and cleanup behavior. The
+storage root no longer owns the 470-line implementation; `cargo check` and all
+three `duplicate_scene` storage regressions passed serially, including the
+existing recursive descendant case.

@@ -1034,6 +1034,18 @@ def main() -> int:
             "transactional structural subtree duplication belongs to story-storage's outline_duplication module"
         )
 
+    scene_duplication = (
+        ROOT / "crates/story-storage/src/scene_duplication.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod scene_duplication;" not in storage_root
+        or "pub fn duplicate_scene(" in storage_root
+        or "pub fn duplicate_scene(" not in scene_duplication
+    ):
+        errors.append(
+            "transactional Scene duplication belongs to story-storage's scene_duplication module"
+        )
+
     find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
         encoding="utf-8"
     )
