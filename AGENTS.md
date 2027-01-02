@@ -199,9 +199,10 @@ indicate a credible data-integrity risk. Do not weaken tests.
   projection and the challenge workflow may use its typed setup operations.
 - Keep `story-app/src/lib.rs` as the application façade and shared domain types.
   New or extracted project use cases belong in a cohesive child module such as
-  `outline_operations`, with the public `WriterApp` API preserved where callers
-  depend on it. Do not move persistence or domain rules back into the terminal
-  frontend, and do not replace the root with another all-purpose module.
+  `outline_operations` or `project_lifecycle`, with the public `WriterApp` API
+  preserved where callers depend on it. Do not move persistence or domain rules
+  back into the terminal frontend, and do not replace the root with another
+  all-purpose module.
 - Keep `story-storage/src/lib.rs` as a storage façade. Extract persistence
   responsibilities only into cohesive modules with explicit repository or
   transaction boundaries; preserve schema, transaction and recovery behavior.

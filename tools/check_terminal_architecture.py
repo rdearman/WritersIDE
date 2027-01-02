@@ -241,6 +241,20 @@ def main() -> int:
         errors.append(
             "structural outline use cases must remain in story-app outline_operations, not the façade root"
         )
+    project_lifecycle = (
+        ROOT / "crates/story-app/src/project_lifecycle.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod project_lifecycle;" not in story_app_root
+        or "pub fn create_project_with_preferences(" not in project_lifecycle
+        or "pub fn open_project(" not in project_lifecycle
+        or "pub fn save_project_state(" not in project_lifecycle
+        or "pub fn create_project_with_preferences(" in story_app_root
+        or "pub fn open_project(" in story_app_root
+    ):
+        errors.append(
+            "project lifecycle and save-state use cases must remain in story-app project_lifecycle"
+        )
     writer_app = re.search(
         r"pub\s+struct\s+WriterApp\s*\{(?P<body>.*?)\n\}",
         story_app_root,

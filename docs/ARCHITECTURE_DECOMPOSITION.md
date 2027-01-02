@@ -4233,3 +4233,24 @@ storage root is still approximately 34,623 lines and currently has separate
 author changes in the worktree; its decomposition remains an open task and
 those changes were not touched. These results do not constitute workspace or
 T4 qualification.
+
+### Story application project lifecycle
+
+Project preferences seeding, creation from existing definitions and templates,
+open, save-state checks, project metadata/settings, discard, and compile
+publication recovery now reside in `story-app/src/project_lifecycle.rs`. This
+keeps the externally used `WriterApp` methods stable while grouping their
+application-level lifecycle behavior. It reuses the existing `ProjectStore`,
+project-template services, and compile recovery helper; no second persistence
+path was introduced. Explicit imports document its dependencies.
+
+The `story-app` root is now 12,539 lines (from the guard's previous 12,855
+measurement). `cargo check -p story-app` passed. Focused tests
+`user_writing_language_is_independent_and_seeds_new_projects` and
+`template_with_required_field_without_default_does_not_publish_a_project`
+passed, as did `outline_batch_duplication_archives_earlier_copies_if_a_later_copy_fails`
+after the preceding outline extraction. The architecture guard enforces the
+module placement. Storage decomposition is still pending because
+`story-storage/src/lib.rs` contains concurrent author-owned changes; the
+current storage root remains near the guard's 34,700-line ceiling. No full
+workspace/T4 verification is claimed.
