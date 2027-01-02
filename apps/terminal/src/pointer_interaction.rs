@@ -10,7 +10,7 @@ pub(super) fn mouse_position_in_editor(
     mouse: MouseEvent,
 ) -> Option<(usize, usize)> {
     if state.workspace != Workspace::Editor
-        || state.pending_replace.is_some()
+        || state.find_replace_state.has_pending_targets()
         || (state.focused_scene_id().is_none()
             && state.focused_content_unit_id().is_none()
             && state.focused_assembly_draft_id().is_none()

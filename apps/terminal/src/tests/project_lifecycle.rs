@@ -3794,7 +3794,7 @@ fn open_and_selected_scopes_include_unsaved_and_explicitly_selected_scenes() {
         .editor
         .replace_active(vec!["An unsaved passage mentions Mara.".into()]);
     state.editor.dirty = true;
-    state.find_panel = Some(FindPanel {
+    state.find_replace_state.set_panel(FindPanel {
         replacing: false,
         mode: story_core::FindMode::Normal,
         scope: "open".into(),
@@ -3816,8 +3816,8 @@ fn open_and_selected_scopes_include_unsaved_and_explicitly_selected_scenes() {
     assert_eq!(state.search_locations.len(), 1);
     assert_eq!(state.search_locations[0].0, first);
 
-    state.find_panel.as_mut().unwrap().scope = "selected".into();
-    state.find_panel.as_mut().unwrap().pattern = "Mara".into();
+    state.find_replace_state.panel_mut().unwrap().scope = "selected".into();
+    state.find_replace_state.panel_mut().unwrap().pattern = "Mara".into();
     state.run_find_panel_search().unwrap();
     assert_eq!(state.search_locations.len(), 1);
     assert_eq!(state.search_locations[0].0, second);
@@ -4085,7 +4085,7 @@ fn open_scope_searches_unsaved_assembly_text_and_replace_apply_preserves_it() {
             .to_string()
             .contains("assembly")
     );
-    state.find_panel = Some(FindPanel {
+    state.find_replace_state.set_panel(FindPanel {
         replacing: false,
         mode: story_core::FindMode::Normal,
         scope: "open".into(),
@@ -4106,7 +4106,7 @@ fn open_scope_searches_unsaved_assembly_text_and_replace_apply_preserves_it() {
     state.run_find_panel_search().unwrap();
     assert_eq!(state.search_locations.len(), 1);
     assert_eq!(state.search_locations[0].0, scene);
-    let find_panel = state.find_panel.as_mut().unwrap();
+    let find_panel = state.find_replace_state.panel_mut().unwrap();
     find_panel.pattern = "cat".into();
     find_panel.pattern_cursor = find_panel.pattern.chars().count();
     state.run_find_panel_search().unwrap();
@@ -4441,7 +4441,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         ephemeral_marks: BTreeMap::new(),
         kill_ring_state: KillRingState::default(),
         macro_preview: None,
-        multi_replace_preview: None,
+        find_replace_state: FindReplaceState::default(),
         snippet_preview: None,
         snippet_chooser: None,
         special_character_picker: None,
@@ -4461,10 +4461,6 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         grammar_provider_dialog: None,
         unicode_paste_review: None,
         manuscript_status_settings: None,
-        pending_replace: None,
-        replace_preview_target: 0,
-        replace_preview_match: 0,
-        find_panel: None,
         active_challenge: None,
         menu: None,
         pane_navigation: PaneNavigationState::default(),
@@ -5430,7 +5426,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         ephemeral_marks: BTreeMap::new(),
         kill_ring_state: KillRingState::default(),
         macro_preview: None,
-        multi_replace_preview: None,
+        find_replace_state: FindReplaceState::default(),
         snippet_preview: None,
         snippet_chooser: None,
         special_character_picker: None,
@@ -5450,10 +5446,6 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         grammar_provider_dialog: None,
         unicode_paste_review: None,
         manuscript_status_settings: None,
-        pending_replace: None,
-        replace_preview_target: 0,
-        replace_preview_match: 0,
-        find_panel: None,
         active_challenge: None,
         menu: None,
         pane_navigation: PaneNavigationState::default(),

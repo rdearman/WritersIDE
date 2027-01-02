@@ -205,7 +205,7 @@ pub(super) fn tutorial_key_is_expected(state: &AppState, key: KeyEvent) -> bool 
                         .menu_visible_entries()
                         .get(state.menu.map_or(0, |menu| menu.selected))
                         .is_some_and(|command| command.id == "search.find-panel"))
-                    || state.find_panel.as_ref().is_some_and(|_| {
+                    || state.find_replace_state.panel().is_some_and(|_| {
                         matches!(
                             key.code,
                             KeyCode::Char(_)
@@ -246,7 +246,7 @@ pub(super) fn tutorial_key_is_expected(state: &AppState, key: KeyEvent) -> bool 
         Some("search") => {
             tutorial_key_matches_command(state, "search.find-panel", key)
                 || tutorial_key_matches_command(state, "command.palette-open", key)
-                || state.find_panel.is_some()
+                || state.find_replace_state.is_open()
                     && matches!(
                         key.code,
                         KeyCode::Char(_)

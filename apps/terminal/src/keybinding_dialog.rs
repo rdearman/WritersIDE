@@ -58,7 +58,7 @@ pub(super) fn active_keybinding_context(state: &AppState) -> &'static str {
     if state.menu.is_some() {
         "menu"
     } else if state.mode.is_some()
-        || state.find_panel.is_some()
+        || state.find_replace_state.is_open()
         || state.series_form.is_some()
         || state.recent_project_picker.is_some()
         || state.keybinding_manager.is_some()

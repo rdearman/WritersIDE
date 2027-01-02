@@ -526,7 +526,7 @@ fn applying_replace_all_closes_find_panel_and_reports_result() {
     state.open_scene(scene).unwrap();
     open_find_panel(&mut state, true);
     {
-        let panel = state.find_panel.as_mut().unwrap();
+        let panel = state.find_replace_state.panel_mut().unwrap();
         panel.pattern = "word".into();
         panel.replacement = "term".into();
     }
@@ -540,7 +540,7 @@ fn applying_replace_all_closes_find_panel_and_reports_result() {
         )
         .unwrap();
     handle(&mut state, KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE)).unwrap();
-    assert!(state.find_panel.is_none());
+    assert!(state.find_replace_state.is_closed());
     assert!(state.message.contains("Applied 2 replacement"));
     assert_eq!(state.app.load_scene_text(scene).unwrap().0, "term term");
 }

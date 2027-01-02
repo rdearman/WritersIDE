@@ -3,8 +3,8 @@ use super::*;
 impl AppState {
     pub(super) fn run_find_panel_search(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let panel = self
-            .find_panel
-            .as_ref()
+            .find_replace_state
+            .panel()
             .ok_or("find panel is closed")?
             .clone();
         self.persist_find_panel_session()?;
@@ -70,7 +70,7 @@ impl AppState {
             return Ok(());
         }
         let search_signature = panel.search_signature();
-        if let Some(panel) = self.find_panel.as_mut() {
+        if let Some(panel) = self.find_replace_state.panel_mut() {
             panel.last_enter_search_signature = Some(search_signature);
         }
         self.record_tutorial_action("search");
@@ -183,7 +183,7 @@ impl AppState {
             context.find_matches = matches;
             context.find_index = count - 1;
         }
-        if let Some(panel) = self.find_panel.as_mut() {
+        if let Some(panel) = self.find_replace_state.panel_mut() {
             panel.last_enter_search_signature = Some(panel.search_signature());
         }
         self.record_tutorial_action("search");
@@ -211,7 +211,7 @@ impl AppState {
         }
         let session = load_find_panel_session(self.app.project_root());
         self.remember_editor_location();
-        self.find_panel = Some(FindPanel {
+        self.find_replace_state.set_panel(FindPanel {
             replacing: false,
             mode: story_core::FindMode::Normal,
             case_sensitive: false,
@@ -298,7 +298,7 @@ impl AppState {
         Ok(())
     }
     pub(super) fn step_replace_preview_match(&mut self, forward: bool) {
-        let Some(targets) = self.pending_replace.as_ref() else {
+        let Some(targets) = self.find_replace_state.pending_targets() else {
             self.navigate_search_match(forward).ok();
             return;
         };
@@ -317,7 +317,8 @@ impl AppState {
         let current = positions
             .iter()
             .position(|(target, matched)| {
-                *target == self.replace_preview_target && *matched == self.replace_preview_match
+                *target == self.find_replace_state.target_index()
+                    && *matched == self.find_replace_state.match_index()
             })
             .unwrap_or(0);
         let next = if forward {
@@ -325,19 +326,20 @@ impl AppState {
         } else {
             (current + positions.len() - 1) % positions.len()
         };
-        (self.replace_preview_target, self.replace_preview_match) = positions[next];
+        self.find_replace_state
+            .set_preview_position(positions[next].0, positions[next].1);
         self.update_replace_preview_scroll();
     }
     pub(super) fn update_replace_preview_scroll(&mut self) {
         let Some(target) = self
-            .pending_replace
-            .as_ref()
-            .and_then(|targets| targets.get(self.replace_preview_target))
+            .find_replace_state
+            .pending_targets()
+            .and_then(|targets| targets.get(self.find_replace_state.target_index()))
         else {
             return;
         };
         let ranges = replace_preview_match_ranges(target);
-        let Some(active) = ranges.get(self.replace_preview_match) else {
+        let Some(active) = ranges.get(self.find_replace_state.match_index()) else {
             return;
         };
         let source_line = target.original[..active.start]
@@ -350,14 +352,16 @@ impl AppState {
         self.scroll = source_line + 4;
     }
     pub(super) fn toggle_replace_preview_match(&mut self) {
+        let target_index = self.find_replace_state.target_index();
+        let match_index = self.find_replace_state.match_index();
         let Some(target) = self
-            .pending_replace
-            .as_mut()
-            .and_then(|targets| targets.get_mut(self.replace_preview_target))
+            .find_replace_state
+            .pending_targets_mut()
+            .and_then(|targets| targets.get_mut(target_index))
         else {
             return;
         };
-        let Some(selected) = target.selected_matches.get_mut(self.replace_preview_match) else {
+        let Some(selected) = target.selected_matches.get_mut(match_index) else {
             return;
         };
         *selected = !*selected;
@@ -365,15 +369,16 @@ impl AppState {
         target.selected_file = target.selected_matches.iter().any(|selected| *selected);
         self.message = format!(
             "Match {} {} in the review",
-            self.replace_preview_match + 1,
+            self.find_replace_state.match_index() + 1,
             if is_selected { "selected" } else { "skipped" }
         );
     }
     pub(super) fn toggle_replace_preview_file(&mut self) {
+        let target_index = self.find_replace_state.target_index();
         let Some(target) = self
-            .pending_replace
-            .as_mut()
-            .and_then(|targets| targets.get_mut(self.replace_preview_target))
+            .find_replace_state
+            .pending_targets_mut()
+            .and_then(|targets| targets.get_mut(target_index))
         else {
             return;
         };
@@ -453,7 +458,7 @@ impl AppState {
         format_filter: Option<story_document::InlineFormatting>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let scenes = self.scenes_for_scope(scope)?;
-        if let Some(panel) = self.find_panel.as_ref()
+        if let Some(panel) = self.find_replace_state.panel()
             && panel.pattern == pattern
         {
             self.remember_find_panel_query()?;
@@ -515,13 +520,13 @@ impl AppState {
             }
         }
         if targets.is_empty() {
-            self.pending_replace = None;
+            self.find_replace_state.set_pending_targets(None);
             self.message = "Preview: no replacements found; manuscript unchanged".into();
         } else {
             let target_count = targets.len();
-            self.pending_replace = Some(targets);
-            self.replace_preview_target = 0;
-            self.replace_preview_match = 0;
+            self.find_replace_state.set_pending_targets(Some(targets));
+            self.find_replace_state.set_target_index(0);
+            self.find_replace_state.set_match_index(0);
             self.scroll = 0;
             self.update_replace_preview_scroll();
             self.message = format!(
@@ -534,8 +539,8 @@ impl AppState {
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let panel = self
-            .find_panel
-            .as_ref()
+            .find_replace_state
+            .panel()
             .filter(|panel| panel.replacing)
             .ok_or("open the Find and Replace panel first")?
             .clone();
@@ -579,7 +584,11 @@ impl AppState {
                 .filter_matches_by_format(&all_matches, format)
         });
         if matches.is_empty() {
-            self.message = "No match with the selected formatting in the current scene".into();
+            self.message = if panel.format_filter.is_some() {
+                "No match with the selected formatting in the current scene".into()
+            } else {
+                "No match in the current scene".into()
+            };
             return Ok(());
         }
         let cursor = editor_position_byte(
@@ -949,7 +958,7 @@ impl AppState {
                 false,
             )?;
         } else if cmd == "replace-cancel" {
-            if state.pending_replace.take().is_some() {
+            if state.find_replace_state.take_pending_targets().is_some() {
                 state.message = "Replacement preview discarded; manuscript unchanged".into();
             } else {
                 state.message = "There is no pending replacement preview".into();
@@ -958,8 +967,8 @@ impl AppState {
             state.undo_last_scoped_replace()?;
         } else if cmd == "replace-apply" {
             let targets = state
-                .pending_replace
-                .clone()
+                .find_replace_state
+                .pending_targets_cloned()
                 .ok_or("run replace-preview before replace-apply")?;
             if targets.len() > 1
                 && targets.iter().any(|target| {
@@ -1054,7 +1063,7 @@ impl AppState {
                 prepared.push(applied_target);
             }
             if prepared.is_empty() {
-                state.pending_replace = None;
+                state.find_replace_state.set_pending_targets(None);
                 state.message = "No replacements selected; manuscript unchanged".into();
                 return Ok(true);
             }
@@ -1143,7 +1152,7 @@ impl AppState {
                                 rollback_errors.push(format!("{}: {rollback}", previous.title));
                             }
                         }
-                        state.pending_replace = None;
+                        state.find_replace_state.set_pending_targets(None);
                         if rollback_errors.is_empty() {
                             return Err(format!(
                                 "replacement failed; earlier files were restored, and recovery was retained for reopening: {error}"
@@ -1199,7 +1208,7 @@ impl AppState {
                     buffer.redo_stack.clear();
                 }
             }
-            state.pending_replace = None;
+            state.find_replace_state.set_pending_targets(None);
             state.message =
                 format!("Applied {replacements} replacement(s) to {changed_files} scene(s)");
         } else if let Some(substitution) = parse_ex_substitution(cmd)? {
@@ -1352,8 +1361,8 @@ impl AppState {
         };
         let (scene, start, end, fingerprint) = self.search_locations[index];
         if self
-            .find_panel
-            .as_ref()
+            .find_replace_state
+            .panel()
             .is_some_and(|panel| panel.scope == "open")
             && let Some(draft_id) = self.focused_assembly_draft_id()
         {

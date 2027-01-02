@@ -205,6 +205,7 @@ use file_browser_workflow::{file_browser_entries, file_browser_entries_for_purpo
 
 mod file_dialog_rendering;
 mod find_panel;
+mod find_replace_state;
 mod find_replace_workflow;
 mod grammar_dialog;
 mod help_rendering;
@@ -472,6 +473,7 @@ use find_panel::{
     is_find_panel_control_key, load_find_panel_session, render_find_field, save_find_panel_session,
     step_find_query_history,
 };
+use find_replace_state::{FindReplaceState, MultiReplacePreview, ReplaceTarget};
 use grammar_dialog::{GrammarProviderDialog, draw_grammar_provider_dialog_overlay};
 #[cfg(test)]
 use key_sequence::KEY_SEQUENCE_TIMEOUT;
@@ -1214,14 +1216,10 @@ struct AppState {
     ephemeral_marks: BTreeMap<String, EditorBookmark>,
     kill_ring_state: KillRingState,
     macro_preview: Option<MacroPreview>,
-    multi_replace_preview: Option<MultiReplacePreview>,
     snippet_preview: Option<SnippetPreview>,
     snippet_chooser: Option<SnippetChooser>,
     special_character_picker: Option<SpecialCharacterPicker>,
-    pending_replace: Option<Vec<ReplaceTarget>>,
-    replace_preview_target: usize,
-    replace_preview_match: usize,
-    find_panel: Option<FindPanel>,
+    find_replace_state: FindReplaceState,
     active_challenge: Option<ActiveWritingChallenge>,
     menu: Option<MenuState>,
     pane_states: PaneStates,
@@ -1417,9 +1415,9 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         recent_projects: state.recent_project_picker.is_some(),
         file_browser: state.file_browser.is_some(),
         series_form: state.series_form.is_some(),
-        find_panel: state.find_panel.is_some(),
+        find_panel: state.find_replace_state.is_open(),
         macro_preview: state.macro_preview.is_some(),
-        replace_preview: state.multi_replace_preview.is_some(),
+        replace_preview: state.find_replace_state.has_multi_preview(),
         snippet_chooser: state.snippet_chooser.is_some(),
         snippet_preview: state.snippet_preview.is_some(),
         structural_conversion: state.structural_conversion.is_some(),
@@ -2481,14 +2479,6 @@ struct MacroPreview {
 }
 
 #[derive(Clone, Debug)]
-struct MultiReplacePreview {
-    buffer_id: String,
-    source: String,
-    proposed: String,
-    ranges: Vec<std::ops::Range<usize>>,
-}
-
-#[derive(Clone, Debug)]
 struct SnippetPreview {
     buffer_id: String,
     name: String,
@@ -2522,23 +2512,6 @@ struct SpecialCharacterChoice {
     character: char,
     name: String,
     recent: bool,
-}
-
-#[derive(Clone, Debug)]
-struct ReplaceTarget {
-    scene: SceneId,
-    title: String,
-    expected_hash: String,
-    original: String,
-    proposed: String,
-    replacements: usize,
-    pattern: String,
-    replacement: String,
-    options: story_core::FindOptions,
-    language_tag: String,
-    accent_sensitive: bool,
-    selected_file: bool,
-    selected_matches: Vec<bool>,
 }
 
 fn replace_preview_match_ranges(target: &ReplaceTarget) -> Vec<std::ops::Range<usize>> {
@@ -2878,11 +2851,11 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
     let modal_is_open = state.mode.is_some()
         || state.command_palette.is_some()
         || state.menu.is_some()
-        || state.find_panel.is_some()
+        || state.find_replace_state.is_open()
         || state.keybinding_manager.is_some()
         || state.series_form.is_some()
         || state.macro_preview.is_some()
-        || state.multi_replace_preview.is_some()
+        || state.find_replace_state.has_multi_preview()
         || state.snippet_preview.is_some()
         || state.snippet_chooser.is_some()
         || state.special_character_picker.is_some();
@@ -5523,7 +5496,7 @@ impl AppState {
             ephemeral_marks: BTreeMap::new(),
             kill_ring_state: KillRingState::from_entries(tools.kill_ring),
             macro_preview: None,
-            multi_replace_preview: None,
+            find_replace_state: FindReplaceState::default(),
             snippet_preview: None,
             snippet_chooser: None,
             special_character_picker: None,
@@ -5543,10 +5516,6 @@ impl AppState {
             grammar_provider_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
-            pending_replace: None,
-            replace_preview_target: 0,
-            replace_preview_match: 0,
-            find_panel: None,
             active_challenge: None,
             menu: None,
             pane_navigation: PaneNavigationState::default(),
@@ -5581,7 +5550,7 @@ impl AppState {
         Ok(())
     }
     fn persist_find_panel_session(&self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(panel) = self.find_panel.as_ref() else {
+        let Some(panel) = self.find_replace_state.panel() else {
             return Ok(());
         };
         let mut session = load_find_panel_session(self.app.project_root());
@@ -5594,8 +5563,8 @@ impl AppState {
     }
     fn remember_find_panel_query(&self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(panel) = self
-            .find_panel
-            .as_ref()
+            .find_replace_state
+            .panel()
             .filter(|panel| !panel.pattern.is_empty())
         else {
             return Ok(());
@@ -5886,13 +5855,13 @@ impl AppState {
         ) {
             open_find_panel(self, cmd == "replace-panel");
             if cmd == "find-open"
-                && let Some(panel) = &mut self.find_panel
+                && let Some(panel) = self.find_replace_state.panel_mut()
             {
                 panel.scope = "open".into();
                 panel.scope_cursor = panel.scope.graphemes(true).count();
             }
             if cmd == "find-project"
-                && let Some(panel) = &mut self.find_panel
+                && let Some(panel) = self.find_replace_state.panel_mut()
             {
                 panel.scope = "all".into();
                 panel.scope_cursor = panel.scope.graphemes(true).count();
@@ -6247,16 +6216,17 @@ impl AppState {
                 return Err("no exact matches in the active buffer or narrowed passage".into());
             }
             let proposed = story_core::replace_at_grapheme_ranges(&source, &ranges, replacement)?;
-            self.multi_replace_preview = Some(MultiReplacePreview {
-                buffer_id,
-                source,
-                proposed,
-                ranges,
-            });
+            self.find_replace_state
+                .set_multi_preview(Some(MultiReplacePreview {
+                    buffer_id,
+                    source,
+                    proposed,
+                    ranges,
+                }));
             self.message = format!(
                 "Previewing {} exact match(es) in the active buffer · Enter applies, Esc cancels",
-                self.multi_replace_preview
-                    .as_ref()
+                self.find_replace_state
+                    .multi_preview()
                     .map_or(0, |preview| preview.ranges.len())
             );
         } else if let Some(rest) = cmd.strip_prefix("multi-replace ") {
@@ -6292,12 +6262,13 @@ impl AppState {
                 );
             }
             let updated = story_core::replace_at_grapheme_ranges(&original, &ranges, replacement)?;
-            self.multi_replace_preview = Some(MultiReplacePreview {
-                buffer_id,
-                source: original,
-                proposed: updated,
-                ranges: ranges.clone(),
-            });
+            self.find_replace_state
+                .set_multi_preview(Some(MultiReplacePreview {
+                    buffer_id,
+                    source: original,
+                    proposed: updated,
+                    ranges: ranges.clone(),
+                }));
             self.message = format!(
                 "Previewing {} grapheme-bounded selections · Enter applies, Esc cancels",
                 ranges.len()
@@ -8795,7 +8766,7 @@ impl AppState {
                 return Err("use refs <name or alias>".into());
             }
             self.remember_editor_location();
-            self.find_panel = Some(FindPanel {
+            self.find_replace_state.set_panel(FindPanel {
                 replacing: false,
                 mode: story_core::FindMode::Normal,
                 case_sensitive: false,
@@ -10023,7 +9994,7 @@ fn draw_macro_preview_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
 }
 
 fn draw_multi_replace_preview_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(preview) = &s.multi_replace_preview else {
+    let Some(preview) = s.find_replace_state.multi_preview() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
@@ -10454,7 +10425,7 @@ struct AnalyticsReadabilityDocument {
 /// calculated allocation mode.
 
 fn open_find_panel(s: &mut AppState, replacing: bool) {
-    if let Some(panel) = &mut s.find_panel {
+    if let Some(panel) = s.find_replace_state.panel_mut() {
         panel.replacing |= replacing;
         panel.field = if replacing {
             FindPanelField::Pattern
@@ -10465,7 +10436,7 @@ fn open_find_panel(s: &mut AppState, replacing: bool) {
         let session = load_find_panel_session(s.app.project_root());
         let pattern_cursor = session.pattern.graphemes(true).count();
         let replacement_cursor = session.replacement.graphemes(true).count();
-        s.find_panel = Some(FindPanel {
+        s.find_replace_state.set_panel(FindPanel {
             replacing,
             mode: story_core::FindMode::Normal,
             scope: "current".into(),
@@ -10538,7 +10509,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     // navigation and field-control keys before other workspace/dialog
     // handlers so shortcuts such as Alt+N and F3 cannot be consumed by the
     // global Navigate menu or an inactive underlying activity.
-    if s.find_panel.is_some() && is_find_panel_control_key(k) {
+    if s.find_replace_state.is_open() && is_find_panel_control_key(k) {
         handle_find_panel_key(s, k)?;
         return Ok(false);
     }
@@ -10665,7 +10636,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         && s.help_panel.is_none()
         && s.command_palette.is_none()
         && s.keybinding_manager.is_none()
-        && s.find_panel.is_none()
+        && s.find_replace_state.is_closed()
         && !s.focused_registered_pane().is_some_and(|pane| {
             pane.unicode
                 .as_ref()
@@ -10681,7 +10652,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.workspace == Workspace::Editor
         && s.menu.is_none()
-        && s.find_panel.is_none()
+        && s.find_replace_state.is_closed()
         && s.mode.is_none()
         && s.keybinding_manager.is_none()
         && s.help_panel.is_none()
@@ -12371,10 +12342,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         return Ok(false);
     }
-    if let Some(preview) = s.multi_replace_preview.clone() {
+    if let Some(preview) = s.find_replace_state.multi_preview_cloned() {
         match k.code {
             KeyCode::Enter => {
-                s.multi_replace_preview = None;
+                s.find_replace_state.set_multi_preview(None);
                 let current = s
                     .editor
                     .get_buffer(&preview.buffer_id)
@@ -12440,7 +12411,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
             }
             KeyCode::Esc => {
-                s.multi_replace_preview = None;
+                s.find_replace_state.set_multi_preview(None);
                 s.message = "Cancelled multi-selection replacement; manuscript unchanged".into();
             }
             _ => {}
@@ -12521,7 +12492,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         s.handle_series_form_key(k)?;
         return Ok(false);
     }
-    let context = if s.find_panel.is_some() || s.mode.is_some() {
+    let context = if s.find_replace_state.is_open() || s.mode.is_some() {
         "dialog"
     } else if s.workspace == Workspace::Editor {
         "editor"
@@ -12535,7 +12506,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     {
         return Ok(false);
     }
-    if s.find_panel.is_some() {
+    if s.find_replace_state.is_open() {
         handle_find_panel_key(s, k)?;
         return Ok(false);
     }

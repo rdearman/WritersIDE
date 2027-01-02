@@ -148,6 +148,9 @@ indicate a credible data-integrity risk. Do not weaken tests.
   owner, readers, writers, persistence obligations and cross-subsystem
   consumers. Migrate related fields into cohesive owner state when ownership
   is real; do not add mirrored or duplicate state.
+- Regenerate `docs/APP_STATE_ACCESS_INVENTORY.csv` after ownership changes.
+  It records declared type hints and candidate reader/writer modules; counts
+  are lexical evidence, not proof of dataflow or exclusive ownership.
 - Keep subsystem-owned collections and lifecycle state behind typed owner
   APIs; callers may inspect immutable projections or request focused mutations,
   but must not take over the owner's collection bookkeeping or invariants.
@@ -167,6 +170,11 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep the `PaneStates` backing vector private; use its read-only or mutable
   pane slice for pane-local work and registry methods for membership changes.
   The terminal architecture check guards this boundary against regression.
+- Keep Find/Replace query state, staged replacement targets and preview
+  selection/position together in `FindReplaceState`. Do not restore the old
+  loose `find_panel`, `pending_replace`, `multi_replace_preview`, or preview
+  index fields to `AppState`. Add focused owner-state tests and use its typed
+  operations when crossing into rendering, key dispatch or replacement logic.
 - Treat `PaneState` identity as registry-owned. Read a live identity through
   `PaneState::id()` and change a registered identity only through
   `PaneStates::reassign_identity()`, which updates focus, preferred-peer,

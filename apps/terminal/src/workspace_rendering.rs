@@ -12,7 +12,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         .constraints([
             Constraint::Length(1),
             Constraint::Min(3),
-            Constraint::Length(if s.find_panel.is_some() {
+            Constraint::Length(if s.find_replace_state.is_open() {
                 7
             } else if s.mode.is_some() {
                 5
@@ -516,7 +516,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             ("[PROJECT ERROR]", Color::Red),
         ),
     };
-    if let Some(panel) = &s.find_panel {
+    if let Some(panel) = s.find_replace_state.panel() {
         let focused = |field| {
             if panel.field == field {
                 Style::default()
@@ -552,7 +552,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             panel.scope_cursor,
             panel.field == FindPanelField::Scope,
         );
-        let help = if panel.replacing && s.pending_replace.is_some() {
+        let help = if panel.replacing && s.find_replace_state.has_pending_targets() {
             [
                 "Alt+N: Next/Skip · Alt+I: Include/exclude match · Alt+P: Include/exclude scene",
                 "Enter: Apply Replace All · Esc: Back to fields",
@@ -575,7 +575,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 ""
             };
         let options = format!(
-            "Case-sensitive [{}] · whole words {} · accents {} · formatting: {}",
+            "Case-sensitive matching: [{}] · words {} · accents {} · formatting: {}",
             if panel.case_sensitive { "x" } else { " " },
             if panel.whole_word { "on" } else { "off" },
             if panel.accent_sensitive {
@@ -586,7 +586,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             find_format_filter_label(panel.format_filter)
         );
         let options = format!("{options}{format_only_hint}");
-        let match_count = if let Some(targets) = &s.pending_replace {
+        let match_count = if let Some(targets) = s.find_replace_state.pending_targets() {
             targets.iter().map(|target| target.replacements).sum()
         } else {
             s.search_locations.len()
@@ -1097,7 +1097,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.macro_preview.is_some() {
         draw_macro_preview_overlay(f, s);
     }
-    if s.multi_replace_preview.is_some() {
+    if s.find_replace_state.has_multi_preview() {
         draw_multi_replace_preview_overlay(f, s);
     }
     if s.snippet_preview.is_some() {

@@ -3728,7 +3728,7 @@ fn previous_and_next_manuscript_positions_form_a_safe_bidirectional_history() {
         .unwrap();
     assert_eq!(state.focused_scene_id(), Some(second));
     assert_eq!(state.location_history.len(), 1);
-    state.find_panel = None;
+    state.find_replace_state.close_panel();
     state.return_to_previous_location().unwrap();
     assert_eq!(state.focused_scene_id(), Some(first));
     assert_eq!(state.cursor, (0, 5));
@@ -5965,7 +5965,7 @@ fn guided_tutorial_requires_real_actions_and_resumes_at_the_current_lesson_conte
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.find_panel.is_some());
+    assert!(state.find_replace_state.is_open());
     for character in "disposable".chars() {
         handle(
             &mut state,
@@ -5990,7 +5990,10 @@ fn guided_tutorial_requires_real_actions_and_resumes_at_the_current_lesson_conte
         state.message,
         state.active_scene(),
         state.search_locations.len(),
-        state.find_panel.as_ref().map(|panel| panel.scope.as_str())
+        state
+            .find_replace_state
+            .panel()
+            .map(|panel| panel.scope.as_str())
     );
     assert_eq!(tutorial_next_action(&state), Some("compile"));
     // The tutorial search leaves its panel open so authors can review

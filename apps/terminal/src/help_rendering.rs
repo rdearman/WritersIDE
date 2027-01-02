@@ -23,7 +23,7 @@ pub(super) fn context_help_panel(state: &AppState) -> HelpPanel {
         "Recent Projects".to_owned()
     } else if let Some(menu) = state.menu {
         format!("{} menu", MENU_CATEGORIES[menu.top])
-    } else if state.find_panel.is_some() {
+    } else if state.find_replace_state.is_open() {
         "Search dialogue".to_owned()
     } else if state.series_form.is_some()
         || state.file_browser.is_some()

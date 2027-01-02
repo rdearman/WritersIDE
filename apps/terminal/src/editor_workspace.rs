@@ -458,9 +458,9 @@ pub(super) fn draw_editor_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState
             vec![Line::from(UNAVAILABLE_DOCUMENT_BUFFER)],
             "Unavailable document".into(),
         )
-    } else if let Some(targets) = &s.pending_replace {
+    } else if let Some(targets) = s.find_replace_state.pending_targets() {
         let target = targets
-            .get(s.replace_preview_target)
+            .get(s.find_replace_state.target_index())
             .or_else(|| targets.first());
         if let Some(target) = target {
             let (proposed, _) = story_core::replace_selected_matches_with_locale(
@@ -475,21 +475,21 @@ pub(super) fn draw_editor_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState
             .unwrap_or_else(|_| (target.proposed.clone(), target.replacements));
             let match_selected = target
                 .selected_matches
-                .get(s.replace_preview_match)
+                .get(s.find_replace_state.match_index())
                 .copied()
                 .unwrap_or(false);
             let ranges = replace_preview_match_ranges(target);
-            let original_match = ranges.get(s.replace_preview_match).cloned();
+            let original_match = ranges.get(s.find_replace_state.match_index()).cloned();
             let proposed_match = replace_preview_proposed_range(
                 &ranges,
                 &target.selected_matches,
-                s.replace_preview_match,
+                s.find_replace_state.match_index(),
                 target.replacement.len(),
             );
             let mut lines = vec![
                 Line::from(format!(
                     "Match {}/{} · {} · Alt+I include/exclude match · Alt+P include/exclude scene",
-                    s.replace_preview_match + 1,
+                    s.find_replace_state.match_index() + 1,
                     target.replacements,
                     if match_selected {
                         "selected"

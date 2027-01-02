@@ -36,6 +36,7 @@ OWNER_HINTS = {
     "recent_projects": "RecentProjectsState",
     "kill_ring_state": "KillRingState",
     "outline_clipboard_state": "OutlineClipboardState",
+    "find_replace_state": "FindReplaceState (query, staged preview, and preview selection owner)",
     "grammar_worker": "GrammarBackgroundWorker (task lifecycle owner)",
     "plugin_host": "PluginHost (plugin subsystem owner)",
 }
@@ -45,7 +46,7 @@ MUTATING_METHODS = re.compile(
 )
 
 
-def app_state_fields(source: str) -> list[str]:
+def app_state_fields(source: str) -> list[tuple[str, str]]:
     start = source.index("struct AppState {") + len("struct AppState {")
     depth = 1
     index = start
@@ -55,11 +56,12 @@ def app_state_fields(source: str) -> list[str]:
         elif source[index] == "}":
             depth -= 1
         index += 1
-    return [
-        match.group(1)
-        for line in source[start : index - 1].splitlines()
-        if (match := re.match(r"\s{4}([A-Za-z_]\w*)\s*:", line))
-    ]
+    fields = []
+    for line in source[start : index - 1].splitlines():
+        match = re.match(r"\s{4}([A-Za-z_]\w*)\s*:\s*(.*)$", line)
+        if match:
+            fields.append((match.group(1), match.group(2).strip().rstrip(",")))
+    return fields
 
 
 def candidate_accesses(field: str, text: str) -> tuple[int, int, int]:
@@ -92,6 +94,7 @@ def main() -> int:
         writer.writerow(
             [
                 "field",
+                "declared_type_hint",
                 "current_owner_hint",
                 "read_or_uncertain_accesses",
                 "direct_assignment_candidates",
@@ -101,7 +104,7 @@ def main() -> int:
                 "scope_note",
             ]
         )
-        for field in fields:
+        for field, type_hint in fields:
             access_modules = []
             write_modules = []
             totals = [0, 0, 0]
@@ -116,7 +119,8 @@ def main() -> int:
             writer.writerow(
                 [
                     field,
-                    OWNER_HINTS.get(field, "unassigned; review call sites"),
+                    type_hint,
+                    OWNER_HINTS.get(field, "AppState-local; ownership boundary not yet extracted"),
                     totals[0],
                     totals[1],
                     totals[2],

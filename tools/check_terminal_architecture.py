@@ -108,15 +108,32 @@ def main() -> int:
         r"pending_project_browser|pending_project_close_check|pending_close_start_screen|"
         r"temporary_project|project_persistence_failed|session_revision|scratch_guard|"
         r"scene_move_target|structural_move_target|last_file_browser_directory|"
-        r"horizontal_split_ratio|vertical_split_ratio|recent_projects_path|"
-        r"kill_ring|kill_ring_index|last_yank|outline_clipboard)\s*:",
+            r"horizontal_split_ratio|vertical_split_ratio|recent_projects_path|"
+        r"kill_ring|kill_ring_index|last_yank|outline_clipboard|find_panel|"
+        r"pending_replace|multi_replace_preview|replace_preview_target|replace_preview_match)\s*:",
         app_state.group("body"),
         re.MULTILINE,
     ):
         errors.append(
             "project transition/session flags, outline move targets, file-browser location, "
-            "Recent Projects location, kill-ring/yank state, Outliner clipboard, or raw split ratios must remain owned by their typed "
+            "Recent Projects location, kill-ring/yank state, Outliner clipboard, Find/Replace activity state, or raw split ratios must remain owned by their typed "
             "state objects, not return to AppState"
+        )
+
+    find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
+        encoding="utf-8"
+    )
+    if not all(
+        item in find_replace_state
+        for item in (
+            "struct FindReplaceState",
+            "fn pending_targets_mut(",
+            "fn set_preview_position(",
+            "fn take_pending_targets(",
+        )
+    ):
+        errors.append(
+            "FindReplaceState must own staged targets and preview position behind typed state operations"
         )
 
     story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(encoding="utf-8")

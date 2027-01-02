@@ -969,7 +969,7 @@ fn multi_selection_replace_is_grapheme_safe_undoable_and_scene_local() {
     state.prompt = format!("multi-replace {selections} Hero");
     state.command().unwrap();
     assert_eq!(state.editor.join("\n"), original);
-    assert!(state.multi_replace_preview.is_some());
+    assert!(state.find_replace_state.has_multi_preview());
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -1046,7 +1046,12 @@ fn matching_passages_preview_cancel_and_apply_as_one_undoable_edit() {
         original
     );
     assert_eq!(
-        state.multi_replace_preview.as_ref().unwrap().ranges.len(),
+        state
+            .find_replace_state
+            .multi_preview()
+            .unwrap()
+            .ranges
+            .len(),
         3
     );
     let backend = ratatui::backend::TestBackend::new(100, 20);
@@ -1064,7 +1069,7 @@ fn matching_passages_preview_cancel_and_apply_as_one_undoable_edit() {
     assert!(visible.contains("feline"));
     state.editor.activate(scratch_id);
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-    assert!(state.multi_replace_preview.is_none());
+    assert!(!state.find_replace_state.has_multi_preview());
     assert_eq!(
         state
             .editor
@@ -1370,7 +1375,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         ephemeral_marks: BTreeMap::new(),
         kill_ring_state: KillRingState::default(),
         macro_preview: None,
-        multi_replace_preview: None,
+        find_replace_state: FindReplaceState::default(),
         snippet_preview: None,
         snippet_chooser: None,
         special_character_picker: None,
@@ -1390,10 +1395,6 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         grammar_provider_dialog: None,
         unicode_paste_review: None,
         manuscript_status_settings: None,
-        pending_replace: None,
-        replace_preview_target: 0,
-        replace_preview_match: 0,
-        find_panel: None,
         active_challenge: None,
         menu: None,
         pane_navigation: PaneNavigationState::default(),
@@ -1716,7 +1717,7 @@ fn replace_preview_shows_proposed_text_without_mutating_manuscript() {
     state
         .execute_legacy_palette_command("replace-preview normal all cat => fox")
         .unwrap();
-    let preview = state.pending_replace.as_ref().unwrap();
+    let preview = state.find_replace_state.pending_targets().unwrap();
     assert_eq!(preview[0].replacements, 2);
     assert!(preview[0].original.contains("A cat waits."));
     assert!(preview[0].proposed.contains("A fox waits."));
@@ -1724,11 +1725,11 @@ fn replace_preview_shows_proposed_text_without_mutating_manuscript() {
         state.app.load_scene_text(scene).unwrap().0,
         "A cat waits.\nThe cat leaves."
     );
-    assert!(state.pending_replace.is_some());
+    assert!(state.find_replace_state.has_pending_targets());
     state
         .execute_legacy_palette_command("replace-cancel")
         .unwrap();
-    assert!(state.pending_replace.is_none());
+    assert!(!state.find_replace_state.has_pending_targets());
     assert_eq!(
         state.app.load_scene_text(scene).unwrap().0,
         "A cat waits.\nThe cat leaves."
@@ -1758,7 +1759,7 @@ fn confirmed_replace_preview_applies_to_multiple_scenes() {
         .unwrap();
     assert_eq!(state.app.load_scene_text(first).unwrap().0, "A fox waits.");
     assert_eq!(state.app.load_scene_text(second).unwrap().0, "A fox waits.");
-    assert!(state.pending_replace.is_none());
+    assert!(!state.find_replace_state.has_pending_targets());
     assert!(state.message.contains("2 replacement(s)"));
 }
 
@@ -2682,7 +2683,7 @@ fn find_and_replace_can_filter_matches_by_semantic_formatting() {
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
     open_find_panel(&mut state, false);
-    let panel = state.find_panel.as_mut().unwrap();
+    let panel = state.find_replace_state.panel_mut().unwrap();
     panel.pattern = "word".into();
     panel.format_filter = Some(story_document::InlineFormatting::Bold);
 
@@ -2691,7 +2692,7 @@ fn find_and_replace_can_filter_matches_by_semantic_formatting() {
     assert_eq!(state.search_locations.len(), 1);
     assert_eq!(state.selected_text().as_deref(), Some("word"));
     assert_eq!(
-        find_format_filter_label(state.find_panel.as_ref().unwrap().format_filter),
+        find_format_filter_label(state.find_replace_state.panel().unwrap().format_filter),
         "Bold"
     );
 
@@ -2705,7 +2706,7 @@ fn find_and_replace_can_filter_matches_by_semantic_formatting() {
             Some(story_document::InlineFormatting::Bold),
         )
         .unwrap();
-    let target = &state.pending_replace.as_ref().unwrap()[0];
+    let target = &state.find_replace_state.pending_targets().unwrap()[0];
     assert_eq!(target.replacements, 1);
     assert_eq!(
         target.proposed,
@@ -2729,7 +2730,7 @@ fn find_navigates_to_unopened_crlf_scene_at_the_correct_position() {
         state.open_scene(first).unwrap();
         if use_panel {
             open_find_panel(&mut state, false);
-            let panel = state.find_panel.as_mut().unwrap();
+            let panel = state.find_replace_state.panel_mut().unwrap();
             panel.pattern = "needle".into();
             panel.scope = "all".into();
             state.run_find_panel_search().unwrap();
@@ -2826,7 +2827,7 @@ fn previous_and_next_positions_preserve_crlf_editor_coordinates() {
     state.open_scene(first).unwrap();
     state.cursor = (1, 4);
     state.run_named_text_search("target", "all").unwrap();
-    state.find_panel = None;
+    state.find_replace_state.close_panel();
     state.return_to_previous_location().unwrap();
     assert_eq!(state.focused_scene_id(), Some(first));
     assert_eq!(state.cursor, (1, 4));
@@ -2882,7 +2883,7 @@ fn find_replace_fields_are_editable_before_search_and_wildcard_mode_is_explicit(
 
     handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
     assert_eq!(
-        state.find_panel.as_ref().unwrap().field,
+        state.find_replace_state.panel().unwrap().field,
         FindPanelField::Replacement
     );
     for character in "replacement first".chars() {
@@ -2905,10 +2906,10 @@ fn find_replace_fields_are_editable_before_search_and_wildcard_mode_is_explicit(
         .unwrap();
     }
     assert_eq!(
-        state.find_panel.as_ref().unwrap().replacement,
+        state.find_replace_state.panel().unwrap().replacement,
         "replacement first"
     );
-    assert_eq!(state.find_panel.as_ref().unwrap().pattern, "missing");
+    assert_eq!(state.find_replace_state.panel().unwrap().pattern, "missing");
     assert!(state.search_locations.is_empty());
 
     handle(
@@ -2916,16 +2917,16 @@ fn find_replace_fields_are_editable_before_search_and_wildcard_mode_is_explicit(
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.find_panel.is_some());
-    assert!(state.pending_replace.is_none());
+    assert!(state.find_replace_state.is_open());
+    assert!(!state.find_replace_state.has_pending_targets());
     assert_eq!(
-        state.find_panel.as_ref().unwrap().replacement,
+        state.find_replace_state.panel().unwrap().replacement,
         "replacement first"
     );
 
     handle(&mut state, KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE)).unwrap();
     assert_eq!(
-        state.find_panel.as_ref().unwrap().mode,
+        state.find_replace_state.panel().unwrap().mode,
         story_core::FindMode::Wildcard
     );
     for character in "c?t".chars() {
@@ -2972,14 +2973,17 @@ fn find_replace_case_toggle_is_visible_and_changes_search_options() {
             .map(|cell| cell.symbol())
             .collect::<String>()
     };
-    let before = state.find_panel.as_ref().unwrap().case_sensitive;
+    let before = state.find_replace_state.panel().unwrap().case_sensitive;
     assert!(render(&mut state).contains("Case-sensitive matching:"));
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Char('c'), KeyModifiers::ALT),
     )
     .unwrap();
-    assert_eq!(state.find_panel.as_ref().unwrap().case_sensitive, !before);
+    assert_eq!(
+        state.find_replace_state.panel().unwrap().case_sensitive,
+        !before
+    );
     let after = render(&mut state);
     assert!(after.contains("Case-sensitive matching:"));
     assert!(after.contains(if before { "[ ]" } else { "[x]" }));
@@ -2995,7 +2999,7 @@ fn find_replace_shows_a_visible_caret_and_moves_it_by_unicode_grapheme() {
     state.open_scene(scene).unwrap();
     open_find_panel(&mut state, true);
     {
-        let panel = state.find_panel.as_mut().unwrap();
+        let panel = state.find_replace_state.panel_mut().unwrap();
         panel.pattern = "café".into();
         panel.pattern_cursor = 3;
         panel.field = FindPanelField::Pattern;
@@ -3021,8 +3025,8 @@ fn find_replace_shows_a_visible_caret_and_moves_it_by_unicode_grapheme() {
         KeyEvent::new(KeyCode::Char('X'), KeyModifiers::NONE),
     )
     .unwrap();
-    assert_eq!(state.find_panel.as_ref().unwrap().pattern, "caXfé");
-    assert_eq!(state.find_panel.as_ref().unwrap().pattern_cursor, 3);
+    assert_eq!(state.find_replace_state.panel().unwrap().pattern, "caXfé");
+    assert_eq!(state.find_replace_state.panel().unwrap().pattern_cursor, 3);
     assert!(render(&mut state).contains("caX▏fé"));
 
     handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
@@ -3038,7 +3042,7 @@ fn find_replace_shows_a_visible_caret_and_moves_it_by_unicode_grapheme() {
         KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE),
     )
     .unwrap();
-    assert_eq!(state.find_panel.as_ref().unwrap().replacement, "xé");
+    assert_eq!(state.find_replace_state.panel().unwrap().replacement, "xé");
     assert!(render(&mut state).contains("Replace with: x▏é"));
 }
 
@@ -3056,7 +3060,7 @@ fn terminal_find_and_replace_use_each_scenes_locale() {
     state.open_scene(scene).unwrap();
     open_find_panel(&mut state, false);
     {
-        let panel = state.find_panel.as_mut().unwrap();
+        let panel = state.find_replace_state.panel_mut().unwrap();
         panel.pattern = "istanbul".into();
         panel.case_sensitive = false;
     }
@@ -3082,7 +3086,7 @@ fn terminal_find_and_replace_use_each_scenes_locale() {
         )
         .unwrap();
     assert_eq!(
-        state.pending_replace.as_ref().unwrap()[0].proposed,
+        state.find_replace_state.pending_targets().unwrap()[0].proposed,
         "Ankara and Iskenderun."
     );
     state
@@ -3107,7 +3111,7 @@ fn regex_replace_preview_uses_capture_groups_and_keeps_invalid_patterns_editable
     state.open_scene(scene).unwrap();
     open_find_panel(&mut state, true);
     {
-        let panel = state.find_panel.as_mut().unwrap();
+        let panel = state.find_replace_state.panel_mut().unwrap();
         panel.mode = story_core::FindMode::Regex;
         panel.pattern = r"color=(\w+)".into();
         panel.replacement = "shade=$1".into();
@@ -3118,16 +3122,16 @@ fn regex_replace_preview_uses_capture_groups_and_keeps_invalid_patterns_editable
     )
     .unwrap();
     assert_eq!(
-        state.pending_replace.as_ref().unwrap()[0].proposed,
+        state.find_replace_state.pending_targets().unwrap()[0].proposed,
         "shade=blue"
     );
     handle(&mut state, KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE)).unwrap();
-    assert!(state.find_panel.is_none());
+    assert!(state.find_replace_state.is_closed());
     assert_eq!(state.app.load_scene_text(scene).unwrap().0, "shade=blue");
 
     open_find_panel(&mut state, true);
     {
-        let panel = state.find_panel.as_mut().unwrap();
+        let panel = state.find_replace_state.panel_mut().unwrap();
         panel.mode = story_core::FindMode::Regex;
         panel.pattern = "(".into();
         panel.replacement = "still editable".into();
@@ -3137,10 +3141,10 @@ fn regex_replace_preview_uses_capture_groups_and_keeps_invalid_patterns_editable
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.find_panel.is_some());
-    assert!(state.pending_replace.is_none());
+    assert!(state.find_replace_state.is_open());
+    assert!(!state.find_replace_state.has_pending_targets());
     assert_eq!(
-        state.find_panel.as_ref().unwrap().replacement,
+        state.find_replace_state.panel().unwrap().replacement,
         "still editable"
     );
     assert!(!state.message.is_empty());
@@ -3912,12 +3916,12 @@ fn find_replace_preview_escape_returns_to_editable_fields_without_losing_values(
         .unwrap();
     }
     assert_eq!(
-        state.find_panel.as_ref().unwrap().field,
+        state.find_replace_state.panel().unwrap().field,
         FindPanelField::Pattern
     );
     handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
     assert_eq!(
-        state.find_panel.as_ref().unwrap().field,
+        state.find_replace_state.panel().unwrap().field,
         FindPanelField::Replacement
     );
     for character in "fox".chars() {
@@ -3951,11 +3955,11 @@ fn find_replace_preview_escape_returns_to_editable_fields_without_losing_values(
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.pending_replace.is_some());
+    assert!(state.find_replace_state.has_pending_targets());
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-    assert!(state.pending_replace.is_none());
-    assert_eq!(state.find_panel.as_ref().unwrap().pattern, "cat");
-    assert_eq!(state.find_panel.as_ref().unwrap().replacement, "fox");
+    assert!(!state.find_replace_state.has_pending_targets());
+    assert_eq!(state.find_replace_state.panel().unwrap().pattern, "cat");
+    assert_eq!(state.find_replace_state.panel().unwrap().replacement, "fox");
     assert!(state.message.contains("values kept"));
     assert_eq!(state.app.load_scene_text(scene).unwrap().0, "A cat waits.");
 }
@@ -3985,9 +3989,9 @@ fn replacement_preview_can_skip_individual_matches_and_whole_files() {
             false,
         )
         .unwrap();
-    state.replace_preview_match = 0;
+    state.find_replace_state.set_match_index(0);
     state.toggle_replace_preview_match();
-    state.replace_preview_target = 1;
+    state.find_replace_state.set_target_index(1);
     state.toggle_replace_preview_file();
     state
         .execute_legacy_palette_command("replace-apply")
@@ -4016,7 +4020,7 @@ fn replacement_review_highlights_and_scrolls_each_occurrence_before_apply() {
         .unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.find_panel = Some(FindPanel {
+    state.find_replace_state.set_panel(FindPanel {
         replacing: true,
         mode: story_core::FindMode::Normal,
         case_sensitive: true,
@@ -4077,7 +4081,12 @@ fn replacement_review_highlights_and_scrolls_each_occurrence_before_apply() {
         KeyEvent::new(KeyCode::Char('n'), KeyModifiers::ALT),
     )
     .unwrap();
-    assert_eq!(state.replace_preview_match, 1, "{}", state.message);
+    assert_eq!(
+        state.find_replace_state.match_index(),
+        1,
+        "{}",
+        state.message
+    );
     assert_eq!(state.scroll, 5, "next match scrolls into view");
     let highlighted = draw(&mut state);
     assert!(
@@ -4220,7 +4229,7 @@ fn replace_next_changes_only_the_next_current_scene_match_and_is_undoable() {
         .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Other text".into()]);
     state.editor.activate("scratch-buffer:unrelated");
     state.cursor = (0, 0);
-    state.find_panel = Some(FindPanel {
+    state.find_replace_state.set_panel(FindPanel {
         replacing: true,
         mode: story_core::FindMode::Normal,
         case_sensitive: true,
@@ -4441,7 +4450,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         ephemeral_marks: BTreeMap::new(),
         kill_ring_state: KillRingState::default(),
         macro_preview: None,
-        multi_replace_preview: None,
+        find_replace_state: FindReplaceState::default(),
         snippet_preview: None,
         snippet_chooser: None,
         special_character_picker: None,
@@ -4461,10 +4470,6 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         grammar_provider_dialog: None,
         unicode_paste_review: None,
         manuscript_status_settings: None,
-        pending_replace: None,
-        replace_preview_target: 0,
-        replace_preview_match: 0,
-        find_panel: None,
         active_challenge: None,
         menu: None,
         pane_navigation: PaneNavigationState::default(),
@@ -4601,7 +4606,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         ephemeral_marks: BTreeMap::new(),
         kill_ring_state: KillRingState::default(),
         macro_preview: None,
-        multi_replace_preview: None,
+        find_replace_state: FindReplaceState::default(),
         snippet_preview: None,
         snippet_chooser: None,
         special_character_picker: None,
@@ -4621,10 +4626,6 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         grammar_provider_dialog: None,
         unicode_paste_review: None,
         manuscript_status_settings: None,
-        pending_replace: None,
-        replace_preview_target: 0,
-        replace_preview_match: 0,
-        find_panel: None,
         active_challenge: None,
         menu: None,
         pane_navigation: PaneNavigationState::default(),

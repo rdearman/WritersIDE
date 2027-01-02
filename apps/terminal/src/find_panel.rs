@@ -174,7 +174,7 @@ pub(super) fn handle_find_panel_key(
         return Ok(());
     }
     if key.code == KeyCode::Esc {
-        if s.pending_replace.take().is_some() {
+        if s.find_replace_state.take_pending_targets().is_some() {
             s.message =
                 "Review cancelled; Find and Replace values kept, manuscript unchanged".into();
             return Ok(());
@@ -182,14 +182,14 @@ pub(super) fn handle_find_panel_key(
         if let Err(error) = s.persist_find_panel_session() {
             s.message = format!("Find preferences could not be saved: {error}");
         }
-        s.find_panel = None;
+        s.find_replace_state.close_panel();
         if s.message.is_empty() || !s.message.starts_with("Find preferences could not be saved") {
             s.message = "Find panel closed".into();
         }
         return Ok(());
     }
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('h') {
-        if let Some(panel) = &mut s.find_panel {
+        if let Some(panel) = s.find_replace_state.panel_mut() {
             panel.replacing = true;
             panel.field = FindPanelField::Pattern;
         }
@@ -198,7 +198,7 @@ pub(super) fn handle_find_panel_key(
     if key.code == KeyCode::F(4)
         || (key.code == KeyCode::Char('s') && key.modifiers == KeyModifiers::ALT)
     {
-        let invalidate_preview = s.pending_replace.is_some();
+        let invalidate_preview = s.find_replace_state.has_pending_targets();
         let mut scopes = vec!["current".to_owned()];
         scopes.push("open".into());
         if !s.selected_scenes.is_empty() {
@@ -217,7 +217,7 @@ pub(super) fn handle_find_panel_key(
                 .into_iter()
                 .map(|assembly| format!("assembly:{}", assembly.id)),
         );
-        if let Some(panel) = &mut s.find_panel {
+        if let Some(panel) = s.find_replace_state.panel_mut() {
             let index = scopes
                 .iter()
                 .position(|scope| scope == &panel.scope)
@@ -226,10 +226,10 @@ pub(super) fn handle_find_panel_key(
             panel.scope_cursor = panel.scope.graphemes(true).count();
         }
         if invalidate_preview {
-            s.pending_replace = None;
+            s.find_replace_state.set_pending_targets(None);
             s.message = "Replacement preview cancelled because its scope changed".into();
         }
-        if s.find_panel.as_ref().is_some_and(|panel| {
+        if s.find_replace_state.panel().is_some_and(|panel| {
             !panel.replacing && (!panel.pattern.is_empty() || panel.format_filter.is_some())
         }) && let Err(error) = s.run_find_panel_search()
         {
@@ -240,7 +240,7 @@ pub(super) fn handle_find_panel_key(
     if key.code == KeyCode::F(3)
         || (key.code == KeyCode::Char('n') && key.modifiers == KeyModifiers::ALT)
     {
-        if s.pending_replace.is_some() {
+        if s.find_replace_state.has_pending_targets() {
             s.step_replace_preview_match(!key.modifiers.contains(KeyModifiers::SHIFT));
         } else {
             s.navigate_search_match(!key.modifiers.contains(KeyModifiers::SHIFT))?;
@@ -249,22 +249,24 @@ pub(super) fn handle_find_panel_key(
     }
     if (key.code == KeyCode::F(6)
         || (key.code == KeyCode::Char('i') && key.modifiers == KeyModifiers::ALT))
-        && s.pending_replace.is_some()
+        && s.find_replace_state.has_pending_targets()
     {
         s.toggle_replace_preview_match();
         return Ok(());
     }
     if (key.code == KeyCode::F(8)
         || (key.code == KeyCode::Char('p') && key.modifiers == KeyModifiers::ALT))
-        && s.pending_replace.is_some()
+        && s.find_replace_state.has_pending_targets()
     {
         s.toggle_replace_preview_file();
         return Ok(());
     }
     if (key.code == KeyCode::F(9)
         || (key.code == KeyCode::Char('r') && key.modifiers == KeyModifiers::ALT))
-        && s.find_panel.as_ref().is_some_and(|panel| panel.replacing)
-        && s.pending_replace.is_none()
+        && s.find_replace_state
+            .panel()
+            .is_some_and(|panel| panel.replacing)
+        && !s.find_replace_state.has_pending_targets()
     {
         if let Err(error) = s.replace_next_in_current_scene() {
             s.message = error.to_string();
@@ -275,20 +277,23 @@ pub(super) fn handle_find_panel_key(
             } else {
                 s.message = result.into();
             }
-            s.find_panel = None;
+            s.find_replace_state.close_panel();
         }
         return Ok(());
     }
-    if (key.code == KeyCode::F(5) || (key.code == KeyCode::Enter && s.pending_replace.is_some()))
-        && s.find_panel.as_ref().is_some_and(|panel| panel.replacing)
+    if (key.code == KeyCode::F(5)
+        || (key.code == KeyCode::Enter && s.find_replace_state.has_pending_targets()))
+        && s.find_replace_state
+            .panel()
+            .is_some_and(|panel| panel.replacing)
     {
         match s.execute_legacy_palette_command("replace-apply") {
-            Ok(()) if s.pending_replace.is_none() => {
+            Ok(()) if !s.find_replace_state.has_pending_targets() => {
                 let result = s.message.clone();
                 if let Err(error) = s.persist_find_panel_session() {
                     s.message = format!("{result} · Find preferences could not be saved: {error}");
                 }
-                s.find_panel = None;
+                s.find_replace_state.close_panel();
             }
             Ok(()) => {}
             Err(error) => s.message = error.to_string(),
@@ -296,7 +301,11 @@ pub(super) fn handle_find_panel_key(
         return Ok(());
     }
     if key.code == KeyCode::Enter {
-        let panel = s.find_panel.as_ref().ok_or("find panel is closed")?.clone();
+        let panel = s
+            .find_replace_state
+            .panel()
+            .ok_or("find panel is closed")?
+            .clone();
         if panel.replacing {
             if let Err(error) = s.stage_replace_preview_with_format(
                 &panel.scope,
@@ -324,15 +333,15 @@ pub(super) fn handle_find_panel_key(
                 s.message = error.to_string();
             } else if let Err(error) = s.run_find_panel_search() {
                 s.message = error.to_string();
-            } else if let Some(panel) = s.find_panel.as_mut() {
+            } else if let Some(panel) = s.find_replace_state.panel_mut() {
                 panel.last_enter_search_signature = Some(signature);
             }
         }
         return Ok(());
     }
     if key.code == KeyCode::Char('f') && key.modifiers == KeyModifiers::ALT {
-        let invalidated_replace = s.pending_replace.take().is_some();
-        let Some(panel) = s.find_panel.as_mut() else {
+        let invalidated_replace = s.find_replace_state.take_pending_targets().is_some();
+        let Some(panel) = s.find_replace_state.panel_mut() else {
             return Ok(());
         };
         panel.format_filter = match panel.format_filter {
@@ -352,7 +361,7 @@ pub(super) fn handle_find_panel_key(
             s.message =
                 "Replacement preview cancelled because its formatting filter changed".into();
         }
-        if s.find_panel.as_ref().is_some_and(|panel| {
+        if s.find_replace_state.panel().is_some_and(|panel| {
             !panel.replacing && (!panel.pattern.is_empty() || panel.format_filter.is_some())
         }) && let Err(error) = s.run_find_panel_search()
         {
@@ -360,7 +369,10 @@ pub(super) fn handle_find_panel_key(
         }
         return Ok(());
     }
-    let panel = s.find_panel.as_mut().ok_or("find panel is closed")?;
+    let panel = s
+        .find_replace_state
+        .panel_mut()
+        .ok_or("find panel is closed")?;
     match key.code {
         KeyCode::F(2) | KeyCode::Char('t')
             if key.code == KeyCode::F(2) || key.modifiers == KeyModifiers::ALT =>
@@ -483,13 +495,13 @@ pub(super) fn handle_find_panel_key(
         key.code,
         KeyCode::F(2) | KeyCode::F(7) | KeyCode::F(8) | KeyCode::Backspace | KeyCode::Char(_)
     );
-    if edits_preview_inputs && s.pending_replace.take().is_some() {
+    if edits_preview_inputs && s.find_replace_state.take_pending_targets().is_some() {
         s.message = "Replacement preview cancelled because its settings changed".into();
     }
     if let Err(error) = s.persist_find_panel_session() {
         s.message = format!("Find preferences could not be saved: {error}");
     }
-    let incremental = s.find_panel.as_ref().is_some_and(|panel| {
+    let incremental = s.find_replace_state.panel().is_some_and(|panel| {
         !panel.replacing
             && !panel.pattern.is_empty()
             && matches!(
@@ -517,7 +529,10 @@ pub(super) fn step_find_query_history(
         s.message = "Search history is empty".into();
         return Ok(());
     }
-    let panel = s.find_panel.as_mut().ok_or("find panel is closed")?;
+    let panel = s
+        .find_replace_state
+        .panel_mut()
+        .ok_or("find panel is closed")?;
     let next_position = if older {
         match panel.history_position {
             Some(position) => Some((position + 1).min(session.history.len() - 1)),
@@ -544,13 +559,13 @@ pub(super) fn step_find_query_history(
             .unwrap_or_else(|| session.pattern.clone()),
     };
     panel.pattern_cursor = panel.pattern.graphemes(true).count();
-    if s.pending_replace.take().is_some() {
+    if s.find_replace_state.take_pending_targets().is_some() {
         s.message = "Replacement preview cancelled because the query changed".into();
     }
     s.persist_find_panel_session()?;
     let should_search = s
-        .find_panel
-        .as_ref()
+        .find_replace_state
+        .panel()
         .is_some_and(|panel| !panel.replacing && !panel.pattern.is_empty());
     if should_search && let Err(error) = s.run_find_panel_search() {
         s.message = error.to_string();

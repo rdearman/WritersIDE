@@ -1085,7 +1085,7 @@ fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
     if state.help_panel.is_some() {
         active.push("help-panel");
     }
-    if state.find_panel.is_some() {
+    if state.find_replace_state.is_open() {
         active.push("find-panel");
     }
     if state.keybinding_manager.is_some() {
@@ -1115,11 +1115,13 @@ fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
         unicode_policy_dialog,
         manuscript_status_settings,
         macro_preview,
-        multi_replace_preview,
         snippet_preview,
         snippet_chooser,
         special_character_picker,
     );
+    if state.find_replace_state.has_multi_preview() {
+        active.push("multi-replace-preview");
+    }
     active
 }
 

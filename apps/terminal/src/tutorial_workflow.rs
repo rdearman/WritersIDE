@@ -556,7 +556,7 @@ pub(super) fn handle_tutorial_key(
         .help_panel
         .as_ref()
         .is_some_and(|panel| panel.title.starts_with("Tutorial ·"));
-    if tutorial_has_focus && s.file_browser.is_none() && s.find_panel.is_none() {
+    if tutorial_has_focus && s.file_browser.is_none() && s.find_replace_state.is_closed() {
         match k.code {
             KeyCode::F(4) => {
                 s.advance_tutorial(-1)?;

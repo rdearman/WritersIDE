@@ -1168,7 +1168,7 @@ fn find_panel_enter_advances_when_search_signature_is_unchanged() {
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
     open_find_panel(&mut state, false);
-    let panel = state.find_panel.as_mut().unwrap();
+    let panel = state.find_replace_state.panel_mut().unwrap();
     panel.pattern = "cat".into();
     panel.pattern_cursor = 3;
     state.run_find_panel_search().unwrap();
@@ -1184,8 +1184,8 @@ fn find_panel_enter_advances_when_search_signature_is_unchanged() {
         assert_eq!(state.selected_text().as_deref(), Some("cat"));
     }
 
-    state.find_panel.as_mut().unwrap().pattern = "two".into();
-    state.find_panel.as_mut().unwrap().pattern_cursor = 3;
+    state.find_replace_state.panel_mut().unwrap().pattern = "two".into();
+    state.find_replace_state.panel_mut().unwrap().pattern_cursor = 3;
     state.run_find_panel_search().unwrap();
     handle_find_panel_key(
         &mut state,
@@ -1213,7 +1213,7 @@ fn find_panel_can_search_for_formatted_text_without_a_text_pattern() {
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
     open_find_panel(&mut state, false);
-    let panel = state.find_panel.as_mut().unwrap();
+    let panel = state.find_replace_state.panel_mut().unwrap();
     panel.format_filter = Some(story_document::InlineFormatting::Bold);
 
     state.run_find_panel_search().unwrap();
@@ -1280,7 +1280,7 @@ fn bottom_find_panel_defaults_to_normal_and_runs_scoped_search() {
     )
     .unwrap();
     assert_eq!(
-        state.find_panel.as_ref().unwrap().mode,
+        state.find_replace_state.panel().unwrap().mode,
         story_core::FindMode::Normal
     );
     for character in "cat".chars() {
@@ -1299,7 +1299,7 @@ fn bottom_find_panel_defaults_to_normal_and_runs_scoped_search() {
     .unwrap();
     assert_eq!(state.search_locations.len(), 1);
     assert_eq!(state.search_locations[0].0, scene);
-    assert!(state.find_panel.is_some());
+    assert!(state.find_replace_state.is_open());
 }
 
 #[test]
@@ -1329,7 +1329,7 @@ fn focused_scene_reads_ignore_the_active_buffer_facade() {
     );
 
     open_find_panel(&mut state, false);
-    state.find_panel.as_mut().unwrap().pattern = "alpha".into();
+    state.find_replace_state.panel_mut().unwrap().pattern = "alpha".into();
     state.run_find_panel_search().unwrap();
     assert_eq!(state.search_locations.len(), 1);
     assert_eq!(
@@ -1354,13 +1354,13 @@ fn replace_this_is_one_shot_closes_panel_and_remains_undoable() {
     state.open_scene(scene).unwrap();
     open_find_panel(&mut state, true);
     {
-        let panel = state.find_panel.as_mut().unwrap();
+        let panel = state.find_replace_state.panel_mut().unwrap();
         panel.pattern = "word".into();
         panel.replacement = "term".into();
     }
 
     handle(&mut state, KeyEvent::new(KeyCode::F(9), KeyModifiers::NONE)).unwrap();
-    assert!(state.find_panel.is_none());
+    assert!(state.find_replace_state.is_closed());
     assert!(state.editor.dirty);
     assert!(state.message.contains("Replaced one match"));
     assert_eq!(state.editor.join("\n"), "term word");
@@ -1387,7 +1387,7 @@ fn grep_and_occur_aliases_share_the_scene_aware_find_panel() {
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(first).unwrap();
     state.execute_legacy_palette_command("occur mara").unwrap();
-    assert_eq!(state.find_panel.as_ref().unwrap().scope, "current");
+    assert_eq!(state.find_replace_state.panel().unwrap().scope, "current");
     assert_eq!(
         state
             .search_locations
@@ -1398,7 +1398,7 @@ fn grep_and_occur_aliases_share_the_scene_aware_find_panel() {
     );
 
     state.execute_legacy_palette_command("grep mara").unwrap();
-    assert_eq!(state.find_panel.as_ref().unwrap().scope, "all");
+    assert_eq!(state.find_replace_state.panel().unwrap().scope, "all");
     assert_eq!(
         state
             .search_locations
@@ -1421,7 +1421,7 @@ fn find_panel_can_toggle_and_persist_accent_sensitive_matching() {
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
     open_find_panel(&mut state, false);
-    let panel = state.find_panel.as_mut().unwrap();
+    let panel = state.find_replace_state.panel_mut().unwrap();
     panel.pattern = "cafe".into();
     panel.case_sensitive = false;
     state.run_find_panel_search().unwrap();
@@ -1443,7 +1443,7 @@ fn find_panel_remembers_query_and_toggles_without_restoring_regex_or_scope() {
     let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
     let mut state = AppState::new(app, default_bindings());
     open_find_panel(&mut state, false);
-    let panel = state.find_panel.as_mut().unwrap();
+    let panel = state.find_replace_state.panel_mut().unwrap();
     panel.pattern = "Mara".into();
     panel.replacement = "Mira".into();
     panel.case_sensitive = false;
@@ -1451,12 +1451,12 @@ fn find_panel_remembers_query_and_toggles_without_restoring_regex_or_scope() {
     panel.mode = story_core::FindMode::Regex;
     panel.scope = "all".into();
     state.persist_find_panel_session().unwrap();
-    state.find_panel = None;
+    state.find_replace_state.close_panel();
 
     let app = WriterApp::open_project(directory.path().join("Novel")).unwrap();
     let mut reopened = AppState::new(app, default_bindings());
     open_find_panel(&mut reopened, false);
-    let panel = reopened.find_panel.as_ref().unwrap();
+    let panel = reopened.find_replace_state.panel().unwrap();
     assert_eq!(panel.pattern, "Mara");
     assert_eq!(panel.replacement, "Mira");
     assert!(!panel.case_sensitive);
@@ -1479,7 +1479,7 @@ fn find_panel_history_persists_and_f11_f12_navigate_older_and_draft_queries() {
     open_find_panel(&mut state, false);
 
     for query in ["Mara", "Mira"] {
-        state.find_panel.as_mut().unwrap().pattern = query.into();
+        state.find_replace_state.panel_mut().unwrap().pattern = query.into();
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -1494,13 +1494,13 @@ fn find_panel_history_persists_and_f11_f12_navigate_older_and_draft_queries() {
         KeyEvent::new(KeyCode::F(11), KeyModifiers::NONE),
     )
     .unwrap();
-    assert_eq!(state.find_panel.as_ref().unwrap().pattern, "Mara");
+    assert_eq!(state.find_replace_state.panel().unwrap().pattern, "Mara");
     handle(
         &mut state,
         KeyEvent::new(KeyCode::F(12), KeyModifiers::NONE),
     )
     .unwrap();
-    assert_eq!(state.find_panel.as_ref().unwrap().pattern, "Mira");
+    assert_eq!(state.find_replace_state.panel().unwrap().pattern, "Mira");
     state.command_bindings.push((
         KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL),
         "search.history-older".into(),
@@ -1510,39 +1510,49 @@ fn find_panel_history_persists_and_f11_f12_navigate_older_and_draft_queries() {
         KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert_eq!(state.find_panel.as_ref().unwrap().pattern, "Mara");
+    assert_eq!(state.find_replace_state.panel().unwrap().pattern, "Mara");
     handle(
         &mut state,
         KeyEvent::new(KeyCode::F(12), KeyModifiers::NONE),
     )
     .unwrap();
-    assert_eq!(state.find_panel.as_ref().unwrap().pattern, "Mira");
+    assert_eq!(state.find_replace_state.panel().unwrap().pattern, "Mira");
 
-    state.find_panel.as_mut().unwrap().pattern = "draft query".into();
-    state.find_panel.as_mut().unwrap().history_position = None;
-    state.find_panel.as_mut().unwrap().history_draft = None;
+    state.find_replace_state.panel_mut().unwrap().pattern = "draft query".into();
+    state
+        .find_replace_state
+        .panel_mut()
+        .unwrap()
+        .history_position = None;
+    state.find_replace_state.panel_mut().unwrap().history_draft = None;
     handle(
         &mut state,
         KeyEvent::new(KeyCode::F(11), KeyModifiers::NONE),
     )
     .unwrap();
-    assert_eq!(state.find_panel.as_ref().unwrap().pattern, "Mira");
+    assert_eq!(state.find_replace_state.panel().unwrap().pattern, "Mira");
     handle(
         &mut state,
         KeyEvent::new(KeyCode::F(12), KeyModifiers::NONE),
     )
     .unwrap();
-    assert_eq!(state.find_panel.as_ref().unwrap().pattern, "draft query");
+    assert_eq!(
+        state.find_replace_state.panel().unwrap().pattern,
+        "draft query"
+    );
 
-    state.find_panel = None;
+    state.find_replace_state.close_panel();
     open_find_panel(&mut state, false);
-    assert_eq!(state.find_panel.as_ref().unwrap().pattern, "draft query");
+    assert_eq!(
+        state.find_replace_state.panel().unwrap().pattern,
+        "draft query"
+    );
     handle(
         &mut state,
         KeyEvent::new(KeyCode::F(11), KeyModifiers::NONE),
     )
     .unwrap();
-    assert_eq!(state.find_panel.as_ref().unwrap().pattern, "Mira");
+    assert_eq!(state.find_replace_state.panel().unwrap().pattern, "Mira");
     assert_eq!(
         load_find_panel_session(state.app.project_root()).history,
         vec!["Mira", "Mara"]

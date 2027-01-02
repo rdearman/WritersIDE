@@ -24,12 +24,12 @@ impl AppState {
         self.help_panel = None;
         self.command_palette = None;
         self.recent_project_picker = None;
-        self.find_panel = None;
+        self.find_replace_state.close_panel();
         self.menu = None;
         self.series_form = None;
         self.keybinding_manager = None;
         self.macro_preview = None;
-        self.multi_replace_preview = None;
+        self.find_replace_state.set_multi_preview(None);
         self.snippet_preview = None;
         self.pending_command_sequence = None;
         if self.active_challenge.is_some() {

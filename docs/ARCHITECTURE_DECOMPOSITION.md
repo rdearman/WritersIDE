@@ -3986,3 +3986,65 @@ exclusive; the ownership assignment was checked against the rendering,
 interaction, pane-management, session save/restore and test call sites. This
 slice intentionally leaves the active `PaneLayout` tree and pending restore
 tree as separate runtime/session concerns for a later ownership decision.
+
+### Current AppState field and dependency audit
+
+The regenerated inventory records all 121 live `AppState` fields, declared
+type hints, current ownership classifications, candidate read/write counts and
+the modules containing those accesses. At this point, 22 fields have an
+explicit ownership classification or subsystem hint; 99 remain explicitly
+`AppState-local` pending a call-site and ownership decision. These are not
+completion percentages: counts include lexical false positives and tests.
+The reader/writer module lists are the cross-subsystem dependency map to use
+for subsequent extractions.
+
+The broadest remaining couplings are `message` (431 candidate reads and 2,159
+direct-assignment candidates across 97 modules), `prompt` (142 reads, 244
+assignments and 87 mutator candidates across 40), `help_panel` (209 reads and
+257 assignments across 35), `mode` (145 reads and 302 assignments across 43),
+and `menu` (172 reads and 99 assignments across 32). `WriterApp` is referenced
+in 99 terminal modules and `DocumentBuffers` in 68; these are shared service
+and editing dependencies rather than scalar-state ownership candidates. This
+evidence points next to user-notice routing,
+command input/modal lifecycle and the application-service façade. Pane layout
+is now an owner but still coordinates with `PaneStates`; the active `PaneLayout`
+and pending restore tree remain separate because they have different
+lifecycles.
+
+The CSV includes broad reader/writer modules, so architecture changes should
+start with high-value cross-subsystem flows and narrow interfaces at their
+boundaries. The generated inventory does not itself claim that an `AppState`
+field has been fully encapsulated.
+
+### Find and Replace activity ownership
+
+Find/Replace had five independent fields on `AppState`: the query panel,
+staged replacement targets, the multi-replacement preview, and the current
+target/match indices. These values share one activity lifecycle: opening a
+query, collecting revision-bound targets, navigating the preview, applying or
+cancelling, and clearing transient state on project transition. They now live
+in `FindReplaceState`, which exposes typed panel, staged-target and preview
+position operations. Rendering and input handlers consume this owner rather
+than independent root fields. Existing replacement validation and document
+revision checks remain in their workflows.
+
+The static field inventory now contains 121 `AppState` fields (22 with an
+explicit owner hint and 99 awaiting review). `FindReplaceState` is referenced
+from 17 modules including tests; this identifies coordination call sites and
+is not a claim of exclusive subsystem ownership. A focused standalone owner
+test covers activity defaults and preview-position transitions. The terminal
+architecture guard rejects the former raw fields and requires the owner.
+Follow-up work should narrow the high fan-out interactions through small
+immutable projections or focused operations when doing so preserves the
+existing keyboard and render workflows. It should not expose additional
+`AppState` access as a substitute.
+
+Verification for this slice: `cargo check -p writers-ide-terminal` and the
+focused Find/Replace unit filter passed (5/5). Its matching PTY filter first
+reported 10/12; the two failures exposed separate existing author-facing
+issues: a no-match message incorrectly described a formatting filter when no
+filter was set, and the 80-column Find status truncated “Bold” to “B”. The
+no-filter message and status-line compactness were corrected, then both exact
+production PTY cases passed individually. The other ten PTY cases had passed
+in the filtered run. This is focused verification, not a complete PTY or T4
+qualification. Human acceptance remains outstanding.
