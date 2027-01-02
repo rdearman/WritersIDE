@@ -16,7 +16,7 @@ ROOT_LINE_LIMITS = {
     # Ratcheted down after custom metadata and Scrivener compile services
     # moved to cohesive modules. Future growth needs an extraction or a
     # documented baseline decision, not an automatic return to the old cap.
-    ROOT / "crates/story-app/src/lib.rs": 16_200,
+    ROOT / "crates/story-app/src/lib.rs": 15_450,
     # Includes the locally present, uncommitted P0 storage changes. Reduce to
     # the committed baseline (34,599) after that author work lands separately.
     ROOT / "crates/story-storage/src/lib.rs": 34_700,
@@ -251,6 +251,18 @@ def main() -> int:
     ):
         errors.append(
             "Scrivener compile-layout interpretation and edition profile types must remain in scrivener_compile.rs"
+        )
+
+    ranperen_import = (ROOT / "crates/story-app/src/ranperen_import.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "pub fn import_ranperen_workbook(" not in ranperen_import
+        or "fn import_ranperen_workbook(" in story_app_root
+        or "fn ranperen_story_time(" in story_app_root
+    ):
+        errors.append(
+            "Ranperen workbook mapping and import must remain in ranperen_import.rs"
         )
 
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(

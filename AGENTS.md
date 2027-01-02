@@ -232,3 +232,6 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep Scrivener compile-layout interpretation, warnings and edition-profile
   types in `story-app/src/scrivener_compile.rs`; preserve their existing
   re-exported API for the terminal and CLI.
+- Keep Ranperen workbook mapping, temporal conversions and the import use case
+  in `story-app/src/ranperen_import.rs`; persist through the existing
+  `WriterApp`/`ProjectStore` services and preserve the public method surface.

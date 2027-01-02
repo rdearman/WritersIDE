@@ -3937,8 +3937,19 @@ tests passed. The architecture guard protects the conversion and profile types
 from moving back into the façade root.
 
 The story-app root line guard is ratcheted from 20,040 to 16,200 after the
-metadata and Scrivener extractions. This is an architectural growth check,
-not a target to meet by splitting unrelated code into arbitrary files.
+metadata and Scrivener compile extractions, then to 15,450 after the Ranperen
+import use case moved. This is an architectural growth check, not a target to
+meet by splitting unrelated code into arbitrary files.
+
+### Story-app Ranperen import boundary
+
+Ranperen workbook mapping, name/association normalization, approximate and
+exact story-time conversion, and the application import use case now live in
+`ranperen_import.rs`. Persistence still uses the existing `WriterApp` and
+`ProjectStore` services, and the public import method remains on `WriterApp`.
+The existing synthetic tests passed for source-read-only import mapping and
+whole-name character matching. `cargo check -p story-app` passed, and the
+architecture guard keeps the importer out of `lib.rs`.
 
 ### AppState pane-layout ownership
 
