@@ -339,3 +339,6 @@ indicate a credible data-integrity risk. Do not weaken tests.
   `TutorialSessionState`; project transitions transfer the path through its
   setter, and tutorial progress remains persisted by the existing onboarding
   service.
+- Keep Scrivener binder inventory mapping in `story-app/src/scrivener_import.rs`
+  behind the stable `WriterApp::import_scrivener_inventory` service API; do
+  not duplicate mapping or persistence logic in frontends.

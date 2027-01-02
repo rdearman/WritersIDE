@@ -4571,3 +4571,15 @@ reproduced the existing search-lesson assertion (expected step 5, observed
 step 4 after the search reported `Match 2/7`). The extraction leaves the
 find/search implementation unchanged; this failure is recorded as unresolved
 and no assertion was changed. This focused run is not a full regression gate.
+
+
+### Scrivener application import boundary
+
+The 490-line inventory-to-project mapping now resides in
+`crates/story-app/src/scrivener_import.rs`; `WriterApp::import_scrivener_inventory`
+retains the public application API and delegates to the subsystem method. The
+mapper still uses the existing `WriterApp` services for hierarchy, documents,
+metadata, research, inclusion, provenance and import-run persistence. This is
+an extraction, not a new importer or storage path. `cargo check -p story-app`
+and all 11 `tests::scrivener::` application tests passed. The architecture guard
+now keeps the mapping out of the crate-root façade.

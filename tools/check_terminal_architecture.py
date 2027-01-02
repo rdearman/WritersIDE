@@ -597,6 +597,18 @@ def main() -> int:
             "Scrivener layout interpretation, edition profiles and import/publication projection must remain in scrivener_compile.rs"
         )
 
+    scrivener_import = (ROOT / "crates/story-app/src/scrivener_import.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "fn import_scrivener_inventory_impl(" not in scrivener_import
+        or "fn import_scrivener_inventory_impl(" in story_app_root
+        or "pub fn import_scrivener_inventory(" not in story_app_root
+    ):
+        errors.append(
+            "Scrivener inventory mapping must remain in scrivener_import.rs behind the stable WriterApp API"
+        )
+
     ranperen_import = (ROOT / "crates/story-app/src/ranperen_import.rs").read_text(
         encoding="utf-8"
     )
