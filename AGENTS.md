@@ -190,6 +190,9 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep command search, selection, buffer choices and recent-command context in
   `CommandPaletteSession`. Other workflows may close the session or use its
   typed current-state interface; do not restore a raw optional palette field.
+- Keep the saved Scene Query builder name, custom-field selection and
+  accumulated conditions together in `SceneQueryBuilderState`. Clear or mutate
+  them through its focused builder operations rather than unrelated root fields.
 - Treat `PaneState` identity as registry-owned. Read a live identity through
   `PaneState::id()` and change a registered identity only through
   `PaneStates::reassign_identity()`, which updates focus, preferred-peer,

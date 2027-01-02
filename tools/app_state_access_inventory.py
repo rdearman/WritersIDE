@@ -41,6 +41,7 @@ OWNER_HINTS = {
     "menu_state": "MenuInteractionState (open root and active selection owner)",
     "custom_metadata_state": "CustomMetadataState (pending custom-field definition lifecycle)",
     "command_palette_state": "CommandPaletteSession (command-search and buffer-choice lifecycle)",
+    "scene_query_builder": "SceneQueryBuilderState (saved query construction lifecycle)",
     "grammar_worker": "GrammarBackgroundWorker (task lifecycle owner)",
     "plugin_host": "PluginHost (plugin subsystem owner)",
 }

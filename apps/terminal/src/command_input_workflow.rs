@@ -398,27 +398,27 @@ impl AppState {
             return Ok(());
         }
         if mode == Some('a') {
-            if self.pending_scene_query_name.is_none() {
+            if self.scene_query_builder.name().is_none() {
                 self.message = "Scene-query creation expired · no query was saved".into();
                 return Ok(());
             }
             if cmd.trim().is_empty() {
                 self.mode = Some('a');
-                self.message = if self.pending_scene_query_custom_field.is_some() {
+                self.message = if self.scene_query_builder.custom_field().is_some() {
                     "Enter a value for the selected custom metadata field · no query was saved"
                         .into()
                 } else {
                     "Enter non-empty text to find in scenes · no query was saved".into()
                 };
             } else {
-                let filter = if let Some(field_id) = self.pending_scene_query_custom_field {
+                let filter = if let Some(field_id) = self.scene_query_builder.custom_field() {
                     let Some(definition) = self
                         .app
                         .list_custom_field_definitions()?
                         .into_iter()
                         .find(|field| field.id == field_id)
                     else {
-                        self.pending_scene_query_custom_field = None;
+                        self.scene_query_builder.clear_custom_field();
                         self.message =
                             "The selected metadata field no longer exists · no query was saved"
                                 .into();

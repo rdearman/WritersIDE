@@ -246,6 +246,8 @@ pub mod onboarding;
 mod picture_edit_workflow;
 mod publication_command_workflow;
 mod scene_metadata_workflow;
+mod scene_query_state;
+use scene_query_state::SceneQueryBuilderState;
 mod tutorial_content;
 mod tutorial_interaction;
 mod tutorial_workflow;
@@ -1144,9 +1146,7 @@ struct AppState {
     pending_scene_plotline_edit: Option<PendingScenePlotlineEdit>,
     pending_scene_character_edit: Option<PendingSceneCharacterEdit>,
     pending_scene_association_creation: Option<SceneAssociationCreation>,
-    pending_scene_query_name: Option<String>,
-    pending_scene_query_custom_field: Option<story_core::FieldId>,
-    pending_scene_query_filters: Vec<story_core::SceneQueryFilter>,
+    scene_query_builder: SceneQueryBuilderState,
     pending_bulk_scene_association: Option<PendingBulkSceneAssociationEdit>,
     escape_return_context: Option<OutlineReturnContext>,
     custom_metadata_state: CustomMetadataState,
@@ -5347,9 +5347,7 @@ impl AppState {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
-            pending_scene_query_name: None,
-            pending_scene_query_custom_field: None,
-            pending_scene_query_filters: Vec::new(),
+            scene_query_builder: SceneQueryBuilderState::default(),
             pending_bulk_scene_association: None,
             escape_return_context: None,
             custom_metadata_state: CustomMetadataState::default(),
@@ -10768,9 +10766,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             match k.code {
                 KeyCode::Esc => {
                     s.help_panel = None;
-                    s.pending_scene_query_name = None;
-                    s.pending_scene_query_custom_field = None;
-                    s.pending_scene_query_filters.clear();
+                    s.scene_query_builder.clear_name();
+                    s.scene_query_builder.clear_custom_field();
+                    s.scene_query_builder.clear_filters();
                     s.message = "Scene-query creation cancelled · no query was saved".into();
                 }
                 KeyCode::Up | KeyCode::Down => {
@@ -12834,9 +12832,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.mode = None;
             s.prompt.clear();
             s.prompt_selection_anchor = None;
-            s.pending_scene_query_name = None;
-            s.pending_scene_query_custom_field = None;
-            s.pending_scene_query_filters.clear();
+            s.scene_query_builder.clear_name();
+            s.scene_query_builder.clear_custom_field();
+            s.scene_query_builder.clear_filters();
             s.message = "Scene-query creation cancelled · no query was saved".into();
             return Ok(false);
         }

@@ -34,9 +34,9 @@ pub(super) fn handle_picker_key(
                 });
                 s.scene_status_picker = None;
                 if saving_query {
-                    s.pending_scene_query_name = None;
-                    s.pending_scene_query_custom_field = None;
-                    s.pending_scene_query_filters.clear();
+                    s.scene_query_builder.clear_name();
+                    s.scene_query_builder.clear_custom_field();
+                    s.scene_query_builder.clear_filters();
                     s.message = "Scene-query creation cancelled · no query was saved".into();
                 } else {
                     s.message = "Scene status unchanged".into();

@@ -1686,8 +1686,8 @@ impl AppState {
     }
 
     pub(super) fn start_save_scene_query(&mut self) {
-        self.pending_scene_query_filters.clear();
-        self.pending_scene_query_custom_field = None;
+        self.scene_query_builder.clear_filters();
+        self.scene_query_builder.clear_custom_field();
         self.mode = Some('g');
         self.prompt.clear();
         self.prompt_cursor = 0;
@@ -1737,7 +1737,7 @@ impl AppState {
             self.message = "Query name must be 1–100 characters · no query was saved".into();
             return Ok(());
         }
-        self.pending_scene_query_name = Some(name.to_owned());
+        self.scene_query_builder.set_name(name.to_owned());
         self.help_panel = Some(HelpPanel {
             title: "Save Scene Query Filter".into(),
             lines: vec![
@@ -1759,7 +1759,7 @@ impl AppState {
         &mut self,
         selected: usize,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(name) = self.pending_scene_query_name.clone() else {
+        let Some(name) = self.scene_query_builder.name().map(str::to_owned) else {
             self.help_panel = None;
             self.message = "Scene-query creation expired · no query was saved".into();
             return Ok(());
@@ -1860,9 +1860,9 @@ impl AppState {
         names.sort_by_key(|name| name.to_lowercase());
         if names.is_empty() {
             self.help_panel = None;
-            self.pending_scene_query_name = None;
-            self.pending_scene_query_custom_field = None;
-            self.pending_scene_query_filters.clear();
+            self.scene_query_builder.clear_name();
+            self.scene_query_builder.clear_custom_field();
+            self.scene_query_builder.clear_filters();
             self.message = if kind == "Custom Metadata" {
                 "No query-compatible custom metadata fields exist · no query was saved".into()
             } else {
@@ -1892,7 +1892,7 @@ impl AppState {
         selected: usize,
         kind: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.pending_scene_query_name.is_none() {
+        if self.scene_query_builder.name().is_none() {
             self.help_panel = None;
             self.message = "Scene-query creation expired · no query was saved".into();
             return Ok(());
@@ -1921,7 +1921,7 @@ impl AppState {
                     "Select an available custom metadata field · no query was saved".into();
                 return Ok(());
             };
-            self.pending_scene_query_custom_field = Some(field.id);
+            self.scene_query_builder.set_custom_field(field.id);
             self.help_panel = None;
             if field.field_type == story_core::FieldType::Enum {
                 self.help_panel = Some(HelpPanel {
@@ -1994,12 +1994,12 @@ impl AppState {
         &mut self,
         selected: usize,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.pending_scene_query_name.is_none() {
+        if self.scene_query_builder.name().is_none() {
             self.help_panel = None;
             self.message = "Scene-query creation expired · no query was saved".into();
             return Ok(());
         }
-        let Some(field_id) = self.pending_scene_query_custom_field else {
+        let Some(field_id) = self.scene_query_builder.custom_field() else {
             self.help_panel = None;
             self.message = "The selected metadata field is unavailable · no query was saved".into();
             return Ok(());
@@ -2025,7 +2025,7 @@ impl AppState {
         &mut self,
         filter: story_core::SceneQueryFilter,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        self.pending_scene_query_filters.push(filter);
+        self.scene_query_builder.add_filter(filter);
         self.help_panel = Some(HelpPanel {
             title: "Save Scene Query Conditions".into(),
             lines: vec!["Add another condition".into(), "Save query".into()],
@@ -2034,8 +2034,8 @@ impl AppState {
         self.mode = None;
         self.message = format!(
             "{} condition{} · add another or save · all conditions must match",
-            self.pending_scene_query_filters.len(),
-            if self.pending_scene_query_filters.len() == 1 {
+            self.scene_query_builder.filters().len(),
+            if self.scene_query_builder.filters().len() == 1 {
                 ""
             } else {
                 "s"
@@ -2048,9 +2048,9 @@ impl AppState {
         &mut self,
         selected: usize,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(name) = self.pending_scene_query_name.clone() else {
+        let Some(name) = self.scene_query_builder.name().map(str::to_owned) else {
             self.help_panel = None;
-            self.pending_scene_query_filters.clear();
+            self.scene_query_builder.clear_filters();
             self.message = "Scene-query creation expired · no query was saved".into();
             return Ok(());
         };
@@ -2068,11 +2068,11 @@ impl AppState {
         &mut self,
         name: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.pending_scene_query_filters.is_empty() {
+        if self.scene_query_builder.filters().is_empty() {
             self.message = "Add a condition before saving this query".into();
             return Ok(());
         }
-        let filters = self.pending_scene_query_filters.clone();
+        let filters = self.scene_query_builder.filters().to_vec();
         let description = format!(
             "Scenes matching all {} saved condition{}",
             filters.len(),
@@ -2084,9 +2084,9 @@ impl AppState {
             description,
             filters,
         })?;
-        self.pending_scene_query_name = None;
-        self.pending_scene_query_custom_field = None;
-        self.pending_scene_query_filters.clear();
+        self.scene_query_builder.clear_name();
+        self.scene_query_builder.clear_custom_field();
+        self.scene_query_builder.clear_filters();
         self.help_panel = None;
         self.mode = None;
         self.message = format!("Saved scene query “{name}”");

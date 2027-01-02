@@ -4169,3 +4169,25 @@ Verification: terminal compile and the architecture guard passed. The owner
 lifecycle test and four existing command-palette workflow tests passed (5/5
 for the palette-filtered unit run). Full PTY/T4 qualification and human
 acceptance remain outstanding.
+
+### Saved scene-query construction ownership
+
+The transient saved-query builder now owns its in-progress name, optional
+custom metadata field, and ordered filter list as one `SceneQueryBuilderState`
+in `scene_query_state`. Its typed operations set or clear the name and field,
+append a filter, and clear the active filter list. This replaces three
+independent root fields in `AppState`; saved query persistence, filtering
+semantics, and project data ownership remain in the existing application and
+storage services. The state is still coordinated by `AppState`, so this is a
+bounded state-ownership improvement, not a claim that all query workflow
+coupling has been removed.
+
+The regenerated static inventory contains 118 `AppState` fields: 27 with
+explicit owner hints and 91 awaiting field-level review. The inventory counts
+lexical candidates, not proven Rust dataflow. The architecture guard rejects
+the former query fields and checks for the typed owner. Terminal compilation,
+the query-owner lifecycle unit test, and the guard passed. The production PTY
+journey `saved_scene_status_query_is_created_and_applied_through_production_menus`
+did not complete within the observed run window and was interrupted; its
+result is incomplete, not a pass or a confirmed application failure. No
+complete PTY/T4 qualification or human acceptance is claimed.

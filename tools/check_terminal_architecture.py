@@ -109,7 +109,7 @@ def main() -> int:
         r"temporary_project|project_persistence_failed|session_revision|scratch_guard|"
         r"scene_move_target|structural_move_target|last_file_browser_directory|"
         r"horizontal_split_ratio|vertical_split_ratio|recent_projects_path|"
-        r"kill_ring|kill_ring_index|last_yank|outline_clipboard|find_panel|active_challenge|menu|prose_move_target|pending_custom_field_definition|command_palette|"
+        r"kill_ring|kill_ring_index|last_yank|outline_clipboard|find_panel|active_challenge|menu|prose_move_target|pending_custom_field_definition|command_palette|pending_scene_query_name|pending_scene_query_custom_field|pending_scene_query_filters|"
         r"pending_replace|multi_replace_preview|replace_preview_target|replace_preview_match)\s*:",
         app_state.group("body"),
         re.MULTILINE,
@@ -186,6 +186,24 @@ def main() -> int:
     ):
         errors.append(
             "CommandPaletteSession must own palette lifecycle behind typed operations"
+        )
+
+    scene_query_state = (ROOT / "apps/terminal/src/scene_query_state.rs").read_text(
+        encoding="utf-8"
+    )
+    if not all(
+        item in scene_query_state
+        for item in (
+            "struct SceneQueryBuilderState",
+            "fn name(",
+            "fn custom_field(",
+            "fn filters(",
+            "fn add_filter(",
+            "fn clear_filters(",
+        )
+    ):
+        errors.append(
+            "SceneQueryBuilderState must own saved-query construction state behind typed operations"
         )
 
     challenge_state = (
