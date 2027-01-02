@@ -467,12 +467,12 @@ reason = "Read the selected passage to count its words"
         .unwrap();
     assert_eq!(
         state
-            .pending_plugin_run
-            .as_ref()
+            .plugin_invocation_state
+            .pending()
             .map(|run| run.command_id.as_str()),
         Some("about")
     );
-    state.pending_plugin_run = None;
+    state.plugin_invocation_state.clear_pending();
     state.open_plugin_command_picker();
     state
         .handle_plugin_command_picker_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
@@ -508,7 +508,7 @@ reason = "Read the selected passage to count its words"
     state
         .handle_plugin_parameter_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
-    let request = state.pending_plugin_run.take().unwrap();
+    let request = state.plugin_invocation_state.take_pending().unwrap();
     assert_eq!(request.command_id, "greet");
     assert_eq!(request.parameters["name"], "Mara");
     assert!(!request.terminal_access);

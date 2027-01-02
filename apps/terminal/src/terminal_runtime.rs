@@ -638,7 +638,7 @@ pub(super) fn run(
                     } else {
                         handle_interactive_key(s, k)
                     };
-                    if let Some(request) = s.pending_plugin_run.take() {
+                    if let Some(request) = s.plugin_invocation_state.take_pending() {
                         if request.terminal_access {
                             let outcome = invoke_external_plugin(t, s, raw_mode, request);
                             mouse_capture_enabled = false;

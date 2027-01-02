@@ -382,15 +382,16 @@ impl AppState {
         choice: PluginCommandChoice,
         parameters: serde_json::Map<String, serde_json::Value>,
     ) {
-        self.pending_plugin_run = Some(PendingPluginInvocation {
-            plugin_id: choice.plugin_id,
-            command_id: choice.command_id,
-            context_name: choice.context,
-            command_label: choice.label,
-            parameters: serde_json::Value::Object(parameters),
-            requires: choice.requires,
-            terminal_access: choice.terminal_access,
-        });
+        self.plugin_invocation_state
+            .set_pending(PendingPluginInvocation {
+                plugin_id: choice.plugin_id,
+                command_id: choice.command_id,
+                context_name: choice.context,
+                command_label: choice.label,
+                parameters: serde_json::Value::Object(parameters),
+                requires: choice.requires,
+                terminal_access: choice.terminal_access,
+            });
         self.help_panel = None;
         self.plugin_command_ui.clear_command_choices();
         self.plugin_command_ui.clear_parameter_dialog();

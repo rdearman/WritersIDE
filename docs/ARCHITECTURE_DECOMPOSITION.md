@@ -5094,3 +5094,11 @@ position rewriting now live in `outline_order.rs`. Outline creation and the
 root's existing structural operations share these helpers; budget allocation
 continues through `outline_budgets`. The existing tables and persisted order
 remain unchanged.
+
+### Plugin invocation handoff ownership
+
+The pending validated external-plugin run now belongs to
+`PluginInvocationState`. Parameter configuration sets the request and the
+terminal event loop takes it once for runtime execution; `AppState` no longer
+owns an untyped optional request slot. The pending invocation record remains
+defined in the plugin runtime module.

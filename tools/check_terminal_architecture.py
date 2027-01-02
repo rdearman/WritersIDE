@@ -348,6 +348,26 @@ def main() -> int:
             "editor registers, macro recording, and text-expansion state must remain behind EditorAutomationState"
         )
 
+    plugin_invocation_state = (
+        ROOT / "apps/terminal/src/plugin_invocation_state.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        analytics_app_state is None
+        or "plugin_invocation_state: PluginInvocationState"
+        not in analytics_app_state.group("body")
+        or re.search(
+            r"^\s{4}pending_plugin_run\s*:",
+            analytics_app_state.group("body"),
+            re.MULTILINE,
+        )
+        or "fn set_pending(" not in plugin_invocation_state
+        or "fn take_pending(" not in plugin_invocation_state
+        or "fn clear_pending(" not in plugin_invocation_state
+    ):
+        errors.append(
+            "pending plugin invocation handoff must remain behind PluginInvocationState"
+        )
+
     editor_automation_state = (
         ROOT / "apps/terminal/src/editor_automation_state.rs"
     ).read_text(encoding="utf-8")

@@ -360,6 +360,8 @@ use plugin_command_ui_state::{
 use plugin_commands::plugin_permission_review_message;
 mod plugin_configuration;
 mod plugin_invocation;
+mod plugin_invocation_state;
+use plugin_invocation_state::PluginInvocationState;
 mod plugin_manager;
 mod plugin_proposal_rendering;
 #[cfg(test)]
@@ -384,10 +386,12 @@ use plugin_proposal_state::{
     PluginRelationshipProposalPreview,
 };
 #[cfg(test)]
+use plugin_runtime::PendingPluginInvocation;
+#[cfg(test)]
 use plugin_runtime::launch_plugin_ai_worker_with;
 use plugin_runtime::{
-    PendingPluginAiWorker, PendingPluginInvocation, PendingPluginWorker, finish_external_plugin,
-    invoke_external_plugin, launch_external_plugin_worker, launch_plugin_ai_worker,
+    PendingPluginAiWorker, PendingPluginWorker, finish_external_plugin, invoke_external_plugin,
+    launch_external_plugin_worker, launch_plugin_ai_worker,
 };
 mod print_workflow;
 use print_workflow::PrintExecutionState;
@@ -986,7 +990,7 @@ struct AppState {
     plugin_host: Option<PluginHost>,
     plugin_command_ui: PluginCommandUiState,
     plugin_proposal_state: PluginProposalState,
-    pending_plugin_run: Option<PendingPluginInvocation>,
+    plugin_invocation_state: PluginInvocationState,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -4889,7 +4893,7 @@ impl AppState {
             plugin_host,
             plugin_command_ui: PluginCommandUiState::with_host_error(plugin_host_error),
             plugin_proposal_state: PluginProposalState::default(),
-            pending_plugin_run: None,
+            plugin_invocation_state: PluginInvocationState::default(),
             function_bindings,
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
