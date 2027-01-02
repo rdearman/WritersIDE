@@ -309,6 +309,8 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep analytics and saved-report regression coverage in
   `story-app/src/tests/analysis.rs`; keep report semantics testable without
   compiling the crate-root test block.
+- Keep character, association, relationship, and entity-metadata use-case
+  regression coverage in `story-app/src/tests/narrative_entities.rs`.
 - Keep the pending background system-print worker and its completion polling
   behind `PrintExecutionState` in `apps/terminal/src/print_workflow.rs`; do
   not expose the receiver as an `AppState` field.

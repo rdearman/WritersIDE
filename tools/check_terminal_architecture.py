@@ -702,6 +702,23 @@ def main() -> int:
         errors.append(
             "analytics and saved-report regression tests must remain grouped in story-app tests/analysis.rs"
         )
+    narrative_entity_tests = (
+        ROOT / "crates/story-app/src/tests/narrative_entities.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod narrative_entities;" not in story_app_root
+        or "fn scene_participation_updates_are_atomic_and_validate_unique_pov()"
+        not in narrative_entity_tests
+        or "fn external_character_relationship_updates_one_direction_with_conflict_checked_undo_redo()"
+        not in narrative_entity_tests
+        or "fn scene_participation_updates_are_atomic_and_validate_unique_pov()"
+        in story_app_root
+        or "fn external_character_relationship_updates_one_direction_with_conflict_checked_undo_redo()"
+        in story_app_root
+    ):
+        errors.append(
+            "character, metadata and relationship regressions must remain grouped in story-app tests/narrative_entities.rs"
+        )
     scene_merge_tests = (
         ROOT / "crates/story-app/src/tests/scene_merge.rs"
     ).read_text(encoding="utf-8")

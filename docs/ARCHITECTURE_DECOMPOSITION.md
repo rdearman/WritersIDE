@@ -4491,3 +4491,11 @@ Five analytics and saved-report tests were moved unchanged into
 architecture guard keeps this group outside the crate-root test block. All
 five `cargo test -p story-app tests::analysis::` cases passed; full regression
 qualification remains outstanding.
+
+### Story-app narrative-entity regression module
+
+Eleven character, association, relationship, and custom-field persistence
+tests were moved unchanged to `story-app/src/tests/narrative_entities.rs`.
+The module preserves names and assertions and is enforced by the architecture
+guard. All eleven `cargo test -p story-app tests::narrative_entities::` cases
+passed; this is focused verification, not full regression qualification.
