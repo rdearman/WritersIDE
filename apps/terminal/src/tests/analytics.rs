@@ -3036,34 +3036,36 @@ fn saved_custom_report_supports_multiple_filters_and_drills_down_by_scene_identi
             })
         })
         .unwrap();
-    state.analytics_report_dialog = Some(AnalyticsReportDialog::Builder {
-        name: "Words by plotline".into(),
-        previous_name: None,
-        dimension: story_analysis::report_builder::ReportDimension::Plotline,
-        cross_tab_by: Some(story_analysis::report_builder::ReportDimension::Character),
-        measure: story_analysis::report_builder::ReportMeasure::ActualWords,
-        scope_choices: report_scope_choices(&state.app).unwrap(),
-        scope_node_id: None,
-        publication_profile_name: None,
-        scope_index: 0,
-        filters,
-        selected_filters: vec![plot_filter.clone()],
-        filter_index: pov_filter_index,
-        focus: 5,
-    });
+    state
+        .analytics_dialog_state
+        .set_report_dialog(AnalyticsReportDialog::Builder {
+            name: "Words by plotline".into(),
+            previous_name: None,
+            dimension: story_analysis::report_builder::ReportDimension::Plotline,
+            cross_tab_by: Some(story_analysis::report_builder::ReportDimension::Character),
+            measure: story_analysis::report_builder::ReportMeasure::ActualWords,
+            scope_choices: report_scope_choices(&state.app).unwrap(),
+            scope_node_id: None,
+            publication_profile_name: None,
+            scope_index: 0,
+            filters,
+            selected_filters: vec![plot_filter.clone()],
+            filter_index: pov_filter_index,
+            focus: 5,
+        });
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT),
     )
     .unwrap();
     assert!(matches!(
-        state.analytics_report_dialog,
-        Some(AnalyticsReportDialog::Builder { ref selected_filters, .. })
+        state.analytics_dialog_state.report_dialog(),
+        Some(AnalyticsReportDialog::Builder { selected_filters, .. })
             if selected_filters.len() == 2
     ));
     state.finish_analytics_report_builder().unwrap();
     assert_eq!(state.workspace, Workspace::Analytics);
-    assert!(state.analytics_report_dialog.is_none());
+    assert!(state.analytics_dialog_state.report_dialog().is_none());
     let rows = workspace_items(&state);
     assert!(
         rows.iter()
@@ -3091,7 +3093,7 @@ fn saved_custom_report_supports_multiple_filters_and_drills_down_by_scene_identi
     );
     state.edit_saved_analysis_report(saved[0].clone()).unwrap();
     assert!(matches!(
-        state.analytics_report_dialog.as_ref(),
+        state.analytics_dialog_state.report_dialog(),
         Some(AnalyticsReportDialog::Builder { selected_filters, .. })
             if selected_filters == &saved[0].filters
     ));
@@ -3099,7 +3101,7 @@ fn saved_custom_report_supports_multiple_filters_and_drills_down_by_scene_identi
         .dispatch_registered_command_id_with_args("analysis.saved-reports", None)
         .unwrap();
     assert!(matches!(
-        state.analytics_report_dialog,
+        state.analytics_dialog_state.report_dialog(),
         Some(AnalyticsReportDialog::Saved { reports, selected: 0, .. }) if reports.len() == 1
     ));
     assert_eq!(state.app.load_scene_text(second).unwrap().0, "One two.");

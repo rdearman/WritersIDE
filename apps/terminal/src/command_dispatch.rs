@@ -651,21 +651,22 @@ impl AppState {
             return Ok(());
         }
         if command_id == "analysis.report-builder" && arguments.is_none() {
-            self.analytics_report_dialog = Some(AnalyticsReportDialog::Builder {
-                name: String::new(),
-                previous_name: None,
-                dimension: story_analysis::report_builder::ReportDimension::Plotline,
-                cross_tab_by: None,
-                measure: story_analysis::report_builder::ReportMeasure::SceneCount,
-                scope_choices: report_scope_choices(&self.app)?,
-                scope_node_id: None,
-                publication_profile_name: None,
-                scope_index: 0,
-                filters: report_filter_choices(&self.app)?,
-                selected_filters: Vec::new(),
-                filter_index: 0,
-                focus: 0,
-            });
+            self.analytics_dialog_state
+                .set_report_dialog(AnalyticsReportDialog::Builder {
+                    name: String::new(),
+                    previous_name: None,
+                    dimension: story_analysis::report_builder::ReportDimension::Plotline,
+                    cross_tab_by: None,
+                    measure: story_analysis::report_builder::ReportMeasure::SceneCount,
+                    scope_choices: report_scope_choices(&self.app)?,
+                    scope_node_id: None,
+                    publication_profile_name: None,
+                    scope_index: 0,
+                    filters: report_filter_choices(&self.app)?,
+                    selected_filters: Vec::new(),
+                    filter_index: 0,
+                    focus: 0,
+                });
             self.message =
                 "Report Builder · group, optional cross-tab and filters · Ctrl+S saves and runs"
                     .into();
@@ -676,12 +677,13 @@ impl AppState {
             if reports.is_empty() {
                 self.message = "No saved reports · use Analysis → Report Builder first".into();
             } else {
-                self.analytics_report_dialog = Some(AnalyticsReportDialog::Saved {
-                    scope_labels: report_scope_labels(&self.app, &reports)?,
-                    reports,
-                    selected: 0,
-                    confirm_delete: false,
-                });
+                self.analytics_dialog_state
+                    .set_report_dialog(AnalyticsReportDialog::Saved {
+                        scope_labels: report_scope_labels(&self.app, &reports)?,
+                        reports,
+                        selected: 0,
+                        confirm_delete: false,
+                    });
             }
             return Ok(());
         }

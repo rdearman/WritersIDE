@@ -144,10 +144,12 @@ mod analytics_browser;
 mod analytics_content_reports;
 mod analytics_continuity_report;
 mod analytics_coverage_reports;
+mod analytics_dialog_state;
 mod analytics_entity_reports;
 mod analytics_linguistic_reports;
 mod analytics_output;
 mod analytics_project_reports;
+use analytics_dialog_state::{AnalyticsDialogState, AnalyticsReportDialog};
 mod analytics_report_dialog;
 mod analytics_report_model;
 mod analytics_structure_reports;
@@ -884,36 +886,6 @@ struct SceneStatusPicker {
     purpose: SceneStatusPickerPurpose,
 }
 
-#[derive(Clone, Debug, Default)]
-struct AnalyticsExportPicker {
-    selected: usize,
-}
-
-#[derive(Clone, Debug)]
-enum AnalyticsReportDialog {
-    Builder {
-        name: String,
-        previous_name: Option<String>,
-        dimension: story_analysis::report_builder::ReportDimension,
-        cross_tab_by: Option<story_analysis::report_builder::ReportDimension>,
-        measure: story_analysis::report_builder::ReportMeasure,
-        scope_choices: Vec<ReportScopeChoice>,
-        scope_node_id: Option<String>,
-        publication_profile_name: Option<String>,
-        scope_index: usize,
-        filters: Vec<ReportFilterChoice>,
-        selected_filters: Vec<story_analysis::report_builder::ReportFilter>,
-        filter_index: usize,
-        focus: usize,
-    },
-    Saved {
-        reports: Vec<story_analysis::report_builder::ReportDefinition>,
-        scope_labels: Vec<String>,
-        selected: usize,
-        confirm_delete: bool,
-    },
-}
-
 #[derive(Clone, Debug)]
 enum SceneStatusPickerPurpose {
     EditScenes,
@@ -970,8 +942,7 @@ struct AppState {
     scene_open_picker_state: SceneOpenPickerState,
     character_choice_picker: Option<CharacterChoicePicker>,
     scene_status_picker: Option<SceneStatusPicker>,
-    analytics_export_picker: Option<AnalyticsExportPicker>,
-    analytics_report_dialog: Option<AnalyticsReportDialog>,
+    analytics_dialog_state: AnalyticsDialogState,
     unicode_dialog_state: UnicodeDialogState,
     editor_preferences_dialog: Option<EditorPreferencesDialog>,
     grammar_provider_dialog: Option<GrammarProviderDialog>,
@@ -2513,8 +2484,8 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.scene_open_picker_state.is_open()
         || state.character_choice_picker.is_some();
     let modal_is_open = modal_is_open
-        || state.analytics_export_picker.is_some()
-        || state.analytics_report_dialog.is_some()
+        || state.analytics_dialog_state.export_picker().is_some()
+        || state.analytics_dialog_state.report_dialog().is_some()
         || state.outline_dialog_state.is_open()
         || state.writing_challenge.has_draft_dialog()
         || state.scene_status_picker.is_some()
@@ -5133,8 +5104,7 @@ impl AppState {
             scene_open_picker_state: SceneOpenPickerState::default(),
             character_choice_picker: None,
             scene_status_picker: None,
-            analytics_export_picker: None,
-            analytics_report_dialog: None,
+            analytics_dialog_state: AnalyticsDialogState::default(),
             unicode_dialog_state: UnicodeDialogState::default(),
             editor_preferences_dialog: None,
             grammar_provider_dialog: None,
@@ -5349,7 +5319,7 @@ impl AppState {
             if self.workspace != Workspace::Analytics {
                 self.switch(Workspace::Analytics);
             }
-            self.analytics_export_picker = Some(AnalyticsExportPicker::default());
+            self.analytics_dialog_state.open_export_picker();
             self.message = "Choose an Analysis report format".into();
             return Ok(());
         }
@@ -10180,14 +10150,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         s.handle_grammar_provider_dialog_key(k)?;
         return Ok(false);
     }
-    if s.analytics_export_picker.is_some() {
+    if s.analytics_dialog_state.export_picker().is_some() {
         match k.code {
             KeyCode::Esc => {
-                s.analytics_export_picker = None;
+                s.analytics_dialog_state.close_export_picker();
                 s.message = "Analysis export cancelled · no file written".into();
             }
             KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab => {
-                if let Some(picker) = s.analytics_export_picker.as_mut() {
+                if let Some(picker) = s.analytics_dialog_state.export_picker_mut() {
                     picker.selected = if k.code == KeyCode::Up || k.code == KeyCode::BackTab {
                         (picker.selected + 11) % 12
                     } else {

@@ -87,6 +87,48 @@ def main() -> int:
                     f"story-app/src/lib.rs regained {responsibility}; keep it in {module}.rs"
                 )
 
+    analytics_dialog_state = (
+        ROOT / "apps/terminal/src/analytics_dialog_state.rs"
+    ).read_text(encoding="utf-8")
+    analytics_main_root = (ROOT / "apps/terminal/src/main.rs").read_text(
+        encoding="utf-8"
+    )
+    analytics_app_state = re.search(
+        r"struct AppState\s*\{(?P<body>.*?)\n\}",
+        analytics_main_root,
+        re.DOTALL,
+    )
+    if (
+        analytics_app_state is None
+        or "analytics_dialog_state: AnalyticsDialogState"
+        not in analytics_app_state.group("body")
+        or re.search(
+            r"^\s{4}(?:analytics_export_picker|analytics_report_dialog)\s*:",
+            analytics_app_state.group("body"),
+            re.MULTILINE,
+        )
+        or not all(
+            operation in analytics_dialog_state
+            for operation in (
+                "struct AnalyticsDialogState",
+                "fn export_picker(",
+                "fn export_picker_mut(",
+                "fn take_export_picker(",
+                "fn report_dialog(",
+                "fn report_dialog_mut(",
+                "fn set_report_dialog(",
+                "fn clear_report_dialog(",
+            )
+        )
+        or re.search(
+            r"pub\(super\)\s+(?:export_picker|report_dialog)\s*:",
+            analytics_dialog_state,
+        )
+    ):
+        errors.append(
+            "analytics dialogue lifecycles must remain behind AnalyticsDialogState's typed accessors"
+        )
+
     for path in rust_files:
         relative = path.relative_to(ROOT).as_posix()
         lines = path.read_text(encoding="utf-8").splitlines()

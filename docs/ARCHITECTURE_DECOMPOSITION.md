@@ -4998,3 +4998,12 @@ generated-PDF text validation and `cargo check -p story-app` passed after the
 extraction. Synthetic converter tests that initially hit OS `ETXTBSY` were
 rerun serially and passed; this was test-process contention, not a product
 failure.
+
+### Analytics dialogue state ownership
+
+Analysis export and report-builder/saved-report modal lifecycles now share an
+`AnalyticsDialogState` owner. `AppState` contains one typed owner instead of
+two independent optional dialogue fields; callers use explicit open, take,
+inspect, edit, set and clear operations. Rendering, command dispatch, modal
+input handling, analytics workflows and test setup all use the owner. The
+saved-report build/edit/filter/drill-down regression passed after the move.

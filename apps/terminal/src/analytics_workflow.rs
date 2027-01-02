@@ -10,7 +10,7 @@ impl AppState {
     pub(super) fn finish_analytics_export_picker(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(picker) = self.analytics_export_picker.take() else {
+        let Some(picker) = self.analytics_dialog_state.take_export_picker() else {
             return Ok(());
         };
         let (format, path) = match picker.selected {
@@ -50,7 +50,7 @@ impl AppState {
             publication_profile_name,
             selected_filters,
             ..
-        }) = self.analytics_report_dialog.clone()
+        }) = self.analytics_dialog_state.report_dialog().cloned()
         else {
             return Ok(());
         };
@@ -70,7 +70,7 @@ impl AppState {
         } else {
             self.app.save_analysis_report_definition(&definition)?
         };
-        self.analytics_report_dialog = None;
+        self.analytics_dialog_state.clear_report_dialog();
         self.run_analytics_report(definition)?;
         self.message = format!(
             "Saved report definition and opened report · {}",
@@ -143,21 +143,22 @@ impl AppState {
                     .position(|choice| choice.filter.as_ref() == Some(filter))
             })
             .unwrap_or(0);
-        self.analytics_report_dialog = Some(AnalyticsReportDialog::Builder {
-            name: definition.name.clone(),
-            previous_name: Some(definition.name),
-            dimension: definition.group_by,
-            cross_tab_by: definition.cross_tab_by,
-            measure: definition.measure,
-            scope_choices,
-            scope_node_id: definition.scope_node_id,
-            publication_profile_name: definition.publication_profile_name,
-            scope_index,
-            filters,
-            selected_filters: definition.filters,
-            filter_index,
-            focus: 0,
-        });
+        self.analytics_dialog_state
+            .set_report_dialog(AnalyticsReportDialog::Builder {
+                name: definition.name.clone(),
+                previous_name: Some(definition.name),
+                dimension: definition.group_by,
+                cross_tab_by: definition.cross_tab_by,
+                measure: definition.measure,
+                scope_choices,
+                scope_node_id: definition.scope_node_id,
+                publication_profile_name: definition.publication_profile_name,
+                scope_index,
+                filters,
+                selected_filters: definition.filters,
+                filter_index,
+                focus: 0,
+            });
         self.message =
             "Edit report · Ctrl+S saves changes and runs; Enter moves between fields".into();
         Ok(())

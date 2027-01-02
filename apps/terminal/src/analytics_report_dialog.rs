@@ -12,7 +12,7 @@ use ratatui::{
 };
 
 pub(super) fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(picker) = &s.analytics_export_picker else {
+    let Some(picker) = s.analytics_dialog_state.export_picker() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
@@ -81,10 +81,10 @@ pub(super) fn handle_key(
     s: &mut AppState,
     k: KeyEvent,
 ) -> Result<bool, Box<dyn std::error::Error>> {
-    if s.analytics_report_dialog.is_none() {
+    if s.analytics_dialog_state.report_dialog().is_none() {
         return Ok(false);
     }
-    let Some(dialog) = s.analytics_report_dialog.as_mut() else {
+    let Some(dialog) = s.analytics_dialog_state.report_dialog_mut() else {
         return Ok(false);
     };
     match dialog {
@@ -104,7 +104,7 @@ pub(super) fn handle_key(
             ..
         } => match k.code {
             KeyCode::Esc => {
-                s.analytics_report_dialog = None;
+                s.analytics_dialog_state.clear_report_dialog();
                 s.message = "Report Builder cancelled · no report saved".into();
             }
             KeyCode::Tab | KeyCode::Down => *focus = (*focus + 1) % 6,
@@ -204,7 +204,7 @@ pub(super) fn handle_key(
                     s.message = "Saved report deletion cancelled".into();
                 }
                 KeyCode::Esc => {
-                    s.analytics_report_dialog = None;
+                    s.analytics_dialog_state.clear_report_dialog();
                     s.message = "Saved Reports closed".into();
                 }
                 KeyCode::Up | KeyCode::Char('k') if !*confirm_delete => {
@@ -239,27 +239,29 @@ pub(super) fn handle_key(
                         s.app.delete_analysis_report_definition(&definition.name)?;
                         let reports = s.app.list_analysis_report_definitions()?;
                         if reports.is_empty() {
-                            s.analytics_report_dialog = None;
+                            s.analytics_dialog_state.clear_report_dialog();
                             s.message = format!("Deleted saved report · {}", definition.name);
                         } else {
-                            let selected = match s.analytics_report_dialog.as_ref() {
+                            let selected = match s.analytics_dialog_state.report_dialog() {
                                 Some(AnalyticsReportDialog::Saved { selected, .. }) => {
                                     (*selected).min(reports.len() - 1)
                                 }
                                 _ => 0,
                             };
-                            s.analytics_report_dialog = Some(AnalyticsReportDialog::Saved {
-                                scope_labels: report_scope_labels(&s.app, &reports)?,
-                                reports,
-                                selected,
-                                confirm_delete: false,
-                            });
+                            s.analytics_dialog_state.set_report_dialog(
+                                AnalyticsReportDialog::Saved {
+                                    scope_labels: report_scope_labels(&s.app, &reports)?,
+                                    reports,
+                                    selected,
+                                    confirm_delete: false,
+                                },
+                            );
                             s.message = format!("Deleted saved report · {}", definition.name);
                         }
                     }
                     _ => {
                         s.run_analytics_report(definition)?;
-                        s.analytics_report_dialog = None;
+                        s.analytics_dialog_state.clear_report_dialog();
                     }
                 }
             }
@@ -269,7 +271,7 @@ pub(super) fn handle_key(
 }
 
 pub(super) fn draw(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(dialog) = &s.analytics_report_dialog else {
+    let Some(dialog) = s.analytics_dialog_state.report_dialog() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
