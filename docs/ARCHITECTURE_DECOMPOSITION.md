@@ -4964,3 +4964,12 @@ live in `story-storage/src/planning_boards.rs`. Board coordinates remain separat
 from manuscript ordering, and the existing storage transaction/constraint
 behavior is unchanged. `spatial_planning_board_keeps_positions_separate_from_manuscript_order`
 passed after the extraction.
+
+### Manuscript assembly storage
+
+Assembly definitions/items and the durable draft lifecycle (snapshot creation,
+validation, conflict-aware commit and reopen) now live in
+`story-storage/src/manuscript_assemblies.rs`. The module keeps the existing
+`ProjectStore` API and shared text-hash/durable-write helpers. Mixed-scene
+assembly draft persistence and external-conflict preservation passed focused
+regression after extraction.

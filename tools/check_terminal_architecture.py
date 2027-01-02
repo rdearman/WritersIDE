@@ -409,6 +409,21 @@ def main() -> int:
     ):
         errors.append("Story Bible templates and profiles belong in story_bible.rs")
 
+    assembly_storage = (ROOT / "crates/story-storage/src/manuscript_assemblies.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod manuscript_assemblies;" not in storage_root
+        or "pub fn create_assembly_draft(" not in assembly_storage
+        or "pub fn commit_assembly_draft(" not in assembly_storage
+        or "pub fn list_assembly_items(" not in assembly_storage
+        or "pub fn create_assembly_draft(" in storage_root
+        or "pub fn commit_assembly_draft(" in storage_root
+    ):
+        errors.append(
+            "assembly definitions and durable review drafts belong in manuscript_assemblies.rs"
+        )
+
     planning_board_storage = (ROOT / "crates/story-storage/src/planning_boards.rs").read_text(
         encoding="utf-8"
     )
