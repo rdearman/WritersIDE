@@ -448,7 +448,7 @@ def main() -> int:
         ROOT / "apps/terminal/src/destructive_action_dialogs.rs"
     ).read_text(encoding="utf-8")
     if app_state is None or re.search(
-        r"^\s{4}pending_(?:reading|scene|content_unit|structural_node)_removal\s*:",
+        r"^\s{4}pending_(?:reading|scene|content_unit|structural_node|series_book)_removal\s*:",
         app_state.group("body"),
         re.MULTILINE,
     ) or not all(
@@ -467,6 +467,9 @@ def main() -> int:
             "fn structural_node(",
             "fn set_structural_node(",
             "fn clear_structural_node(",
+            "fn series_book(",
+            "fn set_series_book(",
+            "fn clear_series_book(",
         )
     ):
         errors.append(

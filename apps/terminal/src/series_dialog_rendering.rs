@@ -62,7 +62,7 @@ pub(super) fn draw_book_type_dialog(f: &mut ratatui::Frame<'_>, book_type: story
 }
 
 pub(super) fn draw_series_book_removal_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(book) = &s.pending_series_book_removal else {
+    let Some(book) = s.destructive_actions.series_book() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());

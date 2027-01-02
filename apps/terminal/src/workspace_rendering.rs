@@ -1182,7 +1182,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.destructive_actions.structural_node().is_some() {
         draw_structural_node_removal_overlay(f, s);
     }
-    if s.pending_series_book_removal.is_some() {
+    if s.destructive_actions.series_book().is_some() {
         draw_series_book_removal_overlay(f, s);
     }
     if s.help_panel.is_some() {

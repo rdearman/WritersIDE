@@ -6406,7 +6406,6 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
         destructive_actions: DestructiveActionState::default(),
-        pending_series_book_removal: None,
         scrivener_import: None,
         series_form: None,
         book_type_dialog: None,

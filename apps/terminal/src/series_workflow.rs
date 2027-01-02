@@ -972,7 +972,7 @@ impl AppState {
                 .cloned()
                 .ok_or("Select a book to remove from the series")?;
             self.selected_series_root = Some(self.series_root()?);
-            self.pending_series_book_removal = Some(book.clone());
+            self.destructive_actions.set_series_book(book.clone());
             self.message = format!(
                 "Remove '{}' from this series? Its project and manuscript will be kept.",
                 book.title

@@ -1063,7 +1063,7 @@ fn removing_a_series_book_keeps_project_and_can_be_restored_from_file_menu() {
     state
         .execute_legacy_palette_command("series-remove-selected-book")
         .unwrap();
-    assert!(state.pending_series_book_removal.is_some());
+    assert!(state.destructive_actions.series_book().is_some());
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -4377,7 +4377,6 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
         destructive_actions: DestructiveActionState::default(),
-        pending_series_book_removal: None,
         scrivener_import: None,
         series_form: None,
         book_type_dialog: None,
@@ -5349,7 +5348,6 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
         destructive_actions: DestructiveActionState::default(),
-        pending_series_book_removal: None,
         scrivener_import: None,
         series_form: None,
         book_type_dialog: None,

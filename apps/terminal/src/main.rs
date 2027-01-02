@@ -1093,7 +1093,6 @@ struct AppState {
     pane_navigation: PaneNavigationState,
     pane_layout: Option<pane_layout::PaneLayout>,
     restore_pane_layout: Option<pane_layout::PaneLayout>,
-    pending_series_book_removal: Option<story_series::SeriesBook>,
     scrivener_import: Option<ScrivenerImportWizard>,
     series_form: Option<SeriesActionForm>,
     book_type_dialog: Option<story_core::BookType>,
@@ -5211,7 +5210,6 @@ impl AppState {
             pane_layout_state: PaneLayoutState::default(),
             writing_activity: WritingActivityState::from_active(writing_session),
             destructive_actions: DestructiveActionState::default(),
-            pending_series_book_removal: None,
             scrivener_import: None,
             series_form: None,
             book_type_dialog: None,
@@ -10379,7 +10377,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     let k = if k.code == KeyCode::Char(' ')
-        && (s.pending_series_book_removal.is_some()
+        && (s.destructive_actions.series_book().is_some()
             || s.destructive_actions.structural_node().is_some()
             || s.destructive_actions.content_unit().is_some()
             || s.destructive_actions.scene().is_some()

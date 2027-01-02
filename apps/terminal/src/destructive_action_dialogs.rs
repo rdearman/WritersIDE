@@ -11,6 +11,7 @@ pub(super) struct DestructiveActionState {
     scene: Option<SceneRemovalDialog>,
     content_unit: Option<ContentUnitRemovalDialog>,
     structural_node: Option<StructuralNodeRemovalDialog>,
+    series_book: Option<story_series::SeriesBook>,
 }
 
 impl DestructiveActionState {
@@ -65,19 +66,31 @@ impl DestructiveActionState {
     pub(super) fn clear_structural_node(&mut self) {
         self.structural_node = None;
     }
+
+    pub(super) fn series_book(&self) -> Option<&story_series::SeriesBook> {
+        self.series_book.as_ref()
+    }
+
+    pub(super) fn set_series_book(&mut self, book: story_series::SeriesBook) {
+        self.series_book = Some(book);
+    }
+
+    pub(super) fn clear_series_book(&mut self) {
+        self.series_book = None;
+    }
 }
 
 pub(super) fn handle_pending_removal_key(
     s: &mut AppState,
     k: KeyEvent,
 ) -> Result<bool, Box<dyn std::error::Error>> {
-    if let Some(book) = s.pending_series_book_removal.clone() {
+    if let Some(book) = s.destructive_actions.series_book().cloned() {
         match k.code {
             KeyCode::Enter | KeyCode::Char('y' | 'Y') => {
                 let root = s.series_root()?;
                 let mut series = story_series::SeriesStore::open(&root)?;
                 series.remove_book(book.id)?;
-                s.pending_series_book_removal = None;
+                s.destructive_actions.clear_series_book();
                 s.series_removed_books_view = true;
                 s.selected = 0;
                 s.message = format!(
@@ -86,7 +99,7 @@ pub(super) fn handle_pending_removal_key(
                 );
             }
             KeyCode::Esc | KeyCode::Char('n' | 'N') => {
-                s.pending_series_book_removal = None;
+                s.destructive_actions.clear_series_book();
                 s.message = "Cancelled · book remains in the series".into();
             }
             _ => {}
