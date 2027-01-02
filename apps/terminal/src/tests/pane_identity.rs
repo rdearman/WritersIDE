@@ -2109,7 +2109,7 @@ fn first_registered_external_buffer_stays_read_only_and_supports_internal_copy()
         KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert_eq!(state.clipboard, "Reference words");
+    assert_eq!(state.clipboard_state.text(), "Reference words");
 }
 
 #[test]
@@ -4397,10 +4397,8 @@ fn editor_keeps_dirty_document_buffers_when_opening_another_scene() {
         project_transition: ProjectTransitionState::default(),
         pending_command_sequence: None,
         keybinding_manager: None,
-        clipboard: String::new(),
-        format_clipboard: None,
+        clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
-        pending_terminal_clipboard: None,
         snippet_state: SnippetState::default(),
         registers: BTreeMap::new(),
         macros: BTreeMap::new(),
@@ -4691,10 +4689,8 @@ fn keyboard_save_is_not_a_quit_or_workspace_command() {
         project_transition: ProjectTransitionState::default(),
         pending_command_sequence: None,
         keybinding_manager: None,
-        clipboard: String::new(),
-        format_clipboard: None,
+        clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
-        pending_terminal_clipboard: None,
         snippet_state: SnippetState::default(),
         registers: BTreeMap::new(),
         macros: BTreeMap::new(),
@@ -4843,10 +4839,8 @@ fn revisions_workspace_restores_only_the_selected_changed_hunk() {
         project_transition: ProjectTransitionState::default(),
         pending_command_sequence: None,
         keybinding_manager: None,
-        clipboard: String::new(),
-        format_clipboard: None,
+        clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
-        pending_terminal_clipboard: None,
         snippet_state: SnippetState::default(),
         registers: BTreeMap::new(),
         macros: BTreeMap::new(),
@@ -5149,10 +5143,8 @@ fn project_search_routes_each_story_entity_to_its_record_workspace() {
         project_transition: ProjectTransitionState::default(),
         pending_command_sequence: None,
         keybinding_manager: None,
-        clipboard: String::new(),
-        format_clipboard: None,
+        clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
-        pending_terminal_clipboard: None,
         snippet_state: SnippetState::default(),
         registers: BTreeMap::new(),
         macros: BTreeMap::new(),
@@ -5696,7 +5688,7 @@ fn edit_menu_selection_and_copy_work_in_read_only_external_text_panes() {
     state
         .dispatch_registered_command_id("edit.copy-selection")
         .unwrap();
-    assert_eq!(state.clipboard, "REFERENCE TEXT");
+    assert_eq!(state.clipboard_state.text(), "REFERENCE TEXT");
     assert!(state.message.contains("Copied 14 characters"));
 
     state.focus_editor_pane();

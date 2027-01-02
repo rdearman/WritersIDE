@@ -714,7 +714,7 @@ pub(super) fn run(
                         pending_key_render =
                             Some((input_started, input_started.elapsed(), format!("{k:?}")));
                     }
-                    if let Some(text) = s.pending_terminal_clipboard.take() {
+                    if let Some(text) = s.clipboard_state.take_pending_terminal_text() {
                         if let Some(sequence) = terminal_clipboard_sequence(&text) {
                             execute!(t.backend_mut(), crossterm::style::Print(sequence))?;
                         } else {

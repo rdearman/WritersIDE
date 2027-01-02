@@ -3157,7 +3157,9 @@ fn manuscript_counts_follow_live_revisions_and_project_save_without_structural_c
     state.refresh().unwrap();
     state.open_scene(scene).unwrap();
     assert_counts(&state, scene, 0);
-    state.clipboard = "Alpha beta.\n\nGamma delta.\n".into();
+    state
+        .clipboard_state
+        .set_text("Alpha beta.\n\nGamma delta.\n".into());
     state.paste_clipboard();
     assert_counts(&state, scene, 4);
     state.undo_edit();
@@ -5279,7 +5281,7 @@ fn opening_outline_container_preserves_dirty_scene_buffer() {
         Some("Chapter prose\n\nUn")
     );
     state.copy_selected_text().unwrap();
-    assert_eq!(state.clipboard, "Chapter prose\n\nUn");
+    assert_eq!(state.clipboard_state.text(), "Chapter prose\n\nUn");
     state.pane_states.get_mut(pane_id).unwrap().cursor = state.cursor;
     let rendered = continuous_editor_view(
         &mut state.editor,
@@ -6436,10 +6438,8 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         project_transition: ProjectTransitionState::default(),
         pending_command_sequence: None,
         keybinding_manager: None,
-        clipboard: String::new(),
-        format_clipboard: None,
+        clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
-        pending_terminal_clipboard: None,
         snippet_state: SnippetState::default(),
         registers: BTreeMap::new(),
         macros: BTreeMap::new(),

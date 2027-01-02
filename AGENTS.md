@@ -361,6 +361,11 @@ indicate a credible data-integrity risk. Do not weaken tests.
   editor-tool JSON stays format-compatible; consumers use state projections
   and lifecycle operations instead of duplicating snippet/session fields in
   `AppState`.
+- Keep WIDE clipboard text, copied inline formatting and pending terminal
+  clipboard delivery behind `ClipboardState` in
+  `apps/terminal/src/clipboard_state.rs`. Clipboard integrations must consume
+  pending terminal delivery once and must not couple it to WIDE's persistent
+  in-app clipboard contents.
 - Keep stable project-symbol inventory and Emacs TAGS export in
   `story-app/src/symbol_export.rs`; `WriterApp` remains the façade and the
   export must continue to use its existing project-safe atomic file writer.

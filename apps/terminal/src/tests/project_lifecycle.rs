@@ -3874,7 +3874,7 @@ fn select_all_in_continuous_view_covers_all_sources_and_cut_undo_restores_them()
     )
     .unwrap();
     assert_eq!(
-        state.clipboard,
+        state.clipboard_state.text(),
         "Chapter-owned prose\n\nFirst scene prose\n\nSecond scene prose"
     );
     for key in [
@@ -4409,10 +4409,8 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         project_transition: ProjectTransitionState::default(),
         pending_command_sequence: None,
         keybinding_manager: None,
-        clipboard: String::new(),
-        format_clipboard: None,
+        clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
-        pending_terminal_clipboard: None,
         snippet_state: SnippetState::default(),
         registers: BTreeMap::new(),
         macros: BTreeMap::new(),
@@ -5383,10 +5381,8 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         project_transition: ProjectTransitionState::default(),
         pending_command_sequence: None,
         keybinding_manager: None,
-        clipboard: String::new(),
-        format_clipboard: None,
+        clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
-        pending_terminal_clipboard: None,
         snippet_state: SnippetState::default(),
         registers: BTreeMap::new(),
         macros: BTreeMap::new(),

@@ -704,8 +704,8 @@ impl AppState {
             return Ok(());
         };
         self.remember_kill(text.clone())?;
-        self.clipboard = text.clone();
-        self.pending_terminal_clipboard = Some(text);
+        self.clipboard_state.set_text(text.clone());
+        self.clipboard_state.set_pending_terminal_text(text);
         if self.delete_selection() {
             self.message = "Selection cut · Undo restores it".into();
         } else {
@@ -723,12 +723,12 @@ impl AppState {
             return Ok(());
         };
         self.remember_kill(text.clone())?;
-        self.clipboard = text.clone();
-        self.pending_terminal_clipboard = Some(text);
+        self.clipboard_state.set_text(text.clone());
+        self.clipboard_state.set_pending_terminal_text(text);
         self.message = if self.focused_external_text_pane().is_some() {
             format!(
                 "Copied {} characters to WIDE's clipboard · desktop paste uses the terminal command (often Shift+Insert)",
-                self.clipboard.chars().count()
+                self.clipboard_state.text().chars().count()
             )
         } else {
             "Selection copied to WIDE's clipboard · desktop paste uses the terminal command (often Shift+Insert)".into()
@@ -736,11 +736,11 @@ impl AppState {
         Ok(())
     }
     pub(crate) fn paste_clipboard(&mut self) {
-        if self.clipboard.is_empty() {
+        if self.clipboard_state.text().is_empty() {
             self.message = "WIDE's clipboard is empty · desktop clipboard paste uses the terminal command (often Shift+Insert)".into();
             return;
         }
-        let text = self.clipboard.clone();
+        let text = self.clipboard_state.text().to_owned();
         self.insert_text_undoably(&text, "Pasted clipboard text");
     }
     pub(crate) fn insert(&mut self, ch: char) {

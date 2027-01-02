@@ -17,7 +17,7 @@ impl AppState {
             .kill_ring_state
             .select(index)
             .ok_or("kill-ring index is out of range")?;
-        self.clipboard = text.clone();
+        self.clipboard_state.set_text(text.clone());
         self.push_undo();
         self.paste_text(&text);
         Ok(())

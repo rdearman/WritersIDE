@@ -52,7 +52,7 @@ fn shared_multiline_field_editor_selects_across_lines_and_undoes_edits() {
     )
     .unwrap();
     assert_eq!(state.prompt_selection_anchor, Some(0));
-    assert_eq!(state.clipboard, "");
+    assert_eq!(state.clipboard_state.text(), "");
     let rendered = wrap_multiline_editor_selection(
         &state.prompt,
         state.prompt_cursor,
@@ -72,7 +72,7 @@ fn shared_multiline_field_editor_selects_across_lines_and_undoes_edits() {
         KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert_eq!(state.clipboard, "alpha\n");
+    assert_eq!(state.clipboard_state.text(), "alpha\n");
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL),
@@ -100,7 +100,7 @@ fn shared_multiline_field_editor_selects_across_lines_and_undoes_edits() {
         KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert_eq!(state.clipboard, "beta");
+    assert_eq!(state.clipboard_state.text(), "beta");
     state.prompt_selection_anchor = None;
     handle(&mut state, KeyEvent::new(KeyCode::End, KeyModifiers::NONE)).unwrap();
     handle(
@@ -1143,7 +1143,7 @@ fn pasted_text_is_reviewed_before_unicode_cleanup_and_preserves_literal_code() {
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
     let source = "safe\u{00A0}space\u{200B}\n    literal\u{00A0}value";
-    state.clipboard = source.to_owned();
+    state.clipboard_state.set_text(source.to_owned());
     state.paste_clipboard();
 
     assert!(state.unicode_paste_review.is_some());
@@ -1168,7 +1168,7 @@ fn pasted_text_is_reviewed_before_unicode_cleanup_and_preserves_literal_code() {
     state.undo_edit();
     assert_eq!(state.editor.join("\n"), "");
 
-    state.clipboard = source.to_owned();
+    state.clipboard_state.set_text(source.to_owned());
     state.paste_clipboard();
     state.handle_unicode_paste_review_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(state.editor.join("\n"), source);
@@ -1226,7 +1226,7 @@ fn keybinding_manager_selects_and_persists_wordstar_profile_with_editor_navigati
     )
     .unwrap();
     assert_eq!(state.editor[0], " two", "global Ctrl+X cuts selected text");
-    assert_eq!(state.clipboard, "one");
+    assert_eq!(state.clipboard_state.text(), "one");
 }
 
 #[test]
@@ -1338,10 +1338,8 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         project_transition: ProjectTransitionState::default(),
         pending_command_sequence: None,
         keybinding_manager: None,
-        clipboard: String::new(),
-        format_clipboard: None,
+        clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
-        pending_terminal_clipboard: None,
         snippet_state: SnippetState::default(),
         registers: BTreeMap::new(),
         macros: BTreeMap::new(),
@@ -2435,7 +2433,9 @@ fn format_only_clipboard_applies_combined_style_with_one_undo() {
     app.save_scene_text(scene, Some(&hash), original).unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.open_scene(scene).unwrap();
-    state.clipboard = "ordinary manuscript clipboard".into();
+    state
+        .clipboard_state
+        .set_text("ordinary manuscript clipboard".into());
 
     let source_start = original.find("source").unwrap();
     let source_end = source_start + "source".len();
@@ -2443,7 +2443,7 @@ fn format_only_clipboard_applies_combined_style_with_one_undo() {
     state.cursor = editor_position_from_byte(original, source_end).unwrap();
     state.copy_formatting().unwrap();
     assert_eq!(
-        state.format_clipboard,
+        state.clipboard_state.formatting(),
         Some(pane_registry::InlineFormatState {
             bold: true,
             italic: true,
@@ -2468,7 +2468,10 @@ fn format_only_clipboard_applies_combined_style_with_one_undo() {
     )
     .unwrap();
     assert!(styled.bold && styled.italic);
-    assert_eq!(state.clipboard, "ordinary manuscript clipboard");
+    assert_eq!(
+        state.clipboard_state.text(),
+        "ordinary manuscript clipboard"
+    );
 
     state.undo_edit();
     assert_eq!(state.editor.join("\n"), original);
@@ -2508,7 +2511,7 @@ fn format_only_clipboard_uses_first_rendered_style_for_mixed_source_selection() 
     state.copy_formatting().unwrap();
 
     assert_eq!(
-        state.format_clipboard,
+        state.clipboard_state.formatting(),
         Some(pane_registry::InlineFormatState {
             bold: true,
             ..pane_registry::InlineFormatState::default()
@@ -2557,7 +2560,7 @@ fn format_only_clipboard_copies_from_selection_spanning_continuous_documents() {
 
     state.copy_formatting().unwrap();
     assert_eq!(
-        state.format_clipboard,
+        state.clipboard_state.formatting(),
         Some(pane_registry::InlineFormatState {
             bold: true,
             ..pane_registry::InlineFormatState::default()
@@ -4398,10 +4401,8 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         project_transition: ProjectTransitionState::default(),
         pending_command_sequence: None,
         keybinding_manager: None,
-        clipboard: String::new(),
-        format_clipboard: None,
+        clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
-        pending_terminal_clipboard: None,
         snippet_state: SnippetState::default(),
         registers: BTreeMap::new(),
         macros: BTreeMap::new(),
@@ -4453,7 +4454,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert_eq!(state.clipboard, "pha\nbe");
+    assert_eq!(state.clipboard_state.text(), "pha\nbe");
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL),
@@ -4531,10 +4532,8 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         project_transition: ProjectTransitionState::default(),
         pending_command_sequence: None,
         keybinding_manager: None,
-        clipboard: String::new(),
-        format_clipboard: None,
+        clipboard_state: ClipboardState::default(),
         outline_clipboard_state: OutlineClipboardState::default(),
-        pending_terminal_clipboard: None,
         snippet_state: SnippetState::default(),
         registers: BTreeMap::new(),
         macros: BTreeMap::new(),
@@ -5262,11 +5261,11 @@ fn external_text_file_opens_read_only_and_copies_selected_text_into_manuscript()
     )
     .unwrap();
     assert_eq!(
-        state.clipboard,
+        state.clipboard_state.text(),
         "* Research note\n\nA copied paragraph stays external."
     );
     assert_eq!(
-        state.pending_terminal_clipboard.as_deref(),
+        state.clipboard_state.pending_terminal_text(),
         Some("* Research note\n\nA copied paragraph stays external.")
     );
     assert_eq!(
@@ -5330,7 +5329,7 @@ fn external_text_file_opens_read_only_and_copies_selected_text_into_manuscript()
         KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert_eq!(state.clipboard, external_text);
+    assert_eq!(state.clipboard_state.text(), external_text);
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE),
@@ -5377,7 +5376,7 @@ fn edit_menu_exposes_working_selection_clipboard_and_undo_actions() {
     run_edit_menu(&mut state, "edit.select-all");
     assert_eq!(state.selected_text().as_deref(), Some("alpha beta"));
     run_edit_menu(&mut state, "edit.copy-selection");
-    assert_eq!(state.clipboard, "alpha beta");
+    assert_eq!(state.clipboard_state.text(), "alpha beta");
     run_edit_menu(&mut state, "edit.cut-selection");
     assert_eq!(state.editor.join("\n"), "");
     run_edit_menu(&mut state, "edit.undo");
@@ -6399,7 +6398,7 @@ fn rendered_editor_navigation_and_typing_map_to_canonical_markdown_boundaries() 
         KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert_eq!(state.clipboard, "o");
+    assert_eq!(state.clipboard_state.text(), "o");
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE),

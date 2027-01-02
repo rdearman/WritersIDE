@@ -3525,7 +3525,7 @@ fn direct_prose_live_counts_roll_up_without_saving_or_creating_scenes() {
     state.refresh().unwrap();
     state.open_content_unit(prose).unwrap();
     let _ = outline_workspace_items(&state);
-    state.clipboard = "Direct prose\n\n".into();
+    state.clipboard_state.set_text("Direct prose\n\n".into());
     state.paste_clipboard();
     let rows = outline_workspace_items(&state);
     for title in ["Prose section", "Prose chapter"] {

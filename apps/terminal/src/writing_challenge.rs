@@ -131,7 +131,7 @@ pub(super) fn handle_dialog_key(
                         &mut dialog.title_cursor,
                         &mut dialog.title_selection_anchor,
                         k,
-                        &mut s.clipboard,
+                        s.clipboard_state.text_mut(),
                     );
                 }
             }

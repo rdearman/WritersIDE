@@ -620,7 +620,7 @@ impl AppState {
             "edit.cut-selection" | "edit.delete-selection" if self.selected_text().is_none() => {
                 return Some("Select manuscript text first");
             }
-            "edit.paste-clipboard" if self.clipboard.is_empty() => {
+            "edit.paste-clipboard" if self.clipboard_state.text().is_empty() => {
                 return Some("The local clipboard is empty");
             }
             "search.find-next" | "search.find-previous" if !self.has_active_search_results() => {

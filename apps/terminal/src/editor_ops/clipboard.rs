@@ -22,10 +22,11 @@ impl AppState {
         } else {
             self.inline_format_at_cursor()
         };
-        self.format_clipboard = Some(pane_registry::InlineFormatState {
-            armed: false,
-            ..format
-        });
+        self.clipboard_state
+            .set_formatting(pane_registry::InlineFormatState {
+                armed: false,
+                ..format
+            });
         self.message = format!(
             "Copied formatting [{}] · select text and use Paste Formatting, or paste at the caret for subsequent typing",
             inline_format_label(format)
@@ -34,7 +35,7 @@ impl AppState {
     }
 
     pub(crate) fn paste_formatting(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(format) = self.format_clipboard else {
+        let Some(format) = self.clipboard_state.formatting() else {
             self.message = "Formatting clipboard is empty · use Copy Formatting first".into();
             return Ok(());
         };

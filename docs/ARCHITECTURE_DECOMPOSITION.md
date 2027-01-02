@@ -4703,3 +4703,17 @@ those schema/test hunks remain unstaged and untouched; subsequent root
 extractions must continue to preserve that boundary. Existing extracted
 storage boundaries also include `project_save.rs` and
 `diagnostic_transaction.rs`.
+
+
+### Clipboard ownership boundary
+
+The terminal's local manuscript clipboard text, format-only clipboard and
+one-shot terminal clipboard output now belong to `ClipboardState` in
+`apps/terminal/src/clipboard_state.rs`. UI workflows obtain narrow text access
+for existing single-line editors and use typed operations for formatting and
+terminal delivery. The delivery payload is consumed once and remains distinct
+from the application's clipboard contents. `cargo check -p
+writers-ide-terminal` and the multiline copy/cut/paste regression passed; all
+four format-only clipboard unit tests passed; and the production PTY
+cross-document clipboard journey passed (26.56 s). The terminal architecture
+guard passed over 217 Rust files. Human acceptance remains open.

@@ -173,6 +173,32 @@ def main() -> int:
             "snippet definitions and temporary snippet UI lifecycle must remain behind SnippetState"
         )
 
+    clipboard_state = (ROOT / "apps/terminal/src/clipboard_state.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        app_state is None
+        or "clipboard_state: ClipboardState" not in app_state.group("body")
+        or re.search(
+            r"^\s{4}(?:clipboard|format_clipboard|pending_terminal_clipboard)\s*:",
+            app_state.group("body"),
+            re.MULTILINE,
+        )
+        or not all(
+            operation in clipboard_state
+            for operation in (
+                "struct ClipboardState",
+                "fn text_mut(",
+                "fn formatting(",
+                "fn set_formatting(",
+                "fn take_pending_terminal_text(",
+            )
+        )
+    ):
+        errors.append(
+            "local text, formatting and one-shot terminal delivery must remain behind ClipboardState"
+        )
+
     find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
         encoding="utf-8"
     )

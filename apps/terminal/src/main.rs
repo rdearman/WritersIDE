@@ -232,6 +232,8 @@ mod menu_state;
 use menu_state::{MenuInteractionState, MenuState};
 mod outline_clipboard_state;
 use outline_clipboard_state::{OutlineClipboardItem, OutlineClipboardState};
+mod clipboard_state;
+use clipboard_state::ClipboardState;
 mod keybinding_render;
 mod keymap;
 #[cfg(test)]
@@ -1067,10 +1069,8 @@ struct AppState {
     project_transition: ProjectTransitionState,
     pending_command_sequence: Option<PendingCommandSequence>,
     keybinding_manager: Option<KeybindingManagerState>,
-    clipboard: String,
-    format_clipboard: Option<pane_registry::InlineFormatState>,
+    clipboard_state: ClipboardState,
     outline_clipboard_state: OutlineClipboardState,
-    pending_terminal_clipboard: Option<String>,
     snippet_state: SnippetState,
     registers: BTreeMap<String, String>,
     macros: BTreeMap<String, Vec<story_core::EditMacroOp>>,
@@ -5247,10 +5247,8 @@ impl AppState {
             project_transition: ProjectTransitionState::default(),
             pending_command_sequence: None,
             keybinding_manager: None,
-            clipboard: String::new(),
-            format_clipboard: None,
+            clipboard_state: ClipboardState::default(),
             outline_clipboard_state: OutlineClipboardState::default(),
-            pending_terminal_clipboard: None,
             snippet_state: SnippetState::new(tools.snippets, user_snippets, user_snippets_path),
             registers: tools.registers,
             macros: tools.macros,
@@ -10037,8 +10035,10 @@ fn handle_external_reference_key(
             state.message = "Select text in the read-only reference before copying".into();
             return Ok(());
         }
-        state.clipboard = text.clone();
-        state.pending_terminal_clipboard = Some(text.clone());
+        state.clipboard_state.set_text(text.clone());
+        state
+            .clipboard_state
+            .set_pending_terminal_text(text.clone());
         state.remember_kill(text.clone())?;
         state.message = format!(
             "Copied {} characters to WIDE's clipboard",
@@ -12317,7 +12317,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 &mut s.prompt_cursor,
                 &mut s.prompt_selection_anchor,
                 k,
-                &mut s.clipboard,
+                s.clipboard_state.text_mut(),
             ) {
                 SingleLineEditResult::Copied => s.message = "Index term copied".into(),
                 SingleLineEditResult::Cut => s.message = "Index term cut".into(),
@@ -12353,7 +12353,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     &mut s.prompt_cursor,
                     &mut s.prompt_selection_anchor,
                     k,
-                    &mut s.clipboard,
+                    s.clipboard_state.text_mut(),
                 );
             }
         }
@@ -12374,7 +12374,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 &mut s.prompt_cursor,
                 &mut s.prompt_selection_anchor,
                 k,
-                &mut s.clipboard,
+                s.clipboard_state.text_mut(),
             ) {
                 SingleLineEditResult::Copied => {
                     s.message = "Selected Book metadata text copied to WIDE's clipboard".into()
@@ -12401,7 +12401,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 &mut s.prompt_cursor,
                 &mut s.prompt_selection_anchor,
                 k,
-                &mut s.clipboard,
+                s.clipboard_state.text_mut(),
             ) {
                 SingleLineEditResult::Copied => {
                     s.message = "Selected chronology text copied to WIDE's clipboard".into()
@@ -12428,7 +12428,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 &mut s.prompt_cursor,
                 &mut s.prompt_selection_anchor,
                 k,
-                &mut s.clipboard,
+                s.clipboard_state.text_mut(),
             ) {
                 SingleLineEditResult::Copied => {
                     s.message = "Selected picture description copied to WIDE's clipboard".into()
@@ -12523,7 +12523,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         &mut s.prompt_cursor,
                         &mut s.prompt_selection_anchor,
                         k,
-                        &mut s.clipboard,
+                        s.clipboard_state.text_mut(),
                     ) {
                         SingleLineEditResult::Copied => {
                             s.message = format!(
@@ -13504,7 +13504,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     &mut s.prompt_cursor,
                     &mut s.prompt_selection_anchor,
                     k,
-                    &mut s.clipboard,
+                    s.clipboard_state.text_mut(),
                 ) {
                     SingleLineEditResult::Copied => {
                         s.message = "Text copied to WIDE's clipboard".into();
@@ -13533,7 +13533,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         &mut s.prompt_cursor,
                         &mut s.prompt_selection_anchor,
                         k,
-                        &mut s.clipboard,
+                        s.clipboard_state.text_mut(),
                     );
                 }
             }
@@ -13555,7 +13555,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         &mut s.prompt_cursor,
                         &mut s.prompt_selection_anchor,
                         k,
-                        &mut s.clipboard,
+                        s.clipboard_state.text_mut(),
                     );
                 }
             }
@@ -13577,7 +13577,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     &mut s.prompt_cursor,
                     &mut s.prompt_selection_anchor,
                     k,
-                    &mut s.clipboard,
+                    s.clipboard_state.text_mut(),
                 ) {
                     SingleLineEditResult::Copied | SingleLineEditResult::Cut => {
                         s.message = "Title text edited".into();
@@ -14501,15 +14501,15 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 let anchor = reference.selection_anchor.unwrap_or(current_line);
                 let start = anchor.min(current_line);
                 let end = anchor.max(current_line);
-                s.clipboard = reference
+                let copied = reference
                     .content
                     .lines()
                     .skip(start)
                     .take(end.saturating_sub(start).saturating_add(1))
                     .collect::<Vec<_>>()
                     .join("\n");
-                s.pending_terminal_clipboard = Some(s.clipboard.clone());
-                let copied = s.clipboard.clone();
+                s.clipboard_state.set_text(copied.clone());
+                s.clipboard_state.set_pending_terminal_text(copied.clone());
                 s.remember_kill(copied)?;
                 s.message = "Copied to WIDE's clipboard · Ctrl+V pastes WIDE text; use terminal paste (often Shift+Insert) for desktop clipboard text".into();
                 return Ok(false);
@@ -14609,23 +14609,23 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             match k.code {
                 KeyCode::Char('c') => {
                     if let Some(text) = s.selected_text() {
-                        s.clipboard = text;
-                        let copied = s.clipboard.clone();
+                        s.clipboard_state.set_text(text);
+                        let copied = s.clipboard_state.text().to_owned();
                         s.remember_kill(copied)?;
                     }
                     return Ok(false);
                 }
                 KeyCode::Char('x') => {
                     if let Some(text) = s.selected_text() {
-                        s.clipboard = text;
-                        let cut = s.clipboard.clone();
+                        s.clipboard_state.set_text(text);
+                        let cut = s.clipboard_state.text().to_owned();
                         s.remember_kill(cut)?;
                         s.delete_selection();
                     }
                     return Ok(false);
                 }
                 KeyCode::Char('v') => {
-                    let text = s.clipboard.clone();
+                    let text = s.clipboard_state.text().to_owned();
                     s.normalize_rendered_cursor();
                     s.paste_text(&text);
                     return Ok(false);

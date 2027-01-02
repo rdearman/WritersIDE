@@ -82,7 +82,7 @@ impl AppState {
                         &mut dialog.cursor,
                         &mut dialog.selection_anchor,
                         key,
-                        &mut self.clipboard,
+                        self.clipboard_state.text_mut(),
                     ) {
                         SingleLineEditResult::Copied => {
                             self.message = "Folder name copied to WIDE's clipboard".into()
@@ -160,7 +160,7 @@ impl AppState {
                         &mut browser.path_cursor,
                         &mut browser.path_selection_anchor,
                         key,
-                        &mut self.clipboard,
+                        self.clipboard_state.text_mut(),
                     ) {
                         SingleLineEditResult::Copied => {
                             self.message = "Selected path text copied to WIDE's clipboard".into()
@@ -1577,7 +1577,7 @@ impl AppState {
                     &mut browser.name_cursor,
                     &mut browser.name_selection_anchor,
                     key,
-                    &mut self.clipboard,
+                    self.clipboard_state.text_mut(),
                 );
                 match edit {
                     SingleLineEditResult::Copied => {

@@ -152,7 +152,7 @@ impl AppState {
                 &mut self.prompt_cursor,
                 &mut self.prompt_selection_anchor,
                 key,
-                &mut self.clipboard,
+                self.clipboard_state.text_mut(),
             ) {
                 SingleLineEditResult::Copied => {
                     self.message = "Selected title text copied to WIDE's clipboard".into()
