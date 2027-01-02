@@ -218,3 +218,6 @@ indicate a credible data-integrity risk. Do not weaken tests.
   `story-app/src/reading_library.rs`, and cross-document link/inclusion
   traversal in `story-app/src/story_links.rs`. Maintain the WriterApp façade
   without returning these service bodies to its root.
+- Keep planning-board layout/export operations in
+  `story-app/src/planning_boards.rs` and Story Bible template/profile
+  persistence in `story-app/src/story_bible.rs`.

@@ -185,6 +185,26 @@ def main() -> int:
             "WriterApp reference-library services and story-link traversal must remain in their domain modules"
         )
 
+    planning_boards = (ROOT / "crates/story-app/src/planning_boards.rs").read_text(
+        encoding="utf-8"
+    )
+    story_bible = (ROOT / "crates/story-app/src/story_bible.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "pub fn planning_board_svg(" not in planning_boards
+        or "pub fn connect_planning_board_items(" not in planning_boards
+        or "pub fn planning_board_svg(" in story_app_root
+        or "pub fn connect_planning_board_items(" in story_app_root
+        or "pub fn save_story_bible_template(" not in story_bible
+        or "pub fn load_story_bible_profile(" not in story_bible
+        or "pub fn save_story_bible_template(" in story_app_root
+        or "pub fn load_story_bible_profile(" in story_app_root
+    ):
+        errors.append(
+            "WriterApp planning-board and Story Bible persistence services must remain in their domain modules"
+        )
+
     pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(
         encoding="utf-8"
     )

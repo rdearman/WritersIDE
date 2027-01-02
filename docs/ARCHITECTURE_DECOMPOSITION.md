@@ -3888,3 +3888,14 @@ focused Scrivener integration test passed after extraction, exercising
 research import, listing and provenance alongside manuscript hierarchy. The
 architecture guard protects the reading and link boundaries against root
 regrowth.
+
+### Story-app planning and Story Bible services
+
+Planning-board creation, card/connector mutation, listing and escaped SVG
+export now live in `planning_boards.rs`. Story Bible template/profile storage
+is in `story_bible.rs`. These modules retain the existing WriterApp API and
+ProjectStore boundary. `cargo check -p story-app` passed, and
+`cargo test -p story-app
+planning_board_svg_exports_cards_connectors_and_escaped_text --
+--test-threads=1` passed. The architecture guard protects the domain module
+boundaries from reaccumulating in the facade root.
