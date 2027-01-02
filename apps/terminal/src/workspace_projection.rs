@@ -2,7 +2,7 @@ use super::*;
 
 pub(crate) fn workspace_items(s: &AppState) -> Vec<String> {
     if s.workspace == Workspace::Series {
-        if let Some(wizard) = s.scrivener_import.as_ref() {
+        if let Some(wizard) = s.scrivener_import_state.current() {
             return wizard
                 .inventory
                 .items

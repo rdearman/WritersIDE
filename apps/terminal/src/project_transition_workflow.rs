@@ -188,7 +188,7 @@ impl AppState {
         let inventory = story_import::inspect_scrivener_project(&source)?;
         let plan = story_import::ScrivenerImportPlan::proposed(&inventory);
         let item_count = inventory.items.len();
-        self.scrivener_import = Some(ScrivenerImportWizard {
+        self.scrivener_import_state.start(ScrivenerImportWizard {
             series_root,
             folder_name,
             destination_selected: true,
@@ -218,7 +218,7 @@ impl AppState {
             .project_title()
             .unwrap_or(&inventory.title)
             .to_owned();
-        self.scrivener_import = Some(ScrivenerImportWizard {
+        self.scrivener_import_state.start(ScrivenerImportWizard {
             series_root,
             folder_name,
             destination_selected: true,
@@ -248,7 +248,7 @@ impl AppState {
             .get_project()
             .map(|project| project.title)
             .unwrap_or_else(|_| "current project".into());
-        self.scrivener_import = Some(ScrivenerImportWizard {
+        self.scrivener_import_state.start(ScrivenerImportWizard {
             series_root: self.app.project_root().to_owned(),
             folder_name: String::new(),
             destination_selected: true,
@@ -313,7 +313,7 @@ impl AppState {
             Kind::Skip,
         ];
         let selected = self.selected;
-        let Some(wizard) = self.scrivener_import.as_mut() else {
+        let Some(wizard) = self.scrivener_import_state.current_mut() else {
             return Ok(());
         };
         let Some(item) = wizard.inventory.items.get(selected) else {
@@ -340,7 +340,7 @@ impl AppState {
     }
     pub(super) fn toggle_scrivener_inclusion(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let selected = self.selected;
-        let Some(wizard) = self.scrivener_import.as_mut() else {
+        let Some(wizard) = self.scrivener_import_state.current_mut() else {
             return Ok(());
         };
         let Some(item) = wizard.inventory.items.get(selected) else {
@@ -373,8 +373,8 @@ impl AppState {
             );
         }
         let wizard = self
-            .scrivener_import
-            .as_ref()
+            .scrivener_import_state
+            .current()
             .ok_or("no Scrivener import preview is open")?;
         wizard
             .plan
@@ -418,7 +418,7 @@ impl AppState {
                 .project_root()
                 .join(format!("exports/scrivener-import-report-{run}.json"));
             write_json_atomically(&report_path, &report)?;
-            self.scrivener_import = None;
+            self.scrivener_import_state.clear();
             self.refresh()?;
             self.message = format!(
                 "Added Scrivener material to the current project · {} scene(s) · existing prose retained",
@@ -504,7 +504,7 @@ impl AppState {
                     .map(Path::to_path_buf),
             );
         }
-        self.scrivener_import = None;
+        self.scrivener_import_state.clear();
         self.selected_series_root =
             (target == ScrivenerImportTarget::Series).then_some(series_root);
         let status_message = if let Some(feedback) = unicode_feedback {

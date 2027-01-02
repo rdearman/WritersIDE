@@ -245,12 +245,12 @@ fn sanitized_scrivener_series_wizard_previews_maps_and_imports_without_touching_
         .unwrap();
     assert_eq!(state.workspace, Workspace::Series);
     assert!(!workspace_items(&state).is_empty());
-    assert!(state.scrivener_import.is_some());
+    assert!(state.scrivener_import_state.is_open());
 
     use story_import::ScrivenerDestinationKind as Kind;
     let mapping_items = state
-        .scrivener_import
-        .as_ref()
+        .scrivener_import_state
+        .current()
         .unwrap()
         .inventory
         .items
@@ -265,8 +265,8 @@ fn sanitized_scrivener_series_wizard_previews_maps_and_imports_without_touching_
         .collect::<Vec<_>>();
     for (source_document_id, type_code, area) in mapping_items {
         let decision = state
-            .scrivener_import
-            .as_mut()
+            .scrivener_import_state
+            .current_mut()
             .unwrap()
             .plan
             .decisions
@@ -286,8 +286,8 @@ fn sanitized_scrivener_series_wizard_previews_maps_and_imports_without_touching_
         }
     }
     let draft_index = state
-        .scrivener_import
-        .as_ref()
+        .scrivener_import_state
+        .current()
         .unwrap()
         .inventory
         .items
@@ -295,7 +295,13 @@ fn sanitized_scrivener_series_wizard_previews_maps_and_imports_without_touching_
         .position(|item| item.type_code.as_deref() == Some("DraftFolder"))
         .unwrap();
     state.selected = draft_index;
-    while state.scrivener_import.as_ref().unwrap().plan.decisions[draft_index].destination_kind
+    while state
+        .scrivener_import_state
+        .current()
+        .unwrap()
+        .plan
+        .decisions[draft_index]
+        .destination_kind
         != Kind::Chapter
     {
         handle(
@@ -309,7 +315,7 @@ fn sanitized_scrivener_series_wizard_previews_maps_and_imports_without_touching_
         KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert!(state.scrivener_import.is_none());
+    assert!(!state.scrivener_import_state.is_open());
     assert_eq!(state.app.get_project().unwrap().title, "Book One");
     assert_eq!(state.app.list_scenes(false).unwrap().len(), 1);
     let scene = state.app.list_scenes(false).unwrap().remove(0).scene.id;
@@ -400,7 +406,7 @@ fn standalone_scrivener_import_works_without_series_and_preserves_source() {
         .start_scrivener_import_standalone(source.clone())
         .unwrap();
     assert!(state.selected_series_root.is_none());
-    assert!(state.scrivener_import.is_none());
+    assert!(!state.scrivener_import_state.is_open());
     assert_eq!(state.workspace, Workspace::Outline);
     assert!(state.project_session.is_temporary());
     assert!(state.message.contains("temporary workspace"));
@@ -491,7 +497,7 @@ fn normal_scrivener_browser_f5_imports_selected_project_without_review_confirmat
     handle(&mut state, KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE)).unwrap();
 
     assert!(state.file_browser.is_none(), "{}", state.message);
-    assert!(state.scrivener_import.is_none());
+    assert!(!state.scrivener_import_state.is_open());
     assert_eq!(state.workspace, Workspace::Outline);
     assert_eq!(state.app.get_project().unwrap().title, "Windows Regression");
     assert!(state.project_session.is_temporary());
@@ -556,7 +562,7 @@ fn pressing_enter_on_scrivener_manifest_opens_import_preview() {
     .unwrap();
 
     assert!(state.file_browser.is_none());
-    let preview = state.scrivener_import.as_ref().unwrap();
+    let preview = state.scrivener_import_state.current().unwrap();
     assert_eq!(preview.target, ScrivenerImportTarget::CurrentProject);
     assert!(!preview.inventory.items.is_empty());
     assert!(state.message.contains("Add to current project preview"));
@@ -602,8 +608,8 @@ fn scrivener_import_into_current_project_preserves_existing_scene_and_prose() {
 
     use story_import::ScrivenerDestinationKind as Kind;
     let mappings = state
-        .scrivener_import
-        .as_ref()
+        .scrivener_import_state
+        .current()
         .unwrap()
         .inventory
         .items
@@ -618,8 +624,8 @@ fn scrivener_import_into_current_project_preserves_existing_scene_and_prose() {
         .collect::<Vec<_>>();
     for (source_id, type_code, area) in mappings {
         let decision = state
-            .scrivener_import
-            .as_mut()
+            .scrivener_import_state
+            .current_mut()
             .unwrap()
             .plan
             .decisions
@@ -637,19 +643,24 @@ fn scrivener_import_into_current_project_preserves_existing_scene_and_prose() {
         }
     }
     let draft_index = state
-        .scrivener_import
-        .as_ref()
+        .scrivener_import_state
+        .current()
         .unwrap()
         .inventory
         .items
         .iter()
         .position(|item| item.type_code.as_deref() == Some("DraftFolder"))
         .unwrap();
-    state.scrivener_import.as_mut().unwrap().plan.decisions[draft_index].destination_kind =
-        Kind::Chapter;
+    state
+        .scrivener_import_state
+        .current_mut()
+        .unwrap()
+        .plan
+        .decisions[draft_index]
+        .destination_kind = Kind::Chapter;
 
     state.commit_scrivener_import().unwrap();
-    assert!(state.scrivener_import.is_none());
+    assert!(!state.scrivener_import_state.is_open());
     assert_eq!(state.app.list_scenes(false).unwrap().len(), 2);
     assert_eq!(
         state.app.load_scene_text(existing_scene).unwrap().0,

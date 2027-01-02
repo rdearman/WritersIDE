@@ -118,7 +118,7 @@ impl AppState {
         }
         self.series_references = references;
         self.series_reference_view = true;
-        self.scrivener_import = None;
+        self.scrivener_import_state.clear();
         self.selected = 0;
         self.workspace = Workspace::Series;
         self.message = format!(
@@ -950,7 +950,7 @@ impl AppState {
         cmd: &str,
     ) -> Result<bool, Box<dyn std::error::Error>> {
         if cmd == "series-open" {
-            self.scrivener_import = None;
+            self.scrivener_import_state.clear();
             self.series_reference_view = false;
             self.series_removed_books_view = false;
             self.selected = 0;
@@ -984,7 +984,7 @@ impl AppState {
             self.selected_series_root = Some(root);
             self.series_reference_view = false;
             self.series_removed_books_view = true;
-            self.scrivener_import = None;
+            self.scrivener_import_state.clear();
             self.selected = 0;
             self.switch(Workspace::Series);
             self.message = "Removed Books · projects and manuscript files are preserved · Enter restores the selected membership".into();
@@ -1018,7 +1018,7 @@ impl AppState {
             let series = story_series::SeriesStore::create(&root, fields[1])?;
             self.selected_series_root = Some(series.root().to_owned());
             self.series_reference_view = false;
-            self.scrivener_import = None;
+            self.scrivener_import_state.clear();
             self.selected = 0;
             self.switch(Workspace::Series);
             self.message = format!(
@@ -1032,7 +1032,7 @@ impl AppState {
             let series = story_series::SeriesStore::open(&root)?;
             self.selected_series_root = Some(series.root().to_owned());
             self.series_reference_view = false;
-            self.scrivener_import = None;
+            self.scrivener_import_state.clear();
             self.selected = 0;
             self.switch(Workspace::Series);
             self.message = format!("Selected series '{}' · Enter opens a book", series.title());
@@ -1045,7 +1045,7 @@ impl AppState {
             let book = series.add_book(project_id, self.app.project_root(), title.trim(), None)?;
             self.selected_series_root = Some(root);
             self.series_reference_view = false;
-            self.scrivener_import = None;
+            self.scrivener_import_state.clear();
             self.selected = 0;
             self.switch(Workspace::Series);
             self.message = format!("Added current project as '{}'", book.title);

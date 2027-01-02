@@ -4763,3 +4763,13 @@ The temporary scene chooser used by “Open Scene in Focused Pane” now belongs
 diagnostic modal reporting all use the state owner; project and pane identities
 remain unchanged. Terminal compilation and the production-state regression
 that switches scenes while retaining an unsaved first-pane buffer passed.
+
+
+### Interactive Scrivener wizard ownership
+
+The optional interactive Scrivener import wizard now lives behind
+`ScrivenerImportState`; browser selection, preview editing, series transitions,
+rendering and project-transition completion use typed `current`, `start`,
+`is_open` and `clear` operations. The existing current-project import
+regression passed, including preservation of pre-existing scene and prose
+content. This keeps source project handling and import semantics unchanged.

@@ -219,10 +219,10 @@ impl AppState {
         let in_series_books = self.workspace == Workspace::Series
             && !self.series_reference_view
             && !self.series_removed_books_view
-            && self.scrivener_import.is_none();
+            && !self.scrivener_import_state.is_open();
         let in_removed_series_books = self.workspace == Workspace::Series
             && self.series_removed_books_view
-            && self.scrivener_import.is_none();
+            && !self.scrivener_import_state.is_open();
         direct.retain(|command| match command.id {
             "series.remove-selected-book" => in_series_books,
             "series.removed-books" => in_series_books,

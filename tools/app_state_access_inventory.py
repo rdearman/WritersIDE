@@ -54,6 +54,7 @@ OWNER_HINTS = {
     "command_palette_state": "CommandPaletteSession (command-search and buffer-choice lifecycle)",
     "scene_query_builder": "SceneQueryBuilderState (saved query construction lifecycle)",
     "scene_open_picker_state": "SceneOpenPickerState (focused-pane scene selection dialog lifecycle)",
+    "scrivener_import_state": "ScrivenerImportState (interactive import wizard lifecycle)",
     "grammar_worker": "GrammarBackgroundWorker (task lifecycle owner)",
     "plugin_host": "PluginHost (plugin subsystem owner)",
 }

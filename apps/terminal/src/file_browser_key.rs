@@ -539,8 +539,8 @@ impl AppState {
             {
                 let folder_name = browser.name.trim().to_owned();
                 let wizard = self
-                    .scrivener_import
-                    .as_mut()
+                    .scrivener_import_state
+                    .current_mut()
                     .ok_or("Scrivener import preview is no longer available")?;
                 match validate_scrivener_destination(
                     &wizard.inventory,
@@ -1156,8 +1156,8 @@ impl AppState {
                     FileBrowserPurpose::ImportScrivenerDestination => {
                         let folder_name = browser.name.trim().to_owned();
                         let wizard = self
-                            .scrivener_import
-                            .as_mut()
+                            .scrivener_import_state
+                            .current_mut()
                             .ok_or("Scrivener import preview is no longer available")?;
                         match validate_scrivener_destination(
                             &wizard.inventory,

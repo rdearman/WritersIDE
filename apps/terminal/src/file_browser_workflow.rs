@@ -316,8 +316,8 @@ impl AppState {
             | FileBrowserPurpose::ImportScrivenerSeries
             | FileBrowserPurpose::RestoreProjectBackupSource => String::new(),
             FileBrowserPurpose::ImportScrivenerDestination => self
-                .scrivener_import
-                .as_ref()
+                .scrivener_import_state
+                .current()
                 .map(|wizard| wizard.folder_name.clone())
                 .unwrap_or_default(),
             FileBrowserPurpose::Compile(format) => {

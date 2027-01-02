@@ -263,6 +263,8 @@ mod publication_command_workflow;
 mod scene_association_state;
 mod scene_open_picker_state;
 use scene_open_picker_state::SceneOpenPickerState;
+mod scrivener_import_state;
+use scrivener_import_state::ScrivenerImportState;
 mod scene_metadata_workflow;
 mod scene_projection_state;
 use scene_projection_state::SceneProjectionState;
@@ -1093,7 +1095,7 @@ struct AppState {
     pane_navigation: PaneNavigationState,
     pane_layout: Option<pane_layout::PaneLayout>,
     restore_pane_layout: Option<pane_layout::PaneLayout>,
-    scrivener_import: Option<ScrivenerImportWizard>,
+    scrivener_import_state: ScrivenerImportState,
     series_form: Option<SeriesActionForm>,
     book_type_dialog: Option<story_core::BookType>,
     recent_project_picker: Option<RecentProjectPicker>,
@@ -5210,7 +5212,7 @@ impl AppState {
             pane_layout_state: PaneLayoutState::default(),
             writing_activity: WritingActivityState::from_active(writing_session),
             destructive_actions: DestructiveActionState::default(),
-            scrivener_import: None,
+            scrivener_import_state: ScrivenerImportState::default(),
             series_form: None,
             book_type_dialog: None,
             recent_project_picker: None,
@@ -8931,7 +8933,7 @@ fn workspace_action_hint(state: &AppState) -> String {
 }
 
 fn detail_panel_title(state: &AppState) -> &'static str {
-    if state.scrivener_import.is_some() {
+    if state.scrivener_import_state.is_open() {
         "Import Details"
     } else if state.workspace == Workspace::Dashboard && state.scene_projection.scenes().is_empty()
     {
@@ -14715,10 +14717,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         return Ok(false);
     }
-    if s.workspace == Workspace::Series && s.scrivener_import.is_some() {
+    if s.workspace == Workspace::Series && s.scrivener_import_state.is_open() {
         match k.code {
             KeyCode::Esc => {
-                s.scrivener_import = None;
+                s.scrivener_import_state.clear();
                 s.selected = 0;
                 s.message =
                     "Scrivener import preview cancelled; the source and series were not changed"
@@ -14749,7 +14751,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 return Ok(false);
             }
-            KeyCode::Enter if s.scrivener_import.is_some() => {
+            KeyCode::Enter if s.scrivener_import_state.is_open() => {
                 if let Err(error) = s.commit_scrivener_import() {
                     s.message = format!("Import could not be completed: {error}");
                 }
@@ -15670,7 +15672,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 s.message = "No manuscript assembly selected".into();
             }
         }
-        KeyCode::Enter if s.workspace == Workspace::Series && s.scrivener_import.is_some() => {}
+        KeyCode::Enter
+            if s.workspace == Workspace::Series && s.scrivener_import_state.is_open() => {}
         KeyCode::Enter if s.workspace == Workspace::Series && s.series_removed_books_view => {
             match s.execute_legacy_palette_command("series-restore-selected-book") {
                 Ok(()) => {}

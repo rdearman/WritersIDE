@@ -290,7 +290,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 };
                 let mut state = ListState::default()
                     .with_selected(Some(list_selection.min(items.len().saturating_sub(1))));
-                let list_title = if s.scrivener_import.is_some() {
+                let list_title = if s.scrivener_import_state.is_open() {
                     "Scrivener Import · Review"
                 } else {
                     s.workspace.title()
@@ -416,7 +416,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     );
                 }
             } else {
-                let detail = if let Some(wizard) = s.scrivener_import.as_ref() {
+                let detail = if let Some(wizard) = s.scrivener_import_state.current() {
                     scrivener_import_detail(wizard, s.selected, &s.message)
                 } else if s.workspace == Workspace::Dashboard
                     && s.scene_projection.scenes().is_empty()
@@ -787,7 +787,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         format!(" · {}", s.message)
                     }
                 )
-            } else if let Some(wizard) = s.scrivener_import.as_ref() {
+            } else if let Some(wizard) = s.scrivener_import_state.current() {
                 let destination = if wizard.target == ScrivenerImportTarget::Standalone {
                     "WIDE temporary workspace"
                 } else {
@@ -837,7 +837,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             let footer = if !s.editor_preferences.contextual_help
                 && !s.pane_navigation.prefix_active()
                 && tutorial_footer_status(s).is_none()
-                && s.scrivener_import.is_none()
+                && !s.scrivener_import_state.is_open()
             {
                 format!(" {}", s.message)
             } else {
@@ -943,7 +943,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     review.selected.saturating_add(1).min(review.findings.len()),
                     review.findings.len(),
                 )
-            } else if let Some(wizard) = s.scrivener_import.as_ref() {
+            } else if let Some(wizard) = s.scrivener_import_state.current() {
                 let destination = if wizard.target == ScrivenerImportTarget::Standalone {
                     "temporary working project"
                 } else {
@@ -973,7 +973,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             let actions = if !s.editor_preferences.contextual_help
                 && !s.pane_navigation.prefix_active()
                 && tutorial_footer_status(s).is_none()
-                && s.scrivener_import.is_none()
+                && !s.scrivener_import_state.is_open()
             {
                 s.message.clone()
             } else {

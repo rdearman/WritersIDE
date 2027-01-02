@@ -208,7 +208,7 @@ pub(super) fn handle_author_mouse(
     if !mouse_editor_event {
         return Ok(());
     }
-    if state.mode.is_some() || state.scrivener_import.is_some() {
+    if state.mode.is_some() || state.scrivener_import_state.is_open() {
         return Ok(());
     }
 

@@ -221,6 +221,28 @@ def main() -> int:
             "focused-pane scene-open chooser lifecycle must remain behind SceneOpenPickerState"
         )
 
+    scrivener_import_state = (
+        ROOT / "apps/terminal/src/scrivener_import_state.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        app_state is None
+        or "scrivener_import_state: ScrivenerImportState" not in app_state.group("body")
+        or re.search(r"^\s{4}scrivener_import\s*:", app_state.group("body"), re.MULTILINE)
+        or not all(
+            operation in scrivener_import_state
+            for operation in (
+                "struct ScrivenerImportState",
+                "fn current(",
+                "fn current_mut(",
+                "fn start(",
+                "fn clear(",
+            )
+        )
+    ):
+        errors.append(
+            "interactive Scrivener import wizard lifecycle must remain behind ScrivenerImportState"
+        )
+
     story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(encoding="utf-8")
     manuscript_documents = (
         ROOT / "crates/story-app/src/manuscript_documents.rs"
