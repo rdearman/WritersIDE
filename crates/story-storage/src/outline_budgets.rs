@@ -4,10 +4,8 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use story_core::{NodeId, ProjectId, SceneId, WordBudgetMode, WordBudgetOwner};
 use uuid::Uuid;
 
-use super::{
-    ProjectStore, Result, StorageError, WordBudgetAllocation, WordBudgetSummary, now,
-    split_outline_parent_key,
-};
+use super::outline_order::split_outline_parent_key;
+use super::{ProjectStore, Result, StorageError, WordBudgetAllocation, WordBudgetSummary, now};
 
 impl ProjectStore {
     pub fn rename_structural_node(&mut self, id: NodeId, title: &str) -> Result<()> {

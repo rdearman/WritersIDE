@@ -5085,3 +5085,12 @@ creation imports only the two storage operations it needs, and other existing
 storage methods import the shared allocation helpers from the subsystem. The
 root module no longer defines this helper family. `cargo check -p story-storage`
 and four focused `word_budget` regressions passed serially.
+
+### Story-storage mixed outline order
+
+Shared sibling ordering across structural nodes and Scenes, parent-key
+resolution, subtree enumeration, removal-membership validation and dense
+position rewriting now live in `outline_order.rs`. Outline creation and the
+root's existing structural operations share these helpers; budget allocation
+continues through `outline_budgets`. The existing tables and persisted order
+remain unchanged.

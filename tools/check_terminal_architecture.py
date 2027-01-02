@@ -863,6 +863,22 @@ def main() -> int:
             "hierarchical word-budget persistence belongs to story-storage's outline_budgets module"
         )
 
+    outline_order = (ROOT / "crates/story-storage/src/outline_order.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod outline_order;" not in storage_root
+        or "enum MixedOutlineItem" in storage_root
+        or "fn write_mixed_outline_order(" in storage_root
+        or "fn write_mixed_outline_order(" not in outline_order
+        or "fn query_mixed_outline_siblings(" not in outline_order
+        or "fn query_mixed_structural_subtree(" not in outline_order
+        or "fn stage_mixed_outline_siblings(" not in outline_order
+    ):
+        errors.append(
+            "shared mixed outline ordering and subtree queries belong to story-storage's outline_order module"
+        )
+
     find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
         encoding="utf-8"
     )
