@@ -950,6 +950,20 @@ def main() -> int:
             "transactional mixed-outline movement belongs to story-storage's outline_movement module"
         )
 
+    outline_grouping = (
+        ROOT / "crates/story-storage/src/outline_grouping.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod outline_grouping;" not in storage_root
+        or "pub fn group_outline_items(" in storage_root
+        or "pub fn undo_outline_group(" in storage_root
+        or "pub fn group_outline_items(" not in outline_grouping
+        or "pub fn undo_outline_group(" not in outline_grouping
+    ):
+        errors.append(
+            "atomic outline group lifecycle belongs to story-storage's outline_grouping module"
+        )
+
     find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
         encoding="utf-8"
     )

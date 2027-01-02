@@ -5125,3 +5125,11 @@ usage, and word-budget recalculation behavior are unchanged. The storage root
 lost the 545-line movement block; `cargo check -p story-storage` and focused
 serial tests for collective movement, section-boundary movement, cycle
 rejection, and cross-parent undo/redo passed.
+
+### Story-storage outline grouping
+
+Group, ungroup, history lookup, and guarded Undo/Redo of a grouped selection
+now live in `outline_grouping.rs`. They retain the existing transaction and
+history tables and invoke the same mixed-order and word-budget helpers. The
+storage root shed the 516-line lifecycle block; `cargo check -p story-storage`
+and the mixed outline group/ungroup persistence regression passed.
