@@ -16,7 +16,7 @@ ROOT_LINE_LIMITS = {
     # Ratcheted down after custom metadata and Scrivener compile services
     # moved to cohesive modules. Future growth needs an extraction or a
     # documented baseline decision, not an automatic return to the old cap.
-    ROOT / "crates/story-app/src/lib.rs": 15_450,
+    ROOT / "crates/story-app/src/lib.rs": 6_200,
     # Includes the locally present, uncommitted P0 storage changes. Reduce to
     # the committed baseline (34,599) after that author work lands separately.
     ROOT / "crates/story-storage/src/lib.rs": 34_700,
@@ -499,11 +499,19 @@ def main() -> int:
     if (
         "pub fn scrivener_compile_presentation(" not in scrivener_compile
         or "pub struct ScrivenerEditionProfile" not in scrivener_compile
+        or "fn create_scrivener_edition_profiles(" not in scrivener_compile
+        or "fn list_scrivener_edition_profiles(" not in scrivener_compile
+        or "fn compile_scrivener_edition_profile(" not in scrivener_compile
+        or "fn materialize_scrivener_assets(" not in scrivener_compile
         or "pub fn scrivener_compile_presentation(" in story_app_root
         or "pub struct ScrivenerEditionProfile" in story_app_root
+        or "fn create_scrivener_edition_profiles(" in story_app_root
+        or "fn list_scrivener_edition_profiles(" in story_app_root
+        or "fn compile_scrivener_edition_profile(" in story_app_root
+        or "fn materialize_scrivener_assets(" in story_app_root
     ):
         errors.append(
-            "Scrivener compile-layout interpretation and edition profile types must remain in scrivener_compile.rs"
+            "Scrivener layout interpretation, edition profiles and import/publication projection must remain in scrivener_compile.rs"
         )
 
     ranperen_import = (ROOT / "crates/story-app/src/ranperen_import.rs").read_text(

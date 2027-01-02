@@ -1,8 +1,12 @@
 //! Scrivener compile-layout interpretation and WIDE publication projection.
 
-use super::{AppError, Result};
+use super::{
+    AppError, Result, WriterApp, reject_project_symlink_components, write_project_file_atomically,
+};
 use serde::{Deserialize, Serialize};
-use story_core::{ContentUnitId, SceneId};
+use sha2::{Digest, Sha256};
+use std::{fs, path::PathBuf};
+use story_core::{ContentUnitId, ImportRunId, SceneId};
 
 /// Translation of one explicitly selected Scrivener compile format into WIDE's
 /// renderer-neutral heading and separator controls. The import plan is
@@ -409,4 +413,287 @@ fn scrivener_chapter_title_template(
         ..story_document::CompilePresentation::default()
     };
     presentation.validate().ok().map(|()| template)
+}
+
+impl WriterApp {
+    pub(super) fn create_scrivener_edition_profiles(
+        &mut self,
+        inventory: &story_import::ScrivenerProjectInventory,
+        plan: &story_import::ScrivenerImportPlan,
+        run: ImportRunId,
+        publication_entities: &ScrivenerPublicationEntities,
+    ) -> Result<()> {
+        use story_import::ScrivenerDestinationKind as Destination;
+
+        let Some(settings) = inventory.compile_settings.as_ref() else {
+            return Ok(());
+        };
+        let decisions = plan
+            .decisions
+            .iter()
+            .map(|decision| (decision.source_document_id.as_str(), decision))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let root = self.project_root().to_path_buf();
+        let profile_dir = root.join(".writers-ide/scrivener-profiles");
+
+        for (format_index, format) in settings.formats.iter().enumerate() {
+            let proposed =
+                scrivener_compile_presentation(inventory, plan, &format.source_format_id)?;
+            let assembly =
+                self.create_assembly(&format!("Scrivener · {}", format.source_format_id))?;
+            let mut assembly_position = 0u32;
+            let mut profile_warnings = proposed.warnings;
+            let mut presentation = proposed.presentation;
+
+            for item in &inventory.items {
+                let Some(decision) = decisions.get(item.source_document_id.as_str()) else {
+                    continue;
+                };
+                let Some(entities) = publication_entities.get(&item.source_document_id) else {
+                    continue;
+                };
+                let publication_kind = matches!(
+                    decision.destination_kind,
+                    Destination::Section
+                        | Destination::Chapter
+                        | Destination::Scene
+                        | Destination::FrontMatter
+                        | Destination::BackMatter
+                );
+                let source_included = item.include_in_compile != Some(false);
+                let mut included =
+                    decision.include_in_import && publication_kind && source_included;
+                let mut suppress_body = false;
+
+                match decision.destination_kind {
+                    Destination::FrontMatter => {
+                        included = decision.include_in_import
+                            && format.add_default_front_matter == Some(true)
+                            && format.default_front_matter_id.as_deref()
+                                == Some(item.source_document_id.as_str());
+                    }
+                    Destination::BackMatter => {
+                        included = decision.include_in_import
+                            && format.add_default_back_matter == Some(true)
+                            && format.default_back_matter_id.as_deref()
+                                == Some(item.source_document_id.as_str());
+                    }
+                    _ => {}
+                }
+
+                if included
+                    && publication_kind
+                    && let Some(section_type) = inventory.effective_section_type_id(item)
+                {
+                    let section_type_name = inventory
+                        .section_types
+                        .get(section_type)
+                        .map(String::as_str)
+                        .unwrap_or("unlabelled");
+                    if let Some(layout_id) = format.section_layouts.get(section_type) {
+                        if let Some(layout) = format.layouts.get(layout_id) {
+                            suppress_body = layout.include_text == Some(false);
+                        } else {
+                            profile_warnings.push(format!(
+                                "Scrivener layout '{layout_id}' for '{}' (section type '{section_type_name}') is unavailable in format '{}'",
+                                item.title, format.source_format_id,
+                            ));
+                        }
+                    } else {
+                        profile_warnings.push(format!(
+                            "'{}' (Scrivener section type '{section_type_name}') has no layout assignment in format '{}'",
+                            item.title, format.source_format_id,
+                        ));
+                    }
+                }
+
+                for (scene, content) in entities {
+                    if let Some(scene) = scene {
+                        let assembly_item =
+                            self.add_assembly_scene(assembly, *scene, assembly_position)?;
+                        if !included {
+                            self.set_assembly_item_included(assembly_item, false)?;
+                        } else if suppress_body {
+                            presentation
+                                .suppress_body_unit_ids
+                                .insert(assembly_item.to_string());
+                        }
+                        assembly_position = assembly_position.checked_add(1).ok_or_else(|| {
+                            AppError::Domain("Scrivener edition ordering overflow".into())
+                        })?;
+                    }
+                    if let Some(content) = content {
+                        let assembly_item =
+                            self.add_assembly_content_unit(assembly, *content, assembly_position)?;
+                        if !included {
+                            self.set_assembly_item_included(assembly_item, false)?;
+                        } else if suppress_body {
+                            presentation
+                                .suppress_body_unit_ids
+                                .insert(assembly_item.to_string());
+                        }
+                        assembly_position = assembly_position.checked_add(1).ok_or_else(|| {
+                            AppError::Domain("Scrivener edition ordering overflow".into())
+                        })?;
+                    }
+                }
+            }
+
+            profile_warnings.sort();
+            profile_warnings.dedup();
+            let profile = ScrivenerEditionProfile {
+                version: 1,
+                source_format_id: format.source_format_id.clone(),
+                display_name: scrivener_format_display_name(&format.source_format_id, format_index),
+                assembly_id: assembly.to_string(),
+                presentation,
+                warnings: profile_warnings,
+            };
+            let filename = format!("{run}-{format_index}.json");
+            let destination = profile_dir.join(filename);
+            let serialized = serde_json::to_vec_pretty(&profile)
+                .map_err(|error| AppError::Domain(error.to_string()))?;
+            write_project_file_atomically(&destination, &serialized)?;
+        }
+        Ok(())
+    }
+
+    /// Return imported Scrivener profiles in stable source order.
+    pub fn list_scrivener_edition_profiles(&self) -> Result<Vec<ScrivenerEditionProfile>> {
+        let directory = self.project_root().join(".writers-ide/scrivener-profiles");
+        let entries = match fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(AppError::Io(error)),
+        };
+        let mut paths = entries
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "json")
+            })
+            .collect::<Vec<_>>();
+        paths.sort();
+        paths
+            .into_iter()
+            .enumerate()
+            .map(|(index, path)| {
+                let bytes = fs::read(&path)?;
+                let mut profile: ScrivenerEditionProfile =
+                    serde_json::from_slice(&bytes).map_err(|error| {
+                        AppError::Domain(format!("invalid Scrivener edition profile: {error}"))
+                    })?;
+                if profile.version != 1
+                    || profile.source_format_id.trim().is_empty()
+                    || uuid::Uuid::parse_str(&profile.assembly_id).is_err()
+                {
+                    return Err(AppError::Domain(
+                        "invalid Scrivener edition profile identity".into(),
+                    ));
+                }
+                if profile.display_name.trim().is_empty() {
+                    profile.display_name =
+                        scrivener_format_display_name(&profile.source_format_id, index);
+                }
+                profile.presentation.validate().map_err(AppError::Domain)?;
+                Ok(profile)
+            })
+            .collect()
+    }
+
+    /// Compile a saved Scrivener profile using an explicitly selected WIDE
+    /// output format and project-relative destination.
+    pub fn compile_scrivener_edition_profile(
+        &self,
+        profile: &ScrivenerEditionProfile,
+        format: story_document::CompileFormat,
+        output: &str,
+        overwrite: bool,
+    ) -> Result<Vec<PathBuf>> {
+        let artifact = self.compile_scrivener_edition_profile_artifact(profile, format)?;
+        // `publish_compile_artifact` interprets relative destinations against
+        // the canonical project root. Pre-joining the possibly relative root
+        // here would cause that path to be joined a second time.
+        self.publish_compile_artifact(output, &artifact, overwrite)
+    }
+
+    /// Render a saved Scrivener layout for an author-selected destination in
+    /// the terminal Save As browser. Publication remains a separate operation
+    /// so the browser can safely write outside the project directory.
+    pub fn compile_scrivener_edition_profile_artifact(
+        &self,
+        profile: &ScrivenerEditionProfile,
+        format: story_document::CompileFormat,
+    ) -> Result<story_document::CompileArtifact> {
+        let output = format!("exports/scrivener-edition.{}", format.extension());
+        let recipe = scrivener_profile_recipe(profile, format, &output)?;
+        let mut artifact = self.compile_edition_artifact_recording_failure(&recipe)?;
+        artifact
+            .diagnostics
+            .extend(scrivener_profile_warning_diagnostics(profile));
+        Ok(artifact)
+    }
+
+    pub(super) fn materialize_scrivener_assets(
+        &self,
+        item: &story_import::ScrivenerBinderItem,
+    ) -> Result<String> {
+        let mut markdown = item.content_markdown.clone().unwrap_or_default();
+        for asset in &item.embedded_assets {
+            let digest = format!("{:x}", Sha256::digest(&asset.bytes));
+            if digest != asset.sha256 {
+                return Err(AppError::Domain(format!(
+                    "Scrivener image digest mismatch for source document {}",
+                    item.source_document_id
+                )));
+            }
+            let extension = match (asset.media_type.as_str(), asset.extension.as_str()) {
+                ("image/png", "png") => "png",
+                ("image/jpeg", "jpg") => "jpg",
+                _ => {
+                    return Err(AppError::Domain(format!(
+                        "unsupported Scrivener image type {}",
+                        asset.media_type
+                    )));
+                }
+            };
+            let relative = format!("attachments/scrivener-{}.{}", digest, extension);
+            reject_project_symlink_components(self.project_root(), &relative)?;
+            let path = self.project_root().join(&relative);
+            fs::create_dir_all(path.parent().expect("attachment path has a parent"))?;
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(mut file) => {
+                    use std::io::Write;
+                    if let Err(error) = file.write_all(&asset.bytes).and_then(|()| file.sync_all())
+                    {
+                        let _ = fs::remove_file(&path);
+                        return Err(AppError::Io(error));
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let existing = fs::read(&path)?;
+                    if format!("{:x}", Sha256::digest(&existing)) != digest {
+                        return Err(AppError::Domain(format!(
+                            "existing project attachment does not match imported image {digest}"
+                        )));
+                    }
+                }
+                Err(error) => return Err(AppError::Io(error)),
+            }
+            let image_markdown = format!("![Illustration]({relative})");
+            if markdown.contains(&asset.placeholder) {
+                markdown = markdown.replace(&asset.placeholder, &image_markdown);
+            } else if !markdown.contains(&image_markdown) {
+                return Err(AppError::Domain(format!(
+                    "Scrivener image placeholder is missing from source document {}",
+                    item.source_document_id
+                )));
+            }
+        }
+        Ok(markdown)
+    }
 }

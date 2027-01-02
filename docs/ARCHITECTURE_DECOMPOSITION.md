@@ -4418,3 +4418,19 @@ The two remaining inline Scrivener acceptance tests for source status mapping
 and available Book metadata now sit in `story-app/src/tests/scrivener.rs`.
 Both named tests passed after relocation; the architecture guard keeps them in
 the import-focused test group.
+
+### Scrivener import/publication workflow boundary
+
+The `WriterApp` workflows that materialize embedded Scrivener assets and
+translate imported compile settings into saved edition profiles, plus profile
+listing and compilation, now live in `story-app/src/scrivener_compile.rs`.
+They continue to use the existing assembly and safe project-file services;
+this is a responsibility boundary, not a parallel persistence path. The
+`story-app` root now measures 5,910 lines, and the architecture guard ratchets
+it to 6,200 while checking that the Scrivener operations remain in their
+domain module.
+
+`CARGO_BUILD_JOBS=1 cargo check -p story-app`, the three
+`cargo test -p story-app scrivener_profile` tests, the architecture guard and
+`git diff --check` passed. This does not claim full regression qualification
+or human acceptance.
