@@ -854,6 +854,10 @@ def main() -> int:
         or "pub fn set_word_budget_target(" in storage_root
         or "pub fn set_word_budget_target(" not in outline_budgets
         or "pub fn recalculate_word_budgets(" not in outline_budgets
+        or "fn recalculate_word_budget_tree(" not in outline_budgets
+        or "fn recalculate_word_budget_tree(" in storage_root
+        or "fn list_word_budget_children(" not in outline_budgets
+        or "fn word_budget_owner_for_parent_id(" in storage_root
     ):
         errors.append(
             "hierarchical word-budget persistence belongs to story-storage's outline_budgets module"

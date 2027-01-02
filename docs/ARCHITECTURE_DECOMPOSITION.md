@@ -5075,3 +5075,13 @@ Focused verification passed for recorded and destructive macro workflows and
 for project/user text expansion. One text-expansion test previously exercised
 Undo without opening a registered manuscript buffer; its setup now opens a
 synthetic Scene before asserting author-facing Undo behavior.
+
+### Story-storage hierarchical word-budget helpers
+
+The deterministic allocation tree, parent-owner resolution, integer remainder
+distribution, and owner-row access helpers now live in the existing
+`outline_budgets.rs` subsystem alongside its public budget operations. Outline
+creation imports only the two storage operations it needs, and other existing
+storage methods import the shared allocation helpers from the subsystem. The
+root module no longer defines this helper family. `cargo check -p story-storage`
+and four focused `word_budget` regressions passed serially.

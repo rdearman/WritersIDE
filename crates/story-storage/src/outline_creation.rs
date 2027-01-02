@@ -5,12 +5,12 @@ use std::{collections::BTreeMap, fs, path::Path};
 use story_core::{FieldId, NodeId, NodeKind, SceneId};
 use uuid::Uuid;
 
+use super::outline_budgets::{recalculate_word_budget_tree, word_budget_owner_for_parent_id};
 use super::{
     CustomDefaultRow, MixedOutlineItem, ObservedTransaction, OutlineParent, ProjectStore, Result,
     StorageError, atomic_write, hash_bytes, insert_ref, insert_structural_custom_field_defaults,
-    now, outline_parent_key, query_mixed_outline_siblings, recalculate_word_budget_tree,
-    stage_mixed_outline_siblings, validate_entity_ref, word_budget_owner_for_parent_id,
-    write_mixed_outline_order,
+    now, outline_parent_key, query_mixed_outline_siblings, stage_mixed_outline_siblings,
+    validate_entity_ref, write_mixed_outline_order,
 };
 
 impl ProjectStore {
