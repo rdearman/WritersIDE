@@ -3848,7 +3848,7 @@ fn registered_argument_prompt_hides_internal_command_name() {
     let command = command_by_id("search.query-assert-save").unwrap();
     state.prompt_for_registered_command(command).unwrap();
     assert_eq!(state.mode, Some(':'));
-    assert!(state.hidden_command_prefix_len.is_some());
+    assert!(state.command_input.has_hidden_command_prefix());
     assert!(state.prompt.starts_with("query-assert-save "));
 
     let render = |state: &mut AppState| {
@@ -3879,7 +3879,7 @@ fn registered_argument_prompt_hides_internal_command_name() {
     assert!(!entered.contains("query-assert-save"), "{entered}");
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
     assert_eq!(state.mode, None);
-    assert_eq!(state.hidden_command_prefix_len, None);
+    assert_eq!(state.command_input.has_hidden_command_prefix(), false);
 }
 
 #[test]

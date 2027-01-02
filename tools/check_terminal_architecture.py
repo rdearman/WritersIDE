@@ -1058,6 +1058,38 @@ def main() -> int:
             "transactional scene batch creation belongs to story-storage's scene_batch_creation module"
         )
 
+    command_input_state = (
+        ROOT / "apps/terminal/src/command_input_state.rs"
+    ).read_text(encoding="utf-8")
+    app_state_definition = re.search(
+        r"struct AppState\s*\{(?P<body>.*?)\n\}",
+        (ROOT / "apps/terminal/src/main.rs").read_text(encoding="utf-8"),
+        re.DOTALL,
+    )
+    if (
+        app_state_definition is None
+        or "command_input: CommandInputState" not in app_state_definition.group("body")
+        or re.search(
+            r"^\s{4}(?:prompt_history|hidden_command_prefix_len)\s*:",
+            app_state_definition.group("body"),
+            re.MULTILINE,
+        )
+        or not all(
+            method in command_input_state
+            for method in (
+                "fn begin_edit(",
+                "fn record_edit(",
+                "fn undo_edit(",
+                "fn redo_edit(",
+                "visible_prompt(",
+                "fn can_backspace(",
+            )
+        )
+    ):
+        errors.append(
+            "prompt edit history and hidden command-prefix lifecycle must remain behind CommandInputState"
+        )
+
     find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
         encoding="utf-8"
     )

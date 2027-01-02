@@ -171,6 +171,7 @@ mod character_workspace_projection;
 use character_workspace_projection::format_character_reference;
 mod command_dispatch;
 mod command_input_workflow;
+mod command_input_state;
 mod command_palette;
 mod command_registry;
 mod compile_diagnostics_workflow;
@@ -471,7 +472,7 @@ mod workspace_switching;
 mod writing_challenge;
 mod writing_challenge_state;
 mod writing_statistics;
-#[cfg(test)]
+use command_input_state::CommandInputState;
 use command_palette::load_command_history;
 
 #[cfg(test)]
@@ -924,8 +925,7 @@ struct AppState {
     prompt: String,
     prompt_cursor: usize,
     prompt_selection_anchor: Option<usize>,
-    prompt_history: PromptEditHistory,
-    hidden_command_prefix_len: Option<usize>,
+    command_input: CommandInputState,
     message: String,
     help_panel: Option<HelpPanel>,
     scene_split: SceneSplitState,
@@ -981,52 +981,6 @@ struct AppState {
     plugin_command_ui: PluginCommandUiState,
     plugin_proposal_state: PluginProposalState,
     plugin_invocation_state: PluginInvocationState,
-}
-
-#[derive(Clone, Debug, Default)]
-struct PromptEditHistory {
-    scope: Option<String>,
-    undo: Vec<String>,
-    redo: Vec<String>,
-}
-
-impl PromptEditHistory {
-    fn begin_if_needed(&mut self, text: &str) {
-        if self.scope.is_none() {
-            self.scope = Some(text.to_owned());
-            self.undo.clear();
-            self.redo.clear();
-        }
-    }
-
-    fn record(&mut self, before: String, after: &str) {
-        if self.scope.is_none() || before == after {
-            return;
-        }
-        self.undo.push(before);
-        if self.undo.len() > 100 {
-            self.undo.remove(0);
-        }
-        self.redo.clear();
-    }
-
-    fn undo(&mut self, current: &str) -> Option<String> {
-        let previous = self.undo.pop()?;
-        self.redo.push(current.to_owned());
-        Some(previous)
-    }
-
-    fn redo(&mut self, current: &str) -> Option<String> {
-        let next = self.redo.pop()?;
-        self.undo.push(current.to_owned());
-        Some(next)
-    }
-
-    fn finish(&mut self) {
-        self.scope = None;
-        self.undo.clear();
-        self.redo.clear();
-    }
 }
 
 // Cursor, scroll and text-selection state belong to the focused pane. The
@@ -4720,8 +4674,7 @@ impl AppState {
             prompt: String::new(),
             prompt_cursor: 0,
             prompt_selection_anchor: None,
-            prompt_history: PromptEditHistory::default(),
-            hidden_command_prefix_len: None,
+            command_input: CommandInputState::default(),
             message,
             help_panel: None,
             scene_split: SceneSplitState::default(),
@@ -12010,7 +11963,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.mode.is_some() {
         if s.mode == Some('Y') {
-            s.prompt_history.begin_if_needed(&s.prompt);
+            s.command_input.begin_edit(&s.prompt);
             let prompt_before = s.prompt.clone();
             let history_navigation = k.modifiers.contains(KeyModifiers::CONTROL)
                 && matches!(k.code, KeyCode::Char('z' | 'y'));
@@ -12019,7 +11972,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.mode = None;
                     s.prompt.clear();
                     s.prompt_selection_anchor = None;
-                    s.prompt_history.finish();
+                    s.command_input.finish_edit();
                     if s.custom_metadata_state.take_scene_value().is_some() {
                         s.custom_metadata_state.clear_scene_value_targets();
                         s.message = "Custom metadata edit cancelled · value unchanged".into();
@@ -12031,7 +11984,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.command()?
                 }
                 KeyCode::Char('z') if k.modifiers.contains(KeyModifiers::CONTROL) => {
-                    if let Some(previous) = s.prompt_history.undo(&s.prompt) {
+                    if let Some(previous) = s.command_input.undo_edit(&s.prompt) {
                         s.prompt = previous;
                         s.prompt_cursor = s.prompt_cursor.min(grapheme_count(&s.prompt));
                         s.prompt_selection_anchor = None;
@@ -12041,7 +11994,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                 }
                 KeyCode::Char('y') if k.modifiers.contains(KeyModifiers::CONTROL) => {
-                    if let Some(next) = s.prompt_history.redo(&s.prompt) {
+                    if let Some(next) = s.command_input.redo_edit(&s.prompt) {
                         s.prompt = next;
                         s.prompt_cursor = s.prompt_cursor.min(grapheme_count(&s.prompt));
                         s.prompt_selection_anchor = None;
@@ -12109,7 +12062,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
             }
             if !history_navigation {
-                s.prompt_history.record(prompt_before, &s.prompt);
+                s.command_input.record_edit(prompt_before, &s.prompt);
             }
             return Ok(false);
         }
@@ -13158,11 +13111,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             KeyCode::Esc => {
                 s.mode = None;
                 s.prompt.clear();
-                s.hidden_command_prefix_len = None;
+                s.command_input.clear_hidden_command_prefix();
             }
             KeyCode::Enter => s.command()?,
             KeyCode::Backspace => {
-                if s.prompt.len() > s.hidden_command_prefix_len.unwrap_or(0) {
+                if s.command_input.can_backspace(&s.prompt) {
                     s.prompt.pop();
                 }
             }

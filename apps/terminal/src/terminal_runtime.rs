@@ -905,7 +905,7 @@ pub(super) fn run(
                     // of key presses. Keep paragraph breaks in multiline
                     // synopsis and long-text metadata edits.
                     let pasted = text.replace("\r\n", "\n").replace('\r', "\n");
-                    s.prompt_history.begin_if_needed(&s.prompt);
+                    s.command_input.begin_edit(&s.prompt);
                     let before = s.prompt.clone();
                     single_line_replace_selection(
                         &mut s.prompt,
@@ -913,7 +913,7 @@ pub(super) fn run(
                         &mut s.prompt_selection_anchor,
                         &pasted,
                     );
-                    s.prompt_history.record(before, &s.prompt);
+                    s.command_input.record_edit(before, &s.prompt);
                     let field_kind = multiline_editor_context_label(s);
                     s.message = format!("Pasted {field_kind} · Enter new paragraph · Ctrl+S saves");
                 }

@@ -8,7 +8,7 @@ impl AppState {
             .map(|pane| (pane.outline_detail_focused, pane.outline_detail_field));
         let mode = self.mode.take();
         if mode == Some('Y') {
-            self.prompt_history.finish();
+            self.command_input.finish_edit();
         }
         let prompt = std::mem::take(&mut self.prompt);
         let cmd = if mode == Some('Y') {
@@ -16,7 +16,7 @@ impl AppState {
         } else {
             prompt.trim().to_owned()
         };
-        self.hidden_command_prefix_len = None;
+        self.command_input.clear_hidden_command_prefix();
         if mode == Some('E')
             && let Some(mut pending) = self.document_insertion_state.take_publication_replacement()
         {

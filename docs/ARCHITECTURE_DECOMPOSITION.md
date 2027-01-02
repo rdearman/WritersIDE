@@ -5194,3 +5194,17 @@ now lives in `scene_batch_creation.rs`. It retains staged sibling ordering,
 validation, transaction boundaries, default metadata insertion, file rollback,
 and the legacy unplaced-scene path. `cargo check -p story-storage` passed; all
 three focused scene-batch regressions passed serially.
+
+
+### Terminal command-input substate ownership
+
+Prompt-field Undo/Redo history and the protected hidden prefix for registered
+command prompts now belong to `CommandInputState`. The owner provides begin,
+record, undo, redo, finish, visibility and backspace-boundary operations;
+terminal handlers and rendering no longer directly manage those two AppState
+slots. The prompt text, cursor, selection and input mode remain at AppState for
+now because they are used by multiple command and editor workflows. Focused
+state tests cover edit history reset and protected-prefix display/deletion;
+the registered-command prompt and multiline-field authoring regressions passed.
+The checked-in access inventory was regenerated from the current AppState and
+labels the new owner.

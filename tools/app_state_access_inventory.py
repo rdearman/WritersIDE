@@ -19,6 +19,7 @@ OWNER_HINTS = {
     "editor": "DocumentBuffers",
     "pane_navigation": "PaneNavigationState",
     "pane_states": "PaneStates",
+    "command_input": "CommandInputState (prompt edit history and protected command-prefix lifecycle)",
     "pane_layout_state": "PaneLayoutState (viewport bounds and split preferences)",
     "pane_layout": "PaneLayout tree (runtime layout, coordinated by AppState)",
     "restore_pane_layout": "PaneLayout tree (pending session restoration)",

@@ -642,10 +642,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     Constraint::Length(1),
                 ])
                 .split(inner);
-            let prompt_text = s
-                .hidden_command_prefix_len
-                .and_then(|prefix_len| s.prompt.get(prefix_len..))
-                .unwrap_or(&s.prompt);
+            let prompt_text = s.command_input.visible_prompt(&s.prompt);
             let prompt_text = if mode == 'q'
                 && s.prompt != QUIT_INSPECTION_FAILED_PROMPT
                 && sections[0].width <= 70

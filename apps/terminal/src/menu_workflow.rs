@@ -1459,7 +1459,7 @@ impl AppState {
         &mut self,
         command: CommandSpec,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        self.hidden_command_prefix_len = None;
+        self.command_input.clear_hidden_command_prefix();
         if command.id == "compile.configuration" {
             return self.open_compile_configurations();
         }
@@ -1497,7 +1497,7 @@ impl AppState {
             .ok_or("argument command has no command-palette invocation")?;
         self.mode = Some(':');
         self.prompt = format!("{prefix} ");
-        self.hidden_command_prefix_len = Some(self.prompt.len());
+        self.command_input.hide_command_prefix(&self.prompt);
         self.message = format!(
             "{} · enter the requested details · Enter runs · Esc cancels",
             command.description
