@@ -4741,3 +4741,15 @@ states before writing. Its existing focused storage regression passed after
 the move. This extraction changes no schema, record format or public method
 signature, and does not touch the separate author-owned schema update in
 `story-storage/src/lib.rs`.
+
+
+### Outline creation storage boundary
+
+Single and bulk structural creation, mixed sibling insertion and nested
+chapter/scene generation now live in `story-storage/src/outline_creation.rs`.
+The storage root continues to own the shared mixed-order primitives used by
+other operations; the extracted application services retain explicit imports
+and existing project-store transactions. Structural batch insertion and
+generated chapter/scene undo-redo-after-reopen regressions both passed. Scene
+file staging, metadata defaults, persistent batch history, and cleanup on
+transaction failure were preserved without changing public APIs or schema.

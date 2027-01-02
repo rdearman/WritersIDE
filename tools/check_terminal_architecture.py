@@ -226,6 +226,18 @@ def main() -> int:
         errors.append(
             "diagnostic suppression storage belongs to the proofreading-specific storage module"
         )
+    outline_creation = (ROOT / "crates/story-storage/src/outline_creation.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod outline_creation;" not in storage_root
+        or "pub fn create_node(" in storage_root
+        or "pub fn create_chapters_with_scenes_batch_under_outline(" in storage_root
+        or "pub fn create_chapters_with_scenes_batch_under_outline(" not in outline_creation
+    ):
+        errors.append(
+            "atomic outline and chapter/scene creation belongs to story-storage's outline_creation module"
+        )
 
     find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
         encoding="utf-8"

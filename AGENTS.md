@@ -383,6 +383,11 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep proofreading diagnostic suppression validation and persistence in
   `story-storage/src/diagnostic_suppression.rs`; retain scope validation,
   lifecycle-state validation and existing database constraints together.
+- Keep single, mixed and bulk outline creation—including chapter/scene
+  generation and its atomic file/database rollback—in
+  `story-storage/src/outline_creation.rs`. Preserve one transaction/history
+  unit for each author-visible bulk operation and collision-free position
+  staging through shared outline-ordering helpers.
 - Keep project directory/ZIP backup creation, manifest verification and
   non-overwriting restore in `story-storage/src/backup_archive.rs`. Preserve
   staging, file/directory sync, SHA-256 verification and destination refusal.
