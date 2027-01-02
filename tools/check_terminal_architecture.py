@@ -518,6 +518,7 @@ def main() -> int:
             "Ranperen workbook mapping and import must remain in ranperen_import.rs"
         )
 
+    story_app_test_module = story_app_root.split("mod tests {", 1)[-1]
     story_app_tests = (ROOT / "crates/story-app/src/tests/scrivener.rs").read_text(
         encoding="utf-8"
     )
@@ -530,6 +531,19 @@ def main() -> int:
     ):
         errors.append(
             "Scrivener application regression tests must remain in their logical story-app test module"
+        )
+    if any(
+        test_name not in (ROOT / "crates/story-app/src/tests/scrivener.rs").read_text(
+            encoding="utf-8"
+        )
+        or test_name in story_app_test_module
+        for test_name in (
+            "fn scrivener_scene_status_respects_source_and_does_not_call_written_prose_an_idea()",
+            "fn scrivener_project_metadata_populates_only_available_book_fields()",
+        )
+    ):
+        errors.append(
+            "Scrivener status and source-metadata regressions must stay grouped in tests/scrivener.rs"
         )
     project_history_tests = (
         ROOT / "crates/story-app/src/tests/project_history.rs"
@@ -581,7 +595,6 @@ def main() -> int:
     compilation_tests = (
         ROOT / "crates/story-app/src/tests/compilation.rs"
     ).read_text(encoding="utf-8")
-    story_app_test_module = story_app_root.split("mod tests {", 1)[-1]
     if (
         "mod compilation;" not in story_app_test_module
         or "fn compile_artifact_exposes_portable_markdown_and_source_map()"

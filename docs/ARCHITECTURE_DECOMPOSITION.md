@@ -4413,3 +4413,8 @@ plus continuous-manuscript source-order tests, now live in
 continuous-source-order tests passed under `tests::project_model`. Test names
 and assertions were retained; the architecture guard checks that the
 representative chronology test stays out of the crate-root test block.
+
+The two remaining inline Scrivener acceptance tests for source status mapping
+and available Book metadata now sit in `story-app/src/tests/scrivener.rs`.
+Both named tests passed after relocation; the architecture guard keeps them in
+the import-focused test group.
