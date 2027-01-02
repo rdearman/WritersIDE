@@ -732,7 +732,7 @@ fn scene_menu_is_contextual_and_exposes_reversible_scene_actions() {
         Some(story_core::FieldValue::Integer(0))
     );
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-    assert_eq!(state.pending_scene_custom_field, None);
+    assert_eq!(state.custom_metadata_state.pending_scene_value(), None);
     assert_eq!(
         state
             .app

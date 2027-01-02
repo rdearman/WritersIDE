@@ -1193,7 +1193,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
 }
 
 pub(super) fn multiline_editor_context_label(state: &AppState) -> &'static str {
-    if state.pending_scene_custom_field.is_some() {
+    if state.custom_metadata_state.pending_scene_value().is_some() {
         "metadata text"
     } else if state.workspace == Workspace::Characters
         && state

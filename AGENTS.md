@@ -187,6 +187,10 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep custom-field definition/edit stages and their pending owner, type,
   choices and identity in `CustomMetadataState`; other workflows use its
   typed pending/clear lifecycle instead of loose `AppState` fields.
+- Keep pending scene-value edits, their selected-scene target set, pending
+  owner-value edits and owner-field management identity in `CustomMetadataState`.
+  Callers use typed state operations instead of adding independent metadata
+  lifecycle fields to `AppState`.
 - Keep command search, selection, buffer choices and recent-command context in
   `CommandPaletteSession`. Other workflows may close the session or use its
   typed current-state interface; do not restore a raw optional palette field.

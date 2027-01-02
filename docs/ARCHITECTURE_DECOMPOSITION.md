@@ -4290,3 +4290,25 @@ passed after extraction. The root now has 11,689 lines and compilation module
 605 lines. The architecture guard checks that representative compile and
 publish entry points remain outside the root. No full workspace/T4 run or human
 acceptance is claimed.
+
+### AppState custom-metadata lifecycle ownership
+
+The pending custom-field definition, pending scene-value edit, selected-scene
+targets, pending owner-value edit, and owner field-management identity now share
+`CustomMetadataState`. AppState no longer stores the four latter values as
+independent fields. Callers use typed pending/set/take/clear operations; the
+owner exposes target IDs read-only and clears them explicitly. The field
+inventory now has 113 AppState fields, down from 117 at the preceding recorded
+checkpoint. Syntax-based accesses to `custom_metadata_state` occur in the
+custom-metadata workflow, command input, rendering, and relevant tests; the
+underlying pending values are no longer separately writable by those modules.
+
+`CARGO_BUILD_JOBS=1 cargo check -p writers-ide-terminal` passed. The focused
+owner lifecycle unit test passed, and four related metadata production PTY
+tests passed. The adjacent `scene_custom_metadata_is_visible_in_the_production_outline_pty`
+journey failed twice at its Scene Goal save confirmation before reaching its
+custom-field workflow; its relationship to this ownership change is
+unconfirmed and it remains an unresolved author-facing failure. The
+architecture guard checks that the pending metadata fields stay behind
+`CustomMetadataState`.
+No full regression or human acceptance is claimed.

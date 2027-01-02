@@ -3503,7 +3503,7 @@ fn book_custom_metadata_workflow_defines_shared_scope_and_saves_value() {
     )
     .unwrap();
     assert_eq!(
-        state.pending_owner_custom_field,
+        state.custom_metadata_state.pending_owner_value(),
         Some((story_core::CustomFieldOwner::Book(book), definition.id))
     );
     state.prompt = "52000".into();
@@ -4364,13 +4364,9 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         hidden_command_prefix_len: None,
         message: String::new(),
         help_panel: None,
-        pending_scene_custom_field: None,
         pending_scene_split: None,
         pending_semantic_index_entry: None,
         pending_publication_replacement: None,
-        pending_scene_custom_field_targets: Vec::new(),
-        pending_owner_custom_field: None,
-        pending_owner_custom_field_management: None,
         pending_book_publication_field: None,
         pending_scene_plotline_edit: None,
         pending_scene_character_edit: None,
@@ -5354,13 +5350,9 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         hidden_command_prefix_len: None,
         message: String::new(),
         help_panel: None,
-        pending_scene_custom_field: None,
         pending_scene_split: None,
         pending_semantic_index_entry: None,
         pending_publication_replacement: None,
-        pending_scene_custom_field_targets: Vec::new(),
-        pending_owner_custom_field: None,
-        pending_owner_custom_field_management: None,
         pending_book_publication_field: None,
         pending_scene_plotline_edit: None,
         pending_scene_character_edit: None,

@@ -28,6 +28,10 @@ pub(super) struct PendingCustomFieldDefinition {
 #[derive(Default)]
 pub(super) struct CustomMetadataState {
     pending_definition: Option<PendingCustomFieldDefinition>,
+    pending_scene_value: Option<(SceneId, FieldId)>,
+    pending_scene_value_targets: Vec<SceneId>,
+    pending_owner_value: Option<(CustomFieldOwner, FieldId)>,
+    pending_owner_management: Option<(CustomFieldOwner, FieldId)>,
 }
 
 impl CustomMetadataState {
@@ -45,6 +49,58 @@ impl CustomMetadataState {
 
     pub(super) fn clear_pending(&mut self) {
         self.pending_definition = None;
+    }
+
+    pub(super) fn pending_scene_value(&self) -> Option<(SceneId, FieldId)> {
+        self.pending_scene_value
+    }
+
+    pub(super) fn set_scene_value(&mut self, pending: Option<(SceneId, FieldId)>) {
+        self.pending_scene_value = pending;
+    }
+
+    pub(super) fn take_scene_value(&mut self) -> Option<(SceneId, FieldId)> {
+        self.pending_scene_value.take()
+    }
+
+    pub(super) fn clear_scene_value(&mut self) {
+        self.pending_scene_value = None;
+    }
+
+    pub(super) fn scene_value_targets(&self) -> &[SceneId] {
+        &self.pending_scene_value_targets
+    }
+
+    pub(super) fn set_scene_value_targets(&mut self, targets: Vec<SceneId>) {
+        self.pending_scene_value_targets = targets;
+    }
+
+    pub(super) fn clear_scene_value_targets(&mut self) {
+        self.pending_scene_value_targets.clear();
+    }
+
+    pub(super) fn pending_owner_value(&self) -> Option<(CustomFieldOwner, FieldId)> {
+        self.pending_owner_value
+    }
+
+    pub(super) fn set_owner_value(&mut self, pending: Option<(CustomFieldOwner, FieldId)>) {
+        self.pending_owner_value = pending;
+    }
+
+    pub(super) fn take_owner_value(&mut self) -> Option<(CustomFieldOwner, FieldId)> {
+        self.pending_owner_value.take()
+    }
+
+    pub(super) fn pending_owner_management(&self) -> Option<(CustomFieldOwner, FieldId)> {
+        self.pending_owner_management
+    }
+
+    pub(super) fn set_owner_management(&mut self, pending: Option<(CustomFieldOwner, FieldId)>) {
+        self.pending_owner_management = pending;
+    }
+
+    pub(super) fn take_owner_management(&mut self) -> Option<(CustomFieldOwner, FieldId)> {
+        self.pending_owner_management.take()
     }
 }
 
@@ -82,5 +138,32 @@ mod tests {
         );
         state.clear_pending();
         assert!(state.pending().is_none());
+    }
+
+    #[test]
+    fn pending_metadata_value_edits_and_targets_are_owned_together() {
+        use story_core::{CustomFieldOwner, FieldId};
+
+        let scene = SceneId::new();
+        let field = FieldId::new();
+        let other_scene = SceneId::new();
+        let owner = CustomFieldOwner::Book(story_core::ProjectId::new());
+        let mut state = CustomMetadataState::default();
+
+        state.set_scene_value(Some((scene, field)));
+        state.set_scene_value_targets(vec![scene, other_scene]);
+        state.set_owner_value(Some((owner, field)));
+        state.set_owner_management(Some((owner, field)));
+
+        assert_eq!(state.pending_scene_value(), Some((scene, field)));
+        assert_eq!(state.scene_value_targets(), &[scene, other_scene]);
+        assert_eq!(state.pending_owner_value(), Some((owner, field)));
+        assert_eq!(state.take_owner_management(), Some((owner, field)));
+        assert_eq!(state.take_owner_management(), None);
+
+        assert_eq!(state.take_scene_value(), Some((scene, field)));
+        state.clear_scene_value_targets();
+        assert!(state.pending_scene_value().is_none());
+        assert!(state.scene_value_targets().is_empty());
     }
 }

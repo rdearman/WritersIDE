@@ -21,13 +21,14 @@ impl AppState {
             .into_iter()
             .find(|(definition, _)| definition.id == field)
             .ok_or("selected custom metadata field is no longer available")?;
-        self.pending_scene_custom_field = Some((scene_id, field));
+        self.custom_metadata_state
+            .set_scene_value(Some((scene_id, field)));
         let mut targets = self.selected_scenes.iter().copied().collect::<Vec<_>>();
         if !targets.contains(&scene_id) {
             targets.clear();
             targets.push(scene_id);
         }
-        self.pending_scene_custom_field_targets = targets;
+        self.custom_metadata_state.set_scene_value_targets(targets);
         let mut lines = vec!["Edit value".into()];
         let is_empty_value = !definition.required
             && matches!(
@@ -75,7 +76,7 @@ impl AppState {
         &mut self,
         selected: usize,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some((scene_id, field_id)) = self.pending_scene_custom_field else {
+        let Some((scene_id, field_id)) = self.custom_metadata_state.pending_scene_value() else {
             self.message = "Custom metadata selection expired · no value changed".into();
             return Ok(());
         };
@@ -149,7 +150,7 @@ impl AppState {
                 self.message = format!("Field requirement was not changed: {error}");
                 return Ok(());
             }
-            self.pending_scene_custom_field = None;
+            self.custom_metadata_state.clear_scene_value();
             self.help_panel = None;
             self.refresh()?;
             self.select_scene_in_current_outliner(scene_id);
@@ -174,7 +175,7 @@ impl AppState {
                 self.message = format!("Default for {} was not removed: {error}", definition.name);
                 return Ok(());
             }
-            self.pending_scene_custom_field = None;
+            self.custom_metadata_state.clear_scene_value();
             self.help_panel = None;
             self.refresh()?;
             self.select_scene_in_current_outliner(scene_id);
@@ -196,15 +197,15 @@ impl AppState {
                 story_core::FieldType::EntityRefs => story_core::FieldValue::EntityRefs(Vec::new()),
                 _ => unreachable!(),
             };
-            let targets = if self.pending_scene_custom_field_targets.is_empty() {
+            let targets = if self.custom_metadata_state.scene_value_targets().is_empty() {
                 vec![scene_id]
             } else {
-                self.pending_scene_custom_field_targets.clone()
+                self.custom_metadata_state.scene_value_targets().to_vec()
             };
             self.app
                 .set_custom_field_for_scenes(&targets, field_id, &value)?;
-            self.pending_scene_custom_field = None;
-            self.pending_scene_custom_field_targets.clear();
+            self.custom_metadata_state.clear_scene_value();
+            self.custom_metadata_state.clear_scene_value_targets();
             self.help_panel = None;
             self.refresh()?;
             self.select_scene_in_current_outliner(scene_id);
@@ -220,14 +221,14 @@ impl AppState {
             return Ok(());
         }
         if clear_value_index == Some(selected) {
-            let targets = if self.pending_scene_custom_field_targets.is_empty() {
+            let targets = if self.custom_metadata_state.scene_value_targets().is_empty() {
                 vec![scene_id]
             } else {
-                self.pending_scene_custom_field_targets.clone()
+                self.custom_metadata_state.scene_value_targets().to_vec()
             };
             self.app.clear_custom_field_for_scenes(&targets, field_id)?;
-            self.pending_scene_custom_field = None;
-            self.pending_scene_custom_field_targets.clear();
+            self.custom_metadata_state.clear_scene_value();
+            self.custom_metadata_state.clear_scene_value_targets();
             self.help_panel = None;
             self.refresh()?;
             self.select_scene_in_current_outliner(scene_id);
@@ -286,7 +287,8 @@ impl AppState {
             .into_iter()
             .find(|(field, _)| field.id == definition.id)
             .and_then(|(_, value)| value);
-        self.pending_scene_custom_field = Some((scene_id, definition.id));
+        self.custom_metadata_state
+            .set_scene_value(Some((scene_id, definition.id)));
         self.help_panel = None;
         self.prompt = custom_field_prompt_value(self, &definition, value.clone());
         if definition.field_type == story_core::FieldType::LongText {
@@ -330,7 +332,7 @@ impl AppState {
         &mut self,
         text: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some((scene_id, field_id)) = self.pending_scene_custom_field else {
+        let Some((scene_id, field_id)) = self.custom_metadata_state.pending_scene_value() else {
             return Err("custom metadata editor expired".into());
         };
         let definition = self
@@ -343,10 +345,10 @@ impl AppState {
         if definition.field_type != story_core::FieldType::LongText {
             return Err("selected custom field is not long text".into());
         }
-        let targets = if self.pending_scene_custom_field_targets.is_empty() {
+        let targets = if self.custom_metadata_state.scene_value_targets().is_empty() {
             vec![scene_id]
         } else {
-            self.pending_scene_custom_field_targets.clone()
+            self.custom_metadata_state.scene_value_targets().to_vec()
         };
         if let Err(error) = self.app.set_custom_field_for_scenes(
             &targets,
@@ -359,8 +361,8 @@ impl AppState {
             self.message = format!("Value was not saved: {error} · correct it and retry");
             return Ok(());
         }
-        self.pending_scene_custom_field = None;
-        self.pending_scene_custom_field_targets.clear();
+        self.custom_metadata_state.clear_scene_value();
+        self.custom_metadata_state.clear_scene_value_targets();
         self.prompt_selection_anchor = None;
         self.refresh()?;
         self.select_scene_in_current_outliner(scene_id);
@@ -787,7 +789,7 @@ impl AppState {
                     return Ok(());
                 }
                 self.custom_metadata_state.clear_pending();
-                self.pending_owner_custom_field_management = None;
+                self.custom_metadata_state.set_owner_management(None);
                 self.mode = None;
                 self.prompt.clear();
                 self.refresh()?;
@@ -882,8 +884,8 @@ impl AppState {
         if fields.is_empty() {
             lines.insert(0, "No custom fields apply to this item yet.".into());
         }
-        self.pending_owner_custom_field = None;
-        self.pending_owner_custom_field_management = None;
+        self.custom_metadata_state.set_owner_value(None);
+        self.custom_metadata_state.set_owner_management(None);
         self.help_panel = Some(HelpPanel {
             title: "Custom Metadata".into(),
             lines,

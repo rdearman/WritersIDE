@@ -1123,14 +1123,9 @@ struct AppState {
     hidden_command_prefix_len: Option<usize>,
     message: String,
     help_panel: Option<HelpPanel>,
-    pending_scene_custom_field: Option<(SceneId, story_core::FieldId)>,
     pending_scene_split: Option<PendingSceneSplit>,
     pending_semantic_index_entry: Option<PendingSemanticIndexEntry>,
     pending_publication_replacement: Option<PendingPublicationReplacement>,
-    pending_scene_custom_field_targets: Vec<SceneId>,
-    pending_owner_custom_field: Option<(story_core::CustomFieldOwner, story_core::FieldId)>,
-    pending_owner_custom_field_management:
-        Option<(story_core::CustomFieldOwner, story_core::FieldId)>,
     pending_book_publication_field: Option<BookPublicationField>,
     pending_scene_plotline_edit: Option<PendingScenePlotlineEdit>,
     pending_scene_character_edit: Option<PendingSceneCharacterEdit>,
@@ -5324,13 +5319,9 @@ impl AppState {
             hidden_command_prefix_len: None,
             message,
             help_panel: None,
-            pending_scene_custom_field: None,
             pending_scene_split: None,
             pending_semantic_index_entry: None,
             pending_publication_replacement: None,
-            pending_scene_custom_field_targets: Vec::new(),
-            pending_owner_custom_field: None,
-            pending_owner_custom_field_management: None,
             pending_book_publication_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
@@ -9352,7 +9343,7 @@ fn draw_synopsis_editor_overlay(frame: &mut ratatui::Frame<'_>, state: &AppState
     frame.render_widget(Clear, popup);
     let title = if state.workspace == Workspace::Characters {
         " Character details · Shift select · Ctrl+Z/Y undo/redo · Ctrl+S save · Esc "
-    } else if state.pending_scene_custom_field.is_some() {
+    } else if state.custom_metadata_state.pending_scene_value().is_some() {
         " Custom metadata · Shift select · Ctrl+Z/Y undo/redo · Ctrl+S save · Esc "
     } else {
         " Synopsis · Shift select · Ctrl+Z/Y undo/redo · Ctrl+S save · Esc "
@@ -10971,8 +10962,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             match k.code {
                 KeyCode::Esc => {
                     s.help_panel = None;
-                    s.pending_scene_custom_field = None;
-                    s.pending_owner_custom_field_management = None;
+                    s.custom_metadata_state.clear_scene_value();
+                    s.custom_metadata_state.set_owner_management(None);
                     s.message = "Custom metadata unchanged".into();
                 }
                 KeyCode::Up | KeyCode::Down => {
@@ -11004,7 +10995,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             s.message = "No deleted custom field selected".into();
                         }
                     } else if selected == 1 {
-                        if let Some((_, field)) = s.pending_scene_custom_field.take() {
+                        if let Some((_, field)) = s.custom_metadata_state.take_scene_value() {
                             match s.app.archive_custom_field(field) {
                                 Ok(()) => {
                                     s.refresh()?;
@@ -11017,7 +11008,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                                 }
                             }
                         } else if let Some((_, field)) =
-                            s.pending_owner_custom_field_management.take()
+                            s.custom_metadata_state.take_owner_management()
                         {
                             match s.app.archive_custom_field(field) {
                                 Ok(()) => {
@@ -11030,8 +11021,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             }
                         }
                     } else {
-                        s.pending_scene_custom_field = None;
-                        s.pending_owner_custom_field_management = None;
+                        s.custom_metadata_state.clear_scene_value();
+                        s.custom_metadata_state.set_owner_management(None);
                         s.message = "Custom metadata unchanged".into();
                     }
                 }
@@ -11043,7 +11034,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             match k.code {
                 KeyCode::Esc => {
                     s.help_panel = None;
-                    s.pending_scene_custom_field = None;
+                    s.custom_metadata_state.clear_scene_value();
                     s.message = "Custom metadata unchanged".into();
                 }
                 KeyCode::Up | KeyCode::Down => {
@@ -11153,7 +11144,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.open_owner_custom_field_type_picker(owner);
                     } else if selected < fields.len() + empty_offset {
                         let field = &fields[selected - empty_offset];
-                        s.pending_owner_custom_field = Some((owner, field.0.id));
+                        s.custom_metadata_state
+                            .set_owner_value(Some((owner, field.0.id)));
                         if field.0.field_type == story_core::FieldType::Enum {
                             let mut lines = field.0.enum_values.clone();
                             if !field.0.required {
@@ -11282,7 +11274,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         if panel_title == Some("Choose Custom Metadata Value") {
             match k.code {
                 KeyCode::Esc => {
-                    s.pending_owner_custom_field = None;
+                    s.custom_metadata_state.set_owner_value(None);
                     s.help_panel = None;
                     s.message = "Custom metadata unchanged".into();
                 }
@@ -11299,7 +11291,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                 }
                 KeyCode::Enter => {
-                    let Some((owner, field_id)) = s.pending_owner_custom_field else {
+                    let Some((owner, field_id)) = s.custom_metadata_state.pending_owner_value()
+                    else {
                         s.help_panel = None;
                         s.message = "Custom metadata selection expired · unchanged".into();
                         return Ok(false);
@@ -11315,7 +11308,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         .find(|(definition, _)| definition.id == field_id)
                         .map(|(definition, _)| definition);
                     let Some(definition) = definition else {
-                        s.pending_owner_custom_field = None;
+                        s.custom_metadata_state.set_owner_value(None);
                         s.help_panel = None;
                         s.message = "Custom metadata field is unavailable · unchanged".into();
                         return Ok(false);
@@ -11331,7 +11324,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.message = "Select a listed value · custom metadata unchanged".into();
                         return Ok(false);
                     }
-                    s.pending_owner_custom_field = None;
+                    s.custom_metadata_state.set_owner_value(None);
                     s.help_panel = None;
                     s.refresh()?;
                     if let Some(character) = character_to_restore {
@@ -11381,7 +11374,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     };
                     let field_id = definition.id;
                     let field_name = definition.name.clone();
-                    s.pending_owner_custom_field_management = Some((owner, field_id));
+                    s.custom_metadata_state
+                        .set_owner_management(Some((owner, field_id)));
                     let mut lines = vec!["Rename field…".into()];
                     if definition.field_type == story_core::FieldType::Enum {
                         lines.push("Edit choices…".into());
@@ -11403,7 +11397,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         if panel_title == Some("Manage Custom Field") {
             match k.code {
                 KeyCode::Esc => {
-                    s.pending_owner_custom_field_management = None;
+                    s.custom_metadata_state.set_owner_management(None);
                     s.help_panel = None;
                     s.message = "Custom field unchanged".into();
                 }
@@ -11418,7 +11412,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Enter => {
                     let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
-                    let Some((owner, field_id)) = s.pending_owner_custom_field_management else {
+                    let Some((owner, field_id)) =
+                        s.custom_metadata_state.pending_owner_management()
+                    else {
                         s.help_panel = None;
                         s.message = "Custom field selection expired · no change made".into();
                         return Ok(false);
@@ -11430,7 +11426,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         .find(|(definition, _)| definition.id == field_id)
                         .map(|(definition, _)| definition);
                     let Some(definition) = definition else {
-                        s.pending_owner_custom_field_management = None;
+                        s.custom_metadata_state.set_owner_management(None);
                         s.help_panel = None;
                         s.message = "Custom field no longer applies to the selected item".into();
                         return Ok(false);
@@ -12572,8 +12568,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.prompt.clear();
                     s.prompt_selection_anchor = None;
                     s.prompt_history.finish();
-                    if s.pending_scene_custom_field.take().is_some() {
-                        s.pending_scene_custom_field_targets.clear();
+                    if s.custom_metadata_state.take_scene_value().is_some() {
+                        s.custom_metadata_state.clear_scene_value_targets();
                         s.message = "Custom metadata edit cancelled · value unchanged".into();
                     } else {
                         s.message = "Synopsis edit cancelled · outline metadata unchanged".into();
@@ -12850,11 +12846,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 s.message = "Entity creation cancelled · scene metadata unchanged".into();
                 return Ok(false);
             }
-            if s.pending_owner_custom_field.take().is_some() {
+            if s.custom_metadata_state.take_owner_value().is_some() {
                 s.message = "Custom metadata edit cancelled · value unchanged".into();
                 return Ok(false);
             }
-            s.pending_scene_custom_field = None;
+            s.custom_metadata_state.clear_scene_value();
             s.message = "Custom metadata unchanged".into();
             return Ok(false);
         }
@@ -12867,7 +12863,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.mode = None;
             s.prompt.clear();
             s.custom_metadata_state.clear_pending();
-            s.pending_scene_custom_field = None;
+            s.custom_metadata_state.clear_scene_value();
             s.help_panel = None;
             s.message = match stage {
                 Some(CustomFieldDefinitionStage::Rename) => {

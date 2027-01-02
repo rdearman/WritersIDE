@@ -164,10 +164,28 @@ def main() -> int:
             "fn pending_mut(",
             "fn set_pending(",
             "fn clear_pending(",
+            "fn pending_scene_value(",
+            "fn set_scene_value(",
+            "fn take_scene_value(",
+            "fn scene_value_targets(",
+            "fn pending_owner_value(",
+            "fn pending_owner_management(",
         )
     ):
         errors.append(
             "CustomMetadataState must own the pending custom-field definition lifecycle"
+        )
+    app_state = re.search(
+        r"struct AppState\s*\{(?P<body>.*?)\n\}", terminal_root, re.DOTALL
+    )
+    if app_state is None or re.search(
+        r"^\s{4}pending_(?:scene_custom_field|scene_custom_field_targets|"
+        r"owner_custom_field|owner_custom_field_management)\s*:",
+        app_state.group("body"),
+        re.MULTILINE,
+    ):
+        errors.append(
+            "pending custom-field value editing and owner-management state must remain behind CustomMetadataState"
         )
 
     command_palette = (ROOT / "apps/terminal/src/command_palette.rs").read_text(

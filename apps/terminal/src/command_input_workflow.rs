@@ -180,7 +180,7 @@ impl AppState {
             {
                 return self.save_focused_character_detail_text(&cmd);
             }
-            if self.pending_scene_custom_field.is_some() {
+            if self.custom_metadata_state.pending_scene_value().is_some() {
                 return self.save_pending_long_custom_field(&cmd);
             }
             let synopsis = if cmd.trim().is_empty() {
@@ -603,7 +603,7 @@ impl AppState {
                 self.save_session()?;
                 return Ok(());
             }
-            if let Some((owner, field_id)) = self.pending_owner_custom_field {
+            if let Some((owner, field_id)) = self.custom_metadata_state.pending_owner_value() {
                 let definition = self
                     .app
                     .custom_field_values_for_owner(owner)?
@@ -611,7 +611,7 @@ impl AppState {
                     .find(|(definition, _)| definition.id == field_id)
                     .map(|(definition, _)| definition);
                 let Some(definition) = definition else {
-                    self.pending_owner_custom_field = None;
+                    self.custom_metadata_state.set_owner_value(None);
                     self.message =
                         "Custom metadata field is no longer available · unchanged".into();
                     return Ok(());
@@ -619,7 +619,8 @@ impl AppState {
                 let value = match custom_field_value_from_input(self, &definition, &cmd) {
                     Ok(value) => value,
                     Err(error) => {
-                        self.pending_owner_custom_field = Some((owner, field_id));
+                        self.custom_metadata_state
+                            .set_owner_value(Some((owner, field_id)));
                         self.mode = Some('E');
                         self.prompt = cmd;
                         self.message = format!("{} · correct the value and press Enter", error);
@@ -627,18 +628,20 @@ impl AppState {
                     }
                 };
                 if let Err(error) = self.app.set_custom_field_for_owner(owner, field_id, &value) {
-                    self.pending_owner_custom_field = Some((owner, field_id));
+                    self.custom_metadata_state
+                        .set_owner_value(Some((owner, field_id)));
                     self.mode = Some('E');
                     self.prompt = cmd;
                     self.message = format!("Value was not saved: {error} · correct it and retry");
                     return Ok(());
                 }
-                self.pending_owner_custom_field = None;
+                self.custom_metadata_state.set_owner_value(None);
                 self.refresh()?;
                 self.message = format!("{} saved", definition.name);
                 return Ok(());
             }
-            let Some((scene_id, field_id)) = self.pending_scene_custom_field else {
+            let Some((scene_id, field_id)) = self.custom_metadata_state.pending_scene_value()
+            else {
                 self.message = "Custom metadata editor expired · no value changed".into();
                 return Ok(());
             };
@@ -650,13 +653,13 @@ impl AppState {
             }) {
                 Ok(Some(definition)) => definition,
                 Ok(None) => {
-                    self.pending_scene_custom_field = None;
+                    self.custom_metadata_state.clear_scene_value();
                     self.message =
                         "Custom metadata field is no longer available · no value changed".into();
                     return Ok(());
                 }
                 Err(error) => {
-                    self.pending_scene_custom_field = None;
+                    self.custom_metadata_state.clear_scene_value();
                     self.message = format!("Custom metadata was not saved: {error}");
                     return Ok(());
                 }
@@ -664,30 +667,32 @@ impl AppState {
             let value = match custom_field_value_from_input(self, &definition, &cmd) {
                 Ok(value) => value,
                 Err(error) => {
-                    self.pending_scene_custom_field = Some((scene_id, field_id));
+                    self.custom_metadata_state
+                        .set_scene_value(Some((scene_id, field_id)));
                     self.mode = Some('E');
                     self.prompt = cmd;
                     self.message = format!("{} · correct the value and press Enter", error);
                     return Ok(());
                 }
             };
-            let targets = if self.pending_scene_custom_field_targets.is_empty() {
+            let targets = if self.custom_metadata_state.scene_value_targets().is_empty() {
                 vec![scene_id]
             } else {
-                self.pending_scene_custom_field_targets.clone()
+                self.custom_metadata_state.scene_value_targets().to_vec()
             };
             if let Err(error) = self
                 .app
                 .set_custom_field_for_scenes(&targets, field_id, &value)
             {
-                self.pending_scene_custom_field = Some((scene_id, field_id));
+                self.custom_metadata_state
+                    .set_scene_value(Some((scene_id, field_id)));
                 self.mode = Some('E');
                 self.prompt = cmd;
                 self.message = format!("Value was not saved: {error} · correct it and retry");
                 return Ok(());
             }
-            self.pending_scene_custom_field = None;
-            self.pending_scene_custom_field_targets.clear();
+            self.custom_metadata_state.clear_scene_value();
+            self.custom_metadata_state.clear_scene_value_targets();
             self.refresh()?;
             self.select_scene_in_current_outliner(scene_id);
             self.message = if targets.len() == 1 {
