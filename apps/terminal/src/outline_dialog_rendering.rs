@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn draw_structural_conversion_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(dialog) = &s.structural_conversion else {
+    let Some(dialog) = s.outline_dialog_state.conversion() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
@@ -70,7 +70,7 @@ pub(super) fn draw_structural_conversion_overlay(f: &mut ratatui::Frame<'_>, s: 
 }
 
 pub(super) fn draw_bulk_node_insert_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(dialog) = &s.bulk_node_insert else {
+    let Some(dialog) = s.outline_dialog_state.bulk_insert() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());

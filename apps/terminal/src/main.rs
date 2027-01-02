@@ -298,6 +298,10 @@ use writing_challenge_state::{
     ActiveWritingChallenge, ChallengeSetupDialog, WritingChallengeState,
 };
 mod outline_cache;
+mod outline_dialog_state;
+use outline_dialog_state::{
+    BulkItemKind, BulkNodeInsertDialog, OutlineDialogState, StructuralConversionDialog,
+};
 mod outline_dialog_rendering;
 mod outline_inspector;
 mod outline_movement_state;
@@ -853,15 +857,6 @@ struct StructuralNodeRemovalDialog {
     choice: usize,
 }
 
-#[derive(Clone, Debug)]
-struct StructuralConversionDialog {
-    item: ConvertibleOutlineItem,
-    title: String,
-    current: ConvertibleOutlineKind,
-    choices: Vec<ConvertibleOutlineKind>,
-    selected: usize,
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ConvertibleOutlineItem {
     Structural(story_core::NodeId),
@@ -873,19 +868,6 @@ enum ConvertibleOutlineKind {
     Section,
     Chapter,
     Scene,
-}
-
-#[derive(Clone, Debug)]
-struct BulkNodeInsertDialog {
-    kind: BulkItemKind,
-    parent: Option<story_storage::OutlineParent>,
-    position: u32,
-    count: String,
-    first_number: String,
-    pattern: String,
-    scenes_per_chapter: String,
-    scene_pattern: String,
-    focus: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -969,31 +951,6 @@ struct ManuscriptStatusSettings {
     new_status_label: String,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum BulkItemKind {
-    Section,
-    Chapter,
-    Scene,
-}
-
-impl BulkItemKind {
-    fn next(self) -> Self {
-        match self {
-            Self::Chapter => Self::Section,
-            Self::Section => Self::Scene,
-            Self::Scene => Self::Chapter,
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Section => "Section",
-            Self::Chapter => "Chapter",
-            Self::Scene => "Scene",
-        }
-    }
-}
-
 struct AppState {
     app: WriterApp,
     project_session: ProjectSessionState,
@@ -1022,8 +979,7 @@ struct AppState {
     pane_layout_state: PaneLayoutState,
     writing_activity: WritingActivityState,
     destructive_actions: DestructiveActionState,
-    structural_conversion: Option<StructuralConversionDialog>,
-    bulk_node_insert: Option<BulkNodeInsertDialog>,
+    outline_dialog_state: OutlineDialogState,
     challenge_draft_picker: Option<ChallengeDraftPicker>,
     challenge_draft_save: Option<ChallengeDraftSaveDialog>,
     scene_open_picker_state: SceneOpenPickerState,
@@ -1252,8 +1208,8 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         replace_preview: state.find_replace_state.has_multi_preview(),
         snippet_chooser: state.snippet_state.has_chooser(),
         snippet_preview: state.snippet_state.preview().is_some(),
-        structural_conversion: state.structural_conversion.is_some(),
-        bulk_node_insert: state.bulk_node_insert.is_some(),
+        structural_conversion: state.outline_dialog_state.conversion().is_some(),
+        bulk_node_insert: state.outline_dialog_state.bulk_insert().is_some(),
         unicode_paste_review: state.unicode_dialog_state.paste_review().is_some(),
         unicode_policy_dialog: state.unicode_dialog_state.policy_dialog().is_some(),
         focused_pane_id: state.focused_pane_id(),
@@ -2596,8 +2552,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
     let modal_is_open = modal_is_open
         || state.analytics_export_picker.is_some()
         || state.analytics_report_dialog.is_some()
-        || state.structural_conversion.is_some()
-        || state.bulk_node_insert.is_some()
+        || state.outline_dialog_state.is_open()
         || state.challenge_draft_picker.is_some()
         || state.challenge_draft_save.is_some()
         || state.scene_status_picker.is_some()
@@ -5212,8 +5167,7 @@ impl AppState {
             macro_preview_state: MacroPreviewState::default(),
             find_replace_state: FindReplaceState::default(),
             special_character_picker_state: SpecialCharacterPickerState::default(),
-            structural_conversion: None,
-            bulk_node_insert: None,
+            outline_dialog_state: OutlineDialogState::default(),
             challenge_draft_picker: None,
             challenge_draft_save: None,
             scene_open_picker_state: SceneOpenPickerState::default(),

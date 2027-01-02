@@ -829,7 +829,7 @@ fn outline_conversion_dialog_converts_compatible_node_and_preserves_identity() {
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.structural_conversion.is_some());
+    assert!(state.outline_dialog_state.conversion().is_some());
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -848,7 +848,7 @@ fn outline_conversion_dialog_converts_compatible_node_and_preserves_identity() {
         state.app.load_content_unit_text(section_body).unwrap().0,
         "The same prose document follows the heading conversion.\n"
     );
-    assert!(state.structural_conversion.is_none());
+    assert!(state.outline_dialog_state.conversion().is_none());
     assert!(state.message.contains("identity and position preserved"));
 }
 
@@ -866,11 +866,11 @@ fn scene_cards_can_change_a_selected_chapter_type_and_keep_the_same_outline_item
     state
         .dispatch_registered_command_id("document.convert-heading")
         .unwrap();
-    assert!(state.structural_conversion.is_some());
+    assert!(state.outline_dialog_state.conversion().is_some());
     assert!(
         state
-            .structural_conversion
-            .as_ref()
+            .outline_dialog_state
+            .conversion()
             .unwrap()
             .title
             .contains("Chapter Alpha")
@@ -925,7 +925,7 @@ fn outline_change_type_converts_scene_and_chapter_in_place_with_prose_intact() {
     state
         .dispatch_registered_command_id("document.convert-heading")
         .unwrap();
-    let dialog = state.structural_conversion.as_ref().unwrap();
+    let dialog = state.outline_dialog_state.conversion().unwrap();
     assert_eq!(dialog.current, ConvertibleOutlineKind::Scene);
     assert_eq!(
         dialog.choices,
@@ -963,7 +963,7 @@ fn outline_change_type_converts_scene_and_chapter_in_place_with_prose_intact() {
         .dispatch_registered_command_id("document.convert-heading")
         .unwrap();
     assert_eq!(
-        state.structural_conversion.as_ref().unwrap().choices,
+        state.outline_dialog_state.conversion().unwrap().choices,
         vec![
             ConvertibleOutlineKind::Section,
             ConvertibleOutlineKind::Scene
@@ -1046,7 +1046,7 @@ fn outline_change_type_converts_leaf_section_to_scene_without_losing_its_prose()
         .dispatch_registered_command_id("document.convert-heading")
         .unwrap();
     assert_eq!(
-        state.structural_conversion.as_ref().unwrap().choices,
+        state.outline_dialog_state.conversion().unwrap().choices,
         vec![
             ConvertibleOutlineKind::Chapter,
             ConvertibleOutlineKind::Scene
@@ -1171,7 +1171,7 @@ fn outline_conversion_preserves_nested_sections_when_parent_becomes_chapter() {
             .parent_id,
         Some(section)
     );
-    assert!(state.structural_conversion.is_none());
+    assert!(state.outline_dialog_state.conversion().is_none());
     assert!(state.message.contains("converted") || state.message.contains("Chapter"));
 }
 
@@ -1202,7 +1202,7 @@ fn outline_bulk_insert_creates_sequential_chapters_and_rejects_invalid_count() {
     assert!(visible.contains("Quantity: 5"));
     assert!(visible.contains("Name pattern: Chapter {n}"));
     assert!(visible.contains("Enter inserts"));
-    let dialog = state.bulk_node_insert.as_mut().unwrap();
+    let dialog = state.outline_dialog_state.bulk_insert_mut().unwrap();
     dialog.count = "3".into();
     dialog.first_number = "4".into();
     dialog.pattern = "Chapter {n}".into();
@@ -1233,13 +1233,13 @@ fn outline_bulk_insert_creates_sequential_chapters_and_rejects_invalid_count() {
     ));
 
     state.open_bulk_node_insert().unwrap();
-    state.bulk_node_insert.as_mut().unwrap().count = "101".into();
+    state.outline_dialog_state.bulk_insert_mut().unwrap().count = "101".into();
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.bulk_node_insert.is_some());
+    assert!(state.outline_dialog_state.bulk_insert().is_some());
     assert_eq!(
         state.app.list_structural_nodes().unwrap().len(),
         4,
@@ -1252,7 +1252,7 @@ fn outline_bulk_insert_creates_sequential_chapters_and_rejects_invalid_count() {
         .unwrap();
     state.open_bulk_node_insert().unwrap();
     handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
-    let dialog = state.bulk_node_insert.as_mut().unwrap();
+    let dialog = state.outline_dialog_state.bulk_insert_mut().unwrap();
     assert_eq!(dialog.kind, BulkItemKind::Section);
     dialog.count = "2".into();
     dialog.first_number = "7".into();
@@ -1283,7 +1283,7 @@ fn outline_bulk_insert_creates_sequential_chapters_and_rejects_invalid_count() {
     state.open_bulk_node_insert().unwrap();
     handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
     handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
-    let dialog = state.bulk_node_insert.as_mut().unwrap();
+    let dialog = state.outline_dialog_state.bulk_insert_mut().unwrap();
     assert_eq!(dialog.kind, BulkItemKind::Scene);
     dialog.count = "2".into();
     dialog.first_number = "10".into();
@@ -6453,8 +6453,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         macro_preview_state: MacroPreviewState::default(),
         find_replace_state: FindReplaceState::default(),
         special_character_picker_state: SpecialCharacterPickerState::default(),
-        structural_conversion: None,
-        bulk_node_insert: None,
+        outline_dialog_state: OutlineDialogState::default(),
         challenge_draft_picker: None,
         challenge_draft_save: None,
         scene_open_picker_state: SceneOpenPickerState::default(),

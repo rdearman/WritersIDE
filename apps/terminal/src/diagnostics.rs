@@ -1111,11 +1111,12 @@ fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
     modal!(
         recent_project_picker,
         series_form,
-        structural_conversion,
-        bulk_node_insert,
         scene_status_picker,
         manuscript_status_settings,
     );
+    if state.outline_dialog_state.is_open() {
+        active.push("outline-structural-dialog");
+    }
     if state.unicode_dialog_state.scope_picker().is_some() {
         active.push("unicode_scope_picker");
     }

@@ -91,14 +91,14 @@ pub(super) fn handle_bulk_insert_key(
     s: &mut AppState,
     k: crossterm::event::KeyEvent,
 ) -> Result<bool, Box<dyn std::error::Error>> {
-    if s.bulk_node_insert.is_some() {
+    if s.outline_dialog_state.bulk_insert().is_some() {
         match k.code {
             KeyCode::Esc => {
-                s.bulk_node_insert = None;
+                s.outline_dialog_state.clear_bulk_insert();
                 s.message = "Multiple insertion cancelled · outline unchanged".into();
             }
             KeyCode::Tab | KeyCode::BackTab => {
-                if let Some(dialog) = s.bulk_node_insert.as_mut() {
+                if let Some(dialog) = s.outline_dialog_state.bulk_insert_mut() {
                     dialog.focus = if k.code == KeyCode::BackTab
                         || k.modifiers.contains(KeyModifiers::SHIFT)
                     {
@@ -109,13 +109,13 @@ pub(super) fn handle_bulk_insert_key(
                 }
             }
             KeyCode::Up | KeyCode::Down | KeyCode::Char(' ')
-                if s.bulk_node_insert
-                    .as_ref()
+                if s.outline_dialog_state
+                    .bulk_insert()
                     .is_some_and(|dialog| dialog.focus == 0) =>
             {
-                let next_kind = s.bulk_node_insert.as_ref().unwrap().kind.next();
+                let next_kind = s.outline_dialog_state.bulk_insert().unwrap().kind.next();
                 let (parent, position) = bulk_node_location(s, next_kind)?;
-                if let Some(dialog) = s.bulk_node_insert.as_mut() {
+                if let Some(dialog) = s.outline_dialog_state.bulk_insert_mut() {
                     dialog.kind = next_kind;
                     dialog.parent = parent;
                     dialog.position = position;
@@ -123,7 +123,7 @@ pub(super) fn handle_bulk_insert_key(
                 }
             }
             KeyCode::Backspace => {
-                if let Some(dialog) = s.bulk_node_insert.as_mut() {
+                if let Some(dialog) = s.outline_dialog_state.bulk_insert_mut() {
                     match dialog.focus {
                         1 => {
                             dialog.count.pop();
@@ -146,7 +146,7 @@ pub(super) fn handle_bulk_insert_key(
             }
             KeyCode::Enter => s.finish_bulk_node_insert()?,
             KeyCode::Char(character) if !k.modifiers.contains(KeyModifiers::CONTROL) => {
-                if let Some(dialog) = s.bulk_node_insert.as_mut() {
+                if let Some(dialog) = s.outline_dialog_state.bulk_insert_mut() {
                     match dialog.focus {
                         1 if character.is_ascii_digit() => dialog.count.push(character),
                         2 => dialog.pattern.push(character),
@@ -170,14 +170,14 @@ pub(super) fn handle_structural_conversion_key(
     s: &mut AppState,
     k: crossterm::event::KeyEvent,
 ) -> Result<bool, Box<dyn std::error::Error>> {
-    if s.structural_conversion.is_some() {
+    if s.outline_dialog_state.conversion().is_some() {
         match k.code {
             KeyCode::Esc => {
-                s.structural_conversion = None;
+                s.outline_dialog_state.clear_conversion();
                 s.message = "Conversion cancelled · outline unchanged".into();
             }
             KeyCode::Up | KeyCode::Down => {
-                if let Some(dialog) = s.structural_conversion.as_mut()
+                if let Some(dialog) = s.outline_dialog_state.conversion_mut()
                     && !dialog.choices.is_empty()
                 {
                     dialog.selected = if k.code == KeyCode::Up {
@@ -1511,24 +1511,25 @@ impl AppState {
                 ConvertibleOutlineKind::Chapter,
             ],
         };
-        self.structural_conversion = Some(StructuralConversionDialog {
-            item,
-            title,
-            current,
-            choices,
-            selected: 0,
-        });
+        self.outline_dialog_state
+            .set_conversion(StructuralConversionDialog {
+                item,
+                title,
+                current,
+                choices,
+                selected: 0,
+            });
         Ok(())
     }
 
     pub(super) fn finish_structural_conversion(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(dialog) = self.structural_conversion.clone() else {
+        let Some(dialog) = self.outline_dialog_state.conversion().cloned() else {
             return Ok(());
         };
         let Some(target) = dialog.choices.get(dialog.selected).copied() else {
-            self.structural_conversion = None;
+            self.outline_dialog_state.clear_conversion();
             self.message = "No compatible document conversion is available".into();
             return Ok(());
         };
@@ -1552,7 +1553,7 @@ impl AppState {
         };
         match result {
             Ok(()) => {
-                self.structural_conversion = None;
+                self.outline_dialog_state.clear_conversion();
                 // Scene Cards selects chapter headers. If the selected
                 // chapter becomes a section, return to the tree presentation
                 // so the same stable node remains visible and selected.
@@ -1625,17 +1626,18 @@ impl AppState {
         }
         let kind = BulkItemKind::Chapter;
         let (parent, position) = bulk_node_location(self, kind)?;
-        self.bulk_node_insert = Some(BulkNodeInsertDialog {
-            kind,
-            parent,
-            position,
-            count: "5".into(),
-            first_number: "1".into(),
-            pattern: format!("{} {{n}}", kind.label()),
-            scenes_per_chapter: "0".into(),
-            scene_pattern: "Scene {n}".into(),
-            focus: 0,
-        });
+        self.outline_dialog_state
+            .set_bulk_insert(BulkNodeInsertDialog {
+                kind,
+                parent,
+                position,
+                count: "5".into(),
+                first_number: "1".into(),
+                pattern: format!("{} {{n}}", kind.label()),
+                scenes_per_chapter: "0".into(),
+                scene_pattern: "Scene {n}".into(),
+                focus: 0,
+            });
         Ok(())
     }
 
@@ -2121,7 +2123,7 @@ impl AppState {
     }
 
     pub(super) fn finish_bulk_node_insert(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(dialog) = self.bulk_node_insert.clone() else {
+        let Some(dialog) = self.outline_dialog_state.bulk_insert().cloned() else {
             return Ok(());
         };
         let count = dialog
@@ -2194,7 +2196,7 @@ impl AppState {
                     dialog.position,
                 ) {
                     Ok(created) => {
-                        self.bulk_node_insert = None;
+                        self.outline_dialog_state.clear_bulk_insert();
                         self.refresh()?;
                         self.selected = outline_rows(self)
                             .iter()
@@ -2222,7 +2224,7 @@ impl AppState {
                 &titles,
             ) {
                 Ok(ids) => {
-                    self.bulk_node_insert = None;
+                    self.outline_dialog_state.clear_bulk_insert();
                     self.refresh()?;
                     self.selected = outline_rows(self)
                         .iter()
@@ -2256,7 +2258,7 @@ impl AppState {
             dialog.position,
         ) {
             Ok(ids) => {
-                self.bulk_node_insert = None;
+                self.outline_dialog_state.clear_bulk_insert();
                 self.refresh()?;
                 self.selected = outline_rows(self)
                     .iter()

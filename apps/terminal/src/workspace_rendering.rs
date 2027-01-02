@@ -1113,10 +1113,10 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.special_character_picker_state.is_open() {
         draw_special_character_picker_overlay(f, s);
     }
-    if s.structural_conversion.is_some() {
+    if s.outline_dialog_state.conversion().is_some() {
         draw_structural_conversion_overlay(f, s);
     }
-    if s.bulk_node_insert.is_some() {
+    if s.outline_dialog_state.bulk_insert().is_some() {
         draw_bulk_node_insert_overlay(f, s);
     }
     if s.writing_challenge.setup().is_some() {

@@ -4859,3 +4859,35 @@ modal, while selection/input workflows, rendering, help and diagnostics use
 those operations. Paste review continues to retain its source buffer identity,
 text and cursor together for stale-location refusal. Existing Unicode workflow
 regressions remain the verification target for this state-only move.
+
+
+### Outline operation dialogue ownership
+
+Structural conversion and bulk outline insertion now share an
+`OutlineDialogState` owner. The owner encapsulates both optional dialogues and
+provides typed lifecycle/access operations; `AppState` no longer exposes
+separate dialog slots. Keyboard handling, rendering, modal diagnostics and
+existing tests use that interface. Focused production-terminal regressions
+passed for compatible structural conversion, nested-section conversion and
+sequential bulk chapter creation with invalid-count rejection. The change
+does not alter outline persistence or command behaviour.
+
+
+### Passage anchors, semantic index entries and story links
+
+The `WriterApp` façade operations for passage anchors, semantic index entries
+and direct story-link creation/removal now live in `story_links.rs` alongside
+backlink, outgoing-link and inclusion-expansion use cases. Their signatures
+and storage calls are unchanged. Focused compilation diagnostics tests for
+excluded and stale index anchors passed after the move.
+
+
+### Structural batch history storage
+
+The large transactional implementations for reading, combining, undoing and
+redoing generated structural batch history now live in
+`story-storage/src/outline_creation.rs` with the creation operations they
+guard. Their transaction ordering, occupancy checks, content-hash checks and
+word-budget recalculation are unchanged. Focused regressions passed for
+ordered/persistent batch insertion and atomic Chapter/Scene Undo/Redo across
+project reopen.
