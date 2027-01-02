@@ -4484,6 +4484,21 @@ without changing split semantics. The production PTY test
 `production_pty_splits_a_scene_through_the_edit_menu_and_persists_both_documents`
 passed after the state move.
 
+### Destructive confirmation state ownership
+
+Pending removal confirmations for Scenes, prose documents, structural
+nodes and Reference Library entries now live behind `DestructiveActionState`
+in `destructive_action_dialogs.rs`. Rendering reads typed state projections,
+the command workflow updates structural choices through typed mutable access,
+and subsystem workflows use explicit set/clear methods. The four raw pending
+dialog fields have been removed from AppState; series membership removal
+remains in its separate series workflow.
+
+`CARGO_BUILD_JOBS=1 cargo test -p writers-ide-terminal removal` passed 14
+focused unit tests and 7 production PTY tests, including cancellation,
+rehome, restore and source-preservation paths. This is a targeted gate, not
+full regression qualification.
+
 ### Story-app analysis regression module
 
 Five analytics and saved-report tests were moved unchanged into

@@ -92,7 +92,7 @@ impl AppState {
             return Ok(());
         }
         let scene = self.app.get_scene(id)?;
-        self.pending_scene_removal = Some(SceneRemovalDialog {
+        self.destructive_actions.set_scene(SceneRemovalDialog {
             id,
             title: scene.scene.title,
             restoring,
@@ -129,7 +129,7 @@ impl AppState {
                 }
             }
         }
-        self.pending_scene_removal = None;
+        self.destructive_actions.clear_scene();
         self.selected = self.selected.saturating_sub(usize::from(!dialog.restoring));
         self.refresh()?;
         if dialog.restoring {
@@ -328,45 +328,46 @@ impl AppState {
             .parent_id
             .and_then(|parent| target_prose_sections.iter().position(|id| *id == parent))
             .unwrap_or(0);
-        self.pending_structural_node_removal = Some(StructuralNodeRemovalDialog {
-            id,
-            title: node.title,
-            kind: node.kind,
-            restoring,
-            descendant_nodes,
-            scene_count: scenes.len() as u32,
-            scene_words: scenes
-                .iter()
-                .map(|scene| u64::from(scene.actual_words))
-                .sum(),
-            included_scene_count,
-            excluded_scene_count,
-            content_unit_count: units.len() as u32,
-            content_unit_words: units.iter().map(|unit| u64::from(unit.actual_words)).sum(),
-            can_rehome_scenes,
-            can_promote_children,
-            can_rehome_section_prose,
-            target_sections,
-            target_section_index: 0,
-            target_prose_sections,
-            target_prose_section_index,
-            target_chapters,
-            target_index: 0,
-            keep_chapter_prose,
-            keep_section_prose,
-            owned_content_unit_count: owned_units.iter().filter(|unit| !unit.archived).count()
-                as u32,
-            owned_content_unit_words: owned_units
-                .iter()
-                .filter(|unit| !unit.archived)
-                .map(|unit| u64::from(unit.actual_words))
-                .sum(),
-            choice: if can_rehome_scenes || can_promote_children || can_rehome_section_prose {
-                0
-            } else {
-                2
-            },
-        });
+        self.destructive_actions
+            .set_structural_node(StructuralNodeRemovalDialog {
+                id,
+                title: node.title,
+                kind: node.kind,
+                restoring,
+                descendant_nodes,
+                scene_count: scenes.len() as u32,
+                scene_words: scenes
+                    .iter()
+                    .map(|scene| u64::from(scene.actual_words))
+                    .sum(),
+                included_scene_count,
+                excluded_scene_count,
+                content_unit_count: units.len() as u32,
+                content_unit_words: units.iter().map(|unit| u64::from(unit.actual_words)).sum(),
+                can_rehome_scenes,
+                can_promote_children,
+                can_rehome_section_prose,
+                target_sections,
+                target_section_index: 0,
+                target_prose_sections,
+                target_prose_section_index,
+                target_chapters,
+                target_index: 0,
+                keep_chapter_prose,
+                keep_section_prose,
+                owned_content_unit_count: owned_units.iter().filter(|unit| !unit.archived).count()
+                    as u32,
+                owned_content_unit_words: owned_units
+                    .iter()
+                    .filter(|unit| !unit.archived)
+                    .map(|unit| u64::from(unit.actual_words))
+                    .sum(),
+                choice: if can_rehome_scenes || can_promote_children || can_rehome_section_prose {
+                    0
+                } else {
+                    2
+                },
+            });
         Ok(())
     }
     pub(super) fn finish_structural_node_removal(
@@ -454,7 +455,7 @@ impl AppState {
         } else {
             self.app.archive_structural_subtree(dialog.id)?;
         }
-        self.pending_structural_node_removal = None;
+        self.destructive_actions.clear_structural_node();
         self.selected = if dialog.restoring {
             outline_rows(self).iter().position(|row| matches!(row, OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } if *id == dialog.id)).unwrap_or(0)
         } else {
@@ -680,11 +681,12 @@ impl AppState {
             return Ok(());
         }
         let unit = self.app.get_content_unit(id)?;
-        self.pending_content_unit_removal = Some(ContentUnitRemovalDialog {
-            id,
-            title: unit.title,
-            restoring,
-        });
+        self.destructive_actions
+            .set_content_unit(ContentUnitRemovalDialog {
+                id,
+                title: unit.title,
+                restoring,
+            });
         Ok(())
     }
     pub(super) fn finish_content_unit_removal(
@@ -697,7 +699,7 @@ impl AppState {
             self.removed_content_units_list = false;
         } else {
             if self.content_unit_buffer_is_dirty(dialog.id) {
-                self.pending_content_unit_removal = None;
+                self.destructive_actions.clear_content_unit();
                 self.message =
                     "Save or cancel this document's unsaved edits before removing it".into();
                 return Ok(());
@@ -736,7 +738,7 @@ impl AppState {
                 }
             }
         }
-        self.pending_content_unit_removal = None;
+        self.destructive_actions.clear_content_unit();
         let rows = outline_rows(self);
         self.selected = unit_parent
             .and_then(|parent| {

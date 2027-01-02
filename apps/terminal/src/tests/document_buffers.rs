@@ -2092,7 +2092,7 @@ fn removing_content_unit_guards_and_detaches_its_keyed_buffer() {
     state.editor.activate("scratch-buffer:unrelated");
 
     state.begin_content_unit_removal(false).unwrap();
-    assert!(state.pending_content_unit_removal.is_none());
+    assert!(state.destructive_actions.content_unit().is_none());
     assert!(state.content_unit_buffer_is_dirty(unit));
     assert_eq!(
         state.editor.get_buffer(&unit_buffer).unwrap().join("\n"),
@@ -2109,10 +2109,10 @@ fn removing_content_unit_guards_and_detaches_its_keyed_buffer() {
 
     state.editor.get_buffer_mut(&unit_buffer).unwrap().dirty = false;
     state.begin_content_unit_removal(false).unwrap();
-    let dialog = state.pending_content_unit_removal.clone().unwrap();
+    let dialog = state.destructive_actions.content_unit().cloned().unwrap();
     state.editor.get_buffer_mut(&unit_buffer).unwrap().dirty = true;
     state.finish_content_unit_removal(dialog).unwrap();
-    assert!(state.pending_content_unit_removal.is_none());
+    assert!(state.destructive_actions.content_unit().is_none());
     assert!(!state.app.get_content_unit(unit).unwrap().archived);
 
     {
@@ -2121,7 +2121,7 @@ fn removing_content_unit_guards_and_detaches_its_keyed_buffer() {
         buffer.dirty = false;
     }
     state.begin_content_unit_removal(false).unwrap();
-    let dialog = state.pending_content_unit_removal.clone().unwrap();
+    let dialog = state.destructive_actions.content_unit().cloned().unwrap();
     state.finish_content_unit_removal(dialog).unwrap();
 
     let pane = state.focused_registered_pane().unwrap();

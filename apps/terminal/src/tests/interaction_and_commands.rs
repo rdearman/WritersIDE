@@ -1015,9 +1015,9 @@ fn scene_menu_is_contextual_and_exposes_reversible_scene_actions() {
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
-    assert!(state.pending_scene_removal.is_some());
+    assert!(state.destructive_actions.scene().is_some());
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-    assert!(state.pending_scene_removal.is_none());
+    assert!(state.destructive_actions.scene().is_none());
     assert!(state.app.get_scene(created.scene.id).is_ok());
 }
 
@@ -5177,7 +5177,7 @@ fn scene_removal_and_restoration_are_named_confirmed_and_preserve_scene_state() 
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
-    assert!(state.pending_scene_removal.is_some());
+    assert!(state.destructive_actions.scene().is_some());
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
     assert_eq!(state.app.list_scenes(false).unwrap().len(), 1);
 

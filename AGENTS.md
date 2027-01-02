@@ -323,5 +323,9 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep the pending split's source hash, boundary and captured text behind
   `SceneSplitState` in `apps/terminal/src/manuscript_structure_edit_workflow.rs`;
   its lifecycle is started, consumed or cancelled through typed operations.
+- Keep Scene, prose-document, structural-node and Reference Library removal
+  confirmations behind `DestructiveActionState` in
+  `apps/terminal/src/destructive_action_dialogs.rs`. Rendering reads typed
+  projections and workflows use its set/clear methods instead of root fields.
 - Keep snapshot, restore, and remote-history regression workflows in
   `story-app/src/tests/project_history.rs`.

@@ -4377,10 +4377,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         width: 80,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
-        pending_reading_removal: None,
-        pending_scene_removal: None,
-        pending_content_unit_removal: None,
-        pending_structural_node_removal: None,
+        destructive_actions: DestructiveActionState::default(),
         pending_series_book_removal: None,
         scrivener_import: None,
         series_form: None,
@@ -5186,7 +5183,7 @@ fn reference_library_remove_and_restore_work_through_menus_without_touching_sour
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
-    assert!(state.pending_reading_removal.is_some());
+    assert!(state.destructive_actions.reading().is_some());
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
     assert_eq!(state.app.list_reading_documents().unwrap().len(), 1);
     assert!(copied_path.exists());
@@ -5360,10 +5357,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         width: 80,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
-        pending_reading_removal: None,
-        pending_scene_removal: None,
-        pending_content_unit_removal: None,
-        pending_structural_node_removal: None,
+        destructive_actions: DestructiveActionState::default(),
         pending_series_book_removal: None,
         scrivener_import: None,
         series_form: None,

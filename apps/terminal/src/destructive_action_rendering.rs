@@ -6,7 +6,7 @@
 use super::*;
 
 pub(super) fn draw_reading_removal_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(dialog) = &s.pending_reading_removal else {
+    let Some(dialog) = s.destructive_actions.reading() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
@@ -48,7 +48,7 @@ pub(super) fn draw_reading_removal_overlay(f: &mut ratatui::Frame<'_>, s: &AppSt
 }
 
 pub(super) fn draw_scene_removal_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(dialog) = &s.pending_scene_removal else {
+    let Some(dialog) = s.destructive_actions.scene() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
@@ -89,7 +89,7 @@ pub(super) fn draw_scene_removal_overlay(f: &mut ratatui::Frame<'_>, s: &AppStat
 }
 
 pub(super) fn draw_content_unit_removal_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(dialog) = &s.pending_content_unit_removal else {
+    let Some(dialog) = s.destructive_actions.content_unit() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
@@ -130,7 +130,7 @@ pub(super) fn draw_content_unit_removal_overlay(f: &mut ratatui::Frame<'_>, s: &
 }
 
 pub(super) fn draw_structural_node_removal_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(dialog) = &s.pending_structural_node_removal else {
+    let Some(dialog) = s.destructive_actions.structural_node() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());

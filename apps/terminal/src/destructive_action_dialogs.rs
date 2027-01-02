@@ -5,6 +5,68 @@
 
 use super::*;
 
+#[derive(Default)]
+pub(super) struct DestructiveActionState {
+    reading: Option<ReadingRemovalDialog>,
+    scene: Option<SceneRemovalDialog>,
+    content_unit: Option<ContentUnitRemovalDialog>,
+    structural_node: Option<StructuralNodeRemovalDialog>,
+}
+
+impl DestructiveActionState {
+    pub(super) fn reading(&self) -> Option<&ReadingRemovalDialog> {
+        self.reading.as_ref()
+    }
+
+    pub(super) fn set_reading(&mut self, dialog: ReadingRemovalDialog) {
+        self.reading = Some(dialog);
+    }
+
+    pub(super) fn clear_reading(&mut self) {
+        self.reading = None;
+    }
+
+    pub(super) fn scene(&self) -> Option<&SceneRemovalDialog> {
+        self.scene.as_ref()
+    }
+
+    pub(super) fn set_scene(&mut self, dialog: SceneRemovalDialog) {
+        self.scene = Some(dialog);
+    }
+
+    pub(super) fn clear_scene(&mut self) {
+        self.scene = None;
+    }
+
+    pub(super) fn content_unit(&self) -> Option<&ContentUnitRemovalDialog> {
+        self.content_unit.as_ref()
+    }
+
+    pub(super) fn set_content_unit(&mut self, dialog: ContentUnitRemovalDialog) {
+        self.content_unit = Some(dialog);
+    }
+
+    pub(super) fn clear_content_unit(&mut self) {
+        self.content_unit = None;
+    }
+
+    pub(super) fn structural_node(&self) -> Option<&StructuralNodeRemovalDialog> {
+        self.structural_node.as_ref()
+    }
+
+    pub(super) fn structural_node_mut(&mut self) -> Option<&mut StructuralNodeRemovalDialog> {
+        self.structural_node.as_mut()
+    }
+
+    pub(super) fn set_structural_node(&mut self, dialog: StructuralNodeRemovalDialog) {
+        self.structural_node = Some(dialog);
+    }
+
+    pub(super) fn clear_structural_node(&mut self) {
+        self.structural_node = None;
+    }
+}
+
 pub(super) fn handle_pending_removal_key(
     s: &mut AppState,
     k: KeyEvent,
@@ -31,14 +93,14 @@ pub(super) fn handle_pending_removal_key(
         }
         return Ok(true);
     }
-    if let Some(dialog) = s.pending_structural_node_removal.clone() {
+    if let Some(dialog) = s.destructive_actions.structural_node().cloned() {
         match k.code {
             KeyCode::Up
                 if dialog.can_rehome_scenes
                     || dialog.can_promote_children
                     || dialog.can_rehome_section_prose =>
             {
-                if let Some(active) = s.pending_structural_node_removal.as_mut() {
+                if let Some(active) = s.destructive_actions.structural_node_mut() {
                     active.choice = active.choice.saturating_sub(1);
                 }
             }
@@ -47,7 +109,7 @@ pub(super) fn handle_pending_removal_key(
                     || dialog.can_promote_children
                     || dialog.can_rehome_section_prose =>
             {
-                if let Some(active) = s.pending_structural_node_removal.as_mut() {
+                if let Some(active) = s.destructive_actions.structural_node_mut() {
                     let max_choice = if active.can_rehome_scenes || active.can_promote_children {
                         2
                     } else if active.can_rehome_section_prose {
@@ -65,7 +127,7 @@ pub(super) fn handle_pending_removal_key(
                         || k.modifiers.contains(KeyModifiers::SHIFT))
                     && !dialog.target_prose_sections.is_empty() =>
             {
-                if let Some(active) = s.pending_structural_node_removal.as_mut() {
+                if let Some(active) = s.destructive_actions.structural_node_mut() {
                     if k.code == KeyCode::Right {
                         active.target_prose_section_index = (active.target_prose_section_index + 1)
                             % active.target_prose_sections.len();
@@ -83,7 +145,7 @@ pub(super) fn handle_pending_removal_key(
                     && dialog.owned_content_unit_count > 0
                     && !dialog.target_prose_sections.is_empty() =>
             {
-                if let Some(active) = s.pending_structural_node_removal.as_mut() {
+                if let Some(active) = s.destructive_actions.structural_node_mut() {
                     active.keep_section_prose = !active.keep_section_prose;
                 }
             }
@@ -93,7 +155,7 @@ pub(super) fn handle_pending_removal_key(
                     && dialog.scene_count > 0
                     && !dialog.target_chapters.is_empty() =>
             {
-                if let Some(active) = s.pending_structural_node_removal.as_mut() {
+                if let Some(active) = s.destructive_actions.structural_node_mut() {
                     if k.code == KeyCode::Right {
                         active.target_index =
                             (active.target_index + 1) % active.target_chapters.len();
@@ -110,7 +172,7 @@ pub(super) fn handle_pending_removal_key(
                     && dialog.keep_chapter_prose
                     && !dialog.target_chapters.is_empty() =>
             {
-                if let Some(active) = s.pending_structural_node_removal.as_mut() {
+                if let Some(active) = s.destructive_actions.structural_node_mut() {
                     if k.code == KeyCode::Right {
                         active.target_index =
                             (active.target_index + 1) % active.target_chapters.len();
@@ -128,7 +190,7 @@ pub(super) fn handle_pending_removal_key(
                     && dialog.choice < 2
                     && !dialog.target_chapters.is_empty() =>
             {
-                if let Some(active) = s.pending_structural_node_removal.as_mut() {
+                if let Some(active) = s.destructive_actions.structural_node_mut() {
                     active.keep_chapter_prose = !active.keep_chapter_prose;
                 }
             }
@@ -137,7 +199,7 @@ pub(super) fn handle_pending_removal_key(
                     && dialog.choice == 1
                     && !dialog.target_sections.is_empty() =>
             {
-                if let Some(active) = s.pending_structural_node_removal.as_mut() {
+                if let Some(active) = s.destructive_actions.structural_node_mut() {
                     if k.code == KeyCode::Right {
                         active.target_section_index =
                             (active.target_section_index + 1) % active.target_sections.len();
@@ -153,46 +215,46 @@ pub(super) fn handle_pending_removal_key(
                 s.finish_structural_node_removal(dialog)?
             }
             KeyCode::Esc | KeyCode::Char('n' | 'N') => {
-                s.pending_structural_node_removal = None;
+                s.destructive_actions.clear_structural_node();
                 s.message = "Cancelled · section or chapter unchanged".into();
             }
             _ => {}
         }
         return Ok(true);
     }
-    if let Some(dialog) = s.pending_content_unit_removal.clone() {
+    if let Some(dialog) = s.destructive_actions.content_unit().cloned() {
         match k.code {
             KeyCode::Enter | KeyCode::Char('y' | 'Y') => {
                 s.finish_content_unit_removal(dialog)?;
             }
             KeyCode::Esc | KeyCode::Char('n' | 'N') => {
-                s.pending_content_unit_removal = None;
+                s.destructive_actions.clear_content_unit();
                 s.message = "Cancelled · prose document unchanged".into();
             }
             _ => {}
         }
         return Ok(true);
     }
-    if let Some(dialog) = s.pending_scene_removal.clone() {
+    if let Some(dialog) = s.destructive_actions.scene().cloned() {
         match k.code {
             KeyCode::Enter | KeyCode::Char('y' | 'Y') => {
                 s.finish_scene_removal(dialog)?;
             }
             KeyCode::Esc | KeyCode::Char('n' | 'N') => {
-                s.pending_scene_removal = None;
+                s.destructive_actions.clear_scene();
                 s.message = "Cancelled · scene unchanged".into();
             }
             _ => {}
         }
         return Ok(true);
     }
-    if let Some(dialog) = s.pending_reading_removal.clone() {
+    if let Some(dialog) = s.destructive_actions.reading().cloned() {
         match k.code {
             KeyCode::Enter | KeyCode::Char('y' | 'Y') => {
                 s.finish_reading_removal(dialog)?;
             }
             KeyCode::Esc | KeyCode::Char('n' | 'N') => {
-                s.pending_reading_removal = None;
+                s.destructive_actions.clear_reading();
                 s.message = "Cancelled · reference unchanged".into();
             }
             _ => {}

@@ -403,8 +403,8 @@ fn generic_delete_action_routes_a_selected_cards_chapter_to_recoverable_removal(
     ));
     assert_eq!(
         state
-            .pending_structural_node_removal
-            .as_ref()
+            .destructive_actions
+            .structural_node()
             .map(|dialog| dialog.id),
         Some(chapter)
     );
@@ -3407,7 +3407,7 @@ fn removed_outline_filters_keep_peer_views_and_titles_across_restore() {
     assert!(reopened.focus_manual_pane(2));
     reopened.begin_content_unit_removal(true).unwrap();
     assert_eq!(
-        reopened.pending_content_unit_removal.as_ref().unwrap().id,
+        reopened.destructive_actions.content_unit().unwrap().id,
         preface
     );
     handle(
@@ -3418,11 +3418,7 @@ fn removed_outline_filters_keep_peer_views_and_titles_across_restore() {
     assert!(reopened.focus_manual_pane(3));
     reopened.begin_structural_node_removal(true).unwrap();
     assert_eq!(
-        reopened
-            .pending_structural_node_removal
-            .as_ref()
-            .unwrap()
-            .id,
+        reopened.destructive_actions.structural_node().unwrap().id,
         removed_chapter
     );
 }
@@ -5491,7 +5487,7 @@ fn empty_chapter_removal_and_restoration_are_visible_and_recoverable() {
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
-    assert!(state.pending_structural_node_removal.is_some());
+    assert!(state.destructive_actions.structural_node().is_some());
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -5583,7 +5579,7 @@ fn populated_chapter_removal_rehomes_scenes_by_default_and_recovers_subtree() {
         .unwrap();
 
     state.begin_structural_node_removal(false).unwrap();
-    let dialog = state.pending_structural_node_removal.as_ref().unwrap();
+    let dialog = state.destructive_actions.structural_node().unwrap();
     assert!(dialog.can_rehome_scenes);
     assert_eq!(dialog.choice, 0);
     assert!(dialog.keep_chapter_prose);
@@ -5660,7 +5656,7 @@ fn populated_chapter_removal_rehomes_scenes_by_default_and_recovers_subtree() {
         .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
         .unwrap();
     state.begin_structural_node_removal(false).unwrap();
-    let dialog = state.pending_structural_node_removal.as_mut().unwrap();
+    let dialog = state.destructive_actions.structural_node_mut().unwrap();
     dialog.choice = 1;
     assert_eq!(dialog.target_chapters, vec![other]);
     let dialog = dialog.clone();
@@ -5684,11 +5680,15 @@ fn populated_chapter_removal_rehomes_scenes_by_default_and_recovers_subtree() {
         .unwrap();
     state.begin_structural_node_removal(false).unwrap();
     state
-        .pending_structural_node_removal
-        .as_mut()
+        .destructive_actions
+        .structural_node_mut()
         .unwrap()
         .choice = 2;
-    let dialog = state.pending_structural_node_removal.clone().unwrap();
+    let dialog = state
+        .destructive_actions
+        .structural_node()
+        .cloned()
+        .unwrap();
     state.finish_structural_node_removal(dialog).unwrap();
     assert!(state.app.list_scenes(false).unwrap().is_empty());
     assert_eq!(
@@ -5728,7 +5728,7 @@ fn delete_from_cards_routes_selected_chapter_through_outline_removal_safeguards(
         state.focused_registered_pane().unwrap().workspace,
         Workspace::Outline
     );
-    let dialog = state.pending_structural_node_removal.as_ref().unwrap();
+    let dialog = state.destructive_actions.structural_node().unwrap();
     assert_eq!(dialog.id, chapter);
     assert_eq!(dialog.scene_count, 1);
     assert!(dialog.can_rehome_scenes);
@@ -5770,7 +5770,11 @@ fn chapter_removal_can_explicitly_archive_owned_prose_instead_of_rehoming_it() {
     assert!(screen.contains("Prose: keep in"));
     assert!(screen.contains("P moves it to Removed Documents"));
     handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
-    let dialog = state.pending_structural_node_removal.clone().unwrap();
+    let dialog = state
+        .destructive_actions
+        .structural_node()
+        .cloned()
+        .unwrap();
     assert_eq!(dialog.choice, 1);
     state.finish_structural_node_removal(dialog).unwrap();
     let removed = state.app.get_content_unit(prose).unwrap();
@@ -5853,7 +5857,7 @@ fn chapter_removal_dialog_previews_compile_impact_and_actions_at_80x24() {
         .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
         .unwrap();
     state.begin_structural_node_removal(false).unwrap();
-    let dialog = state.pending_structural_node_removal.as_ref().unwrap();
+    let dialog = state.destructive_actions.structural_node().unwrap();
     assert_eq!(dialog.scene_count, 2);
     assert_eq!(dialog.included_scene_count, 1);
     assert_eq!(dialog.excluded_scene_count, 1);
@@ -5929,7 +5933,7 @@ fn nonfiction_section_removal_promotes_children_and_keeps_owned_prose_recoverabl
         .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
         .unwrap();
     state.begin_structural_node_removal(false).unwrap();
-    let dialog = state.pending_structural_node_removal.as_mut().unwrap();
+    let dialog = state.destructive_actions.structural_node_mut().unwrap();
     assert!(dialog.can_promote_children);
     assert_eq!(dialog.choice, 0);
     assert!(dialog.keep_section_prose);
@@ -6018,7 +6022,7 @@ fn nonfiction_section_removal_can_move_subsections_to_selected_destination() {
         .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == removed))
         .unwrap();
     state.begin_structural_node_removal(false).unwrap();
-    let dialog = state.pending_structural_node_removal.as_mut().unwrap();
+    let dialog = state.destructive_actions.structural_node_mut().unwrap();
     assert_eq!(dialog.target_sections, vec![destination]);
     dialog.choice = 1;
     let dialog = dialog.clone();
@@ -6114,7 +6118,7 @@ fn nonfiction_section_removal_keeps_owned_prose_active_by_default_and_restores_i
         .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == removed))
         .unwrap();
     state.begin_structural_node_removal(false).unwrap();
-    let dialog = state.pending_structural_node_removal.as_ref().unwrap();
+    let dialog = state.destructive_actions.structural_node().unwrap();
     assert!(dialog.can_promote_children);
     assert!(dialog.can_rehome_section_prose);
     assert!(dialog.keep_section_prose);
@@ -6230,7 +6234,7 @@ fn visible_section_prose_removal_and_restoration_preserve_content_and_compile_st
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
-    assert!(state.pending_content_unit_removal.is_some());
+    assert!(state.destructive_actions.content_unit().is_some());
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
     assert_eq!(state.app.list_content_units(false).unwrap().len(), 1);
 
@@ -6396,10 +6400,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         width: 80,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
-        pending_reading_removal: None,
-        pending_scene_removal: None,
-        pending_content_unit_removal: None,
-        pending_structural_node_removal: None,
+        destructive_actions: DestructiveActionState::default(),
         pending_series_book_removal: None,
         scrivener_import: None,
         series_form: None,

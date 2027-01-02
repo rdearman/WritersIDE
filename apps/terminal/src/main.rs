@@ -181,6 +181,7 @@ use custom_metadata_state::{
     CustomFieldDefinitionStage, CustomMetadataState, PendingCustomFieldDefinition,
 };
 mod destructive_action_dialogs;
+use destructive_action_dialogs::DestructiveActionState;
 mod destructive_action_rendering;
 use destructive_action_rendering::{
     draw_content_unit_removal_overlay, draw_reading_removal_overlay, draw_scene_removal_overlay,
@@ -1076,10 +1077,7 @@ struct AppState {
     editor_focus_mode: bool,
     pane_layout_state: PaneLayoutState,
     writing_activity: WritingActivityState,
-    pending_reading_removal: Option<ReadingRemovalDialog>,
-    pending_scene_removal: Option<SceneRemovalDialog>,
-    pending_content_unit_removal: Option<ContentUnitRemovalDialog>,
-    pending_structural_node_removal: Option<StructuralNodeRemovalDialog>,
+    destructive_actions: DestructiveActionState,
     structural_conversion: Option<StructuralConversionDialog>,
     bulk_node_insert: Option<BulkNodeInsertDialog>,
     challenge_draft_picker: Option<ChallengeDraftPicker>,
@@ -5274,10 +5272,7 @@ impl AppState {
             editor_focus_mode: true,
             pane_layout_state: PaneLayoutState::default(),
             writing_activity: WritingActivityState::from_active(writing_session),
-            pending_reading_removal: None,
-            pending_scene_removal: None,
-            pending_content_unit_removal: None,
-            pending_structural_node_removal: None,
+            destructive_actions: DestructiveActionState::default(),
             pending_series_book_removal: None,
             scrivener_import: None,
             series_form: None,
@@ -10431,10 +10426,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     let k = if k.code == KeyCode::Char(' ')
         && (s.pending_series_book_removal.is_some()
-            || s.pending_structural_node_removal.is_some()
-            || s.pending_content_unit_removal.is_some()
-            || s.pending_scene_removal.is_some()
-            || s.pending_reading_removal.is_some())
+            || s.destructive_actions.structural_node().is_some()
+            || s.destructive_actions.content_unit().is_some()
+            || s.destructive_actions.scene().is_some()
+            || s.destructive_actions.reading().is_some())
     {
         KeyEvent::new(KeyCode::Enter, k.modifiers)
     } else {

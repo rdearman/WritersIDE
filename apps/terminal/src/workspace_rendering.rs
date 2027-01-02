@@ -1166,16 +1166,16 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             draw_window_layout_picker_overlay(f, diagnostics::workspace_area(f.area()), picker);
         }
     }
-    if s.pending_reading_removal.is_some() {
+    if s.destructive_actions.reading().is_some() {
         draw_reading_removal_overlay(f, s);
     }
-    if s.pending_scene_removal.is_some() {
+    if s.destructive_actions.scene().is_some() {
         draw_scene_removal_overlay(f, s);
     }
-    if s.pending_content_unit_removal.is_some() {
+    if s.destructive_actions.content_unit().is_some() {
         draw_content_unit_removal_overlay(f, s);
     }
-    if s.pending_structural_node_removal.is_some() {
+    if s.destructive_actions.structural_node().is_some() {
         draw_structural_node_removal_overlay(f, s);
     }
     if s.pending_series_book_removal.is_some() {

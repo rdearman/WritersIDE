@@ -181,7 +181,7 @@ impl AppState {
             };
             return Ok(());
         };
-        self.pending_reading_removal = Some(ReadingRemovalDialog {
+        self.destructive_actions.set_reading(ReadingRemovalDialog {
             id: document.id,
             title: document.title,
             restoring,
@@ -203,7 +203,7 @@ impl AppState {
                 self.set_reading_scroll(0);
             }
         }
-        self.pending_reading_removal = None;
+        self.destructive_actions.clear_reading();
         let selected = self
             .reading_list_selection()
             .saturating_sub(usize::from(!dialog.restoring));

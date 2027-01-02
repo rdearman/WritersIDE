@@ -1309,10 +1309,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         width: 80,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
-        pending_reading_removal: None,
-        pending_scene_removal: None,
-        pending_content_unit_removal: None,
-        pending_structural_node_removal: None,
+        destructive_actions: DestructiveActionState::default(),
         pending_series_book_removal: None,
         scrivener_import: None,
         series_form: None,
@@ -4381,10 +4378,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         width: 80,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
-        pending_reading_removal: None,
-        pending_scene_removal: None,
-        pending_content_unit_removal: None,
-        pending_structural_node_removal: None,
+        destructive_actions: DestructiveActionState::default(),
         pending_series_book_removal: None,
         scrivener_import: None,
         series_form: None,
@@ -4526,10 +4520,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         width: 80,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
-        pending_reading_removal: None,
-        pending_scene_removal: None,
-        pending_content_unit_removal: None,
-        pending_structural_node_removal: None,
+        destructive_actions: DestructiveActionState::default(),
         pending_series_book_removal: None,
         scrivener_import: None,
         series_form: None,
@@ -5051,7 +5042,7 @@ fn delete_key_routes_to_recoverable_list_removal_but_edits_text_in_editor() {
         KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.pending_structural_node_removal.is_some());
+    assert!(state.destructive_actions.structural_node().is_some());
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
     assert!(!state.app.get_content_unit(prose).unwrap().archived);
     state.selected = outline_rows(&state)
@@ -5063,7 +5054,7 @@ fn delete_key_routes_to_recoverable_list_removal_but_edits_text_in_editor() {
         KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.pending_scene_removal.is_some());
+    assert!(state.destructive_actions.scene().is_some());
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
 
     state.selected = outline_rows(&state)
@@ -5076,9 +5067,9 @@ fn delete_key_routes_to_recoverable_list_removal_but_edits_text_in_editor() {
         KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.pending_scene_removal.is_some());
+    assert!(state.destructive_actions.scene().is_some());
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-    assert!(state.pending_scene_removal.is_none());
+    assert!(state.destructive_actions.scene().is_none());
     assert_eq!(state.app.get_scene(scene).unwrap().scene.title, "Opening");
 
     state.workspace = Workspace::Cards;
@@ -5092,9 +5083,9 @@ fn delete_key_routes_to_recoverable_list_removal_but_edits_text_in_editor() {
         KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.pending_scene_removal.is_some());
+    assert!(state.destructive_actions.scene().is_some());
 
-    state.pending_scene_removal = None;
+    state.destructive_actions.clear_scene();
     state.open_scene(scene).unwrap();
     state.editor.replace_active(vec!["abc".into()]);
     state.cursor = (0, 1);
@@ -5104,7 +5095,7 @@ fn delete_key_routes_to_recoverable_list_removal_but_edits_text_in_editor() {
     )
     .unwrap();
     assert_eq!(state.editor, vec!["ac"]);
-    assert!(state.pending_scene_removal.is_none());
+    assert!(state.destructive_actions.scene().is_none());
 }
 
 #[test]

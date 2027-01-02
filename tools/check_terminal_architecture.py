@@ -303,6 +303,34 @@ def main() -> int:
         errors.append(
             "one-shot return context from an outline-opened manuscript must remain behind OutlineReturnState"
         )
+    destructive_actions = (
+        ROOT / "apps/terminal/src/destructive_action_dialogs.rs"
+    ).read_text(encoding="utf-8")
+    if app_state is None or re.search(
+        r"^\s{4}pending_(?:reading|scene|content_unit|structural_node)_removal\s*:",
+        app_state.group("body"),
+        re.MULTILINE,
+    ) or not all(
+        item in destructive_actions
+        for item in (
+            "struct DestructiveActionState",
+            "fn reading(",
+            "fn set_reading(",
+            "fn clear_reading(",
+            "fn scene(",
+            "fn set_scene(",
+            "fn clear_scene(",
+            "fn content_unit(",
+            "fn set_content_unit(",
+            "fn clear_content_unit(",
+            "fn structural_node(",
+            "fn set_structural_node(",
+            "fn clear_structural_node(",
+        )
+    ):
+        errors.append(
+            "pending Scene, prose, structural and Reference removal confirmations must remain behind DestructiveActionState"
+        )
     manuscript_structure = (
         ROOT / "apps/terminal/src/manuscript_structure_edit_workflow.rs"
     ).read_text(encoding="utf-8")
