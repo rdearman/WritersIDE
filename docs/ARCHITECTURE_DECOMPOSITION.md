@@ -4753,3 +4753,12 @@ and existing project-store transactions. Structural batch insertion and
 generated chapter/scene undo-redo-after-reopen regressions both passed. Scene
 file staging, metadata defaults, persistent batch history, and cleanup on
 transaction failure were preserved without changing public APIs or schema.
+
+
+### Focused scene-open chooser ownership
+
+The temporary scene chooser used by “Open Scene in Focused Pane” now belongs to
+`SceneOpenPickerState`. Keyboard selection, Escape, opening, rendering and
+diagnostic modal reporting all use the state owner; project and pane identities
+remain unchanged. Terminal compilation and the production-state regression
+that switches scenes while retaining an unsaved first-pane buffer passed.

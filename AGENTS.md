@@ -366,6 +366,10 @@ indicate a credible data-integrity risk. Do not weaken tests.
   `apps/terminal/src/clipboard_state.rs`. Clipboard integrations must consume
   pending terminal delivery once and must not couple it to WIDE's persistent
   in-app clipboard contents.
+- Keep the pending focused-pane scene chooser in `SceneOpenPickerState` in
+  `apps/terminal/src/scene_open_picker_state.rs`. Selection, Escape dismissal,
+  rendering and project diagnostics must read its lifecycle through typed
+  operations instead of an independently mutable `Option` on `AppState`.
 - Keep stable project-symbol inventory and Emacs TAGS export in
   `story-app/src/symbol_export.rs`; `WriterApp` remains the façade and the
   export must continue to use its existing project-safe atomic file writer.

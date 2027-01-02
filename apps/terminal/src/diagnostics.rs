@@ -1097,6 +1097,9 @@ fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
     if state.pane_navigation.has_layout_picker() {
         active.push("window-layout-picker");
     }
+    if state.scene_open_picker_state.is_open() {
+        active.push("scene_open_picker");
+    }
     if state.command_palette_state.is_open() {
         active.push("command_palette");
     }
@@ -1108,7 +1111,6 @@ fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
     modal!(
         recent_project_picker,
         series_form,
-        scene_open_picker,
         structural_conversion,
         bulk_node_insert,
         scene_status_picker,

@@ -134,7 +134,7 @@ pub(super) fn draw_bulk_node_insert_overlay(f: &mut ratatui::Frame<'_>, s: &AppS
 }
 
 pub(super) fn draw_scene_open_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(picker) = &s.scene_open_picker else {
+    let Some(picker) = s.scene_open_picker_state.current() else {
         return;
     };
     let terminal = diagnostics::workspace_area(f.area());

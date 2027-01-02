@@ -37,6 +37,10 @@ OWNER_HINTS = {
     "kill_ring_state": "KillRingState",
     "outline_clipboard_state": "OutlineClipboardState",
     "find_replace_state": "FindReplaceState (query, staged preview, and preview selection owner)",
+    "document_insertion_state": "DocumentInsertionState (pending semantic index and publication insertion lifecycle)",
+    "scene_association_state": "SceneAssociationState (pending character/plotline creation and association edits)",
+    "clipboard_state": "ClipboardState (local text, format-only and one-shot terminal clipboard payload)",
+    "snippet_state": "SnippetState (project/personal definitions and chooser/preview lifecycle)",
     "writing_challenge": "WritingChallengeState (isolated challenge and workspace restoration owner)",
     "print_execution": "PrintExecutionState (background system-print worker lifecycle)",
     "outline_return": "OutlineReturnState (single-use outline-to-manuscript return context)",
@@ -49,6 +53,7 @@ OWNER_HINTS = {
     "custom_metadata_state": "CustomMetadataState (pending custom-field definition lifecycle)",
     "command_palette_state": "CommandPaletteSession (command-search and buffer-choice lifecycle)",
     "scene_query_builder": "SceneQueryBuilderState (saved query construction lifecycle)",
+    "scene_open_picker_state": "SceneOpenPickerState (focused-pane scene selection dialog lifecycle)",
     "grammar_worker": "GrammarBackgroundWorker (task lifecycle owner)",
     "plugin_host": "PluginHost (plugin subsystem owner)",
 }

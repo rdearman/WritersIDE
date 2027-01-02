@@ -261,6 +261,8 @@ pub mod onboarding;
 mod picture_edit_workflow;
 mod publication_command_workflow;
 mod scene_association_state;
+mod scene_open_picker_state;
+use scene_open_picker_state::SceneOpenPickerState;
 mod scene_metadata_workflow;
 mod scene_projection_state;
 use scene_projection_state::SceneProjectionState;
@@ -1052,7 +1054,7 @@ struct AppState {
     bulk_node_insert: Option<BulkNodeInsertDialog>,
     challenge_draft_picker: Option<ChallengeDraftPicker>,
     challenge_draft_save: Option<ChallengeDraftSaveDialog>,
-    scene_open_picker: Option<SceneOpenPicker>,
+    scene_open_picker_state: SceneOpenPickerState,
     character_choice_picker: Option<CharacterChoicePicker>,
     scene_status_picker: Option<SceneStatusPicker>,
     analytics_export_picker: Option<AnalyticsExportPicker>,
@@ -1979,12 +1981,6 @@ struct RecentProjectPicker {
 }
 
 #[derive(Clone, Debug)]
-struct SceneOpenPicker {
-    scenes: Vec<(SceneId, String)>,
-    selected: usize,
-}
-
-#[derive(Clone, Debug)]
 struct CharacterChoicePicker {
     character: story_core::CharacterId,
     choices: Vec<(String, Option<String>)>,
@@ -2641,7 +2637,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.snippet_state.has_chooser()
         || state.special_character_picker.is_some();
     let modal_is_open = modal_is_open
-        || state.scene_open_picker.is_some()
+        || state.scene_open_picker_state.is_open()
         || state.character_choice_picker.is_some();
     let modal_is_open = modal_is_open
         || state.analytics_export_picker.is_some()
@@ -5267,7 +5263,7 @@ impl AppState {
             bulk_node_insert: None,
             challenge_draft_picker: None,
             challenge_draft_save: None,
-            scene_open_picker: None,
+            scene_open_picker_state: SceneOpenPickerState::default(),
             character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,

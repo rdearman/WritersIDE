@@ -199,6 +199,28 @@ def main() -> int:
             "local text, formatting and one-shot terminal delivery must remain behind ClipboardState"
         )
 
+    scene_open_picker_state = (
+        ROOT / "apps/terminal/src/scene_open_picker_state.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        app_state is None
+        or "scene_open_picker_state: SceneOpenPickerState" not in app_state.group("body")
+        or re.search(r"^\s{4}scene_open_picker\s*:", app_state.group("body"), re.MULTILINE)
+        or not all(
+            operation in scene_open_picker_state
+            for operation in (
+                "struct SceneOpenPickerState",
+                "fn is_open(",
+                "fn open(",
+                "fn current_mut(",
+                "fn close(",
+            )
+        )
+    ):
+        errors.append(
+            "focused-pane scene-open chooser lifecycle must remain behind SceneOpenPickerState"
+        )
+
     story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(encoding="utf-8")
     manuscript_documents = (
         ROOT / "crates/story-app/src/manuscript_documents.rs"

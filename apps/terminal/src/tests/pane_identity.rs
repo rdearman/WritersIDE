@@ -3826,10 +3826,9 @@ fn scene_navigation_and_view_switches_keep_unsaved_buffers_independent() {
     first_buffer.replace_lines(vec!["Unsaved first scene".into()]);
     first_buffer.dirty = true;
 
-    state.scene_open_picker = Some(SceneOpenPicker {
-        scenes: vec![(first, "First".into()), (second, "Second".into())],
-        selected: 1,
-    });
+    state
+        .scene_open_picker_state
+        .open(vec![(first, "First".into()), (second, "Second".into())], 1);
     state.finish_scene_open_picker().unwrap();
     assert_eq!(state.focused_scene_id(), Some(second));
     assert_eq!(state.app.load_scene_text(first).unwrap().0, "");
@@ -4417,7 +4416,7 @@ fn editor_keeps_dirty_document_buffers_when_opening_another_scene() {
         bulk_node_insert: None,
         challenge_draft_picker: None,
         challenge_draft_save: None,
-        scene_open_picker: None,
+        scene_open_picker_state: SceneOpenPickerState::default(),
         character_choice_picker: None,
         scene_status_picker: None,
         analytics_export_picker: None,
@@ -4709,7 +4708,7 @@ fn keyboard_save_is_not_a_quit_or_workspace_command() {
         bulk_node_insert: None,
         challenge_draft_picker: None,
         challenge_draft_save: None,
-        scene_open_picker: None,
+        scene_open_picker_state: SceneOpenPickerState::default(),
         character_choice_picker: None,
         scene_status_picker: None,
         analytics_export_picker: None,
@@ -4859,7 +4858,7 @@ fn revisions_workspace_restores_only_the_selected_changed_hunk() {
         bulk_node_insert: None,
         challenge_draft_picker: None,
         challenge_draft_save: None,
-        scene_open_picker: None,
+        scene_open_picker_state: SceneOpenPickerState::default(),
         character_choice_picker: None,
         scene_status_picker: None,
         analytics_export_picker: None,
@@ -5163,7 +5162,7 @@ fn project_search_routes_each_story_entity_to_its_record_workspace() {
         bulk_node_insert: None,
         challenge_draft_picker: None,
         challenge_draft_save: None,
-        scene_open_picker: None,
+        scene_open_picker_state: SceneOpenPickerState::default(),
         character_choice_picker: None,
         scene_status_picker: None,
         analytics_export_picker: None,

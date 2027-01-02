@@ -80,14 +80,14 @@ pub(super) fn handle_picker_key(
         }
         return Ok(true);
     }
-    if s.scene_open_picker.is_some() {
+    if s.scene_open_picker_state.is_open() {
         match k.code {
             KeyCode::Esc => {
-                s.scene_open_picker = None;
+                s.scene_open_picker_state.close();
                 s.message = "Scene selection cancelled · open document unchanged".into();
             }
             KeyCode::Up | KeyCode::Down => {
-                if let Some(picker) = s.scene_open_picker.as_mut()
+                if let Some(picker) = s.scene_open_picker_state.current_mut()
                     && !picker.scenes.is_empty()
                 {
                     picker.selected = if k.code == KeyCode::Up {

@@ -494,21 +494,21 @@ impl AppState {
             .focused_scene_id()
             .and_then(|id| scenes.iter().position(|scene| scene.0 == id))
             .unwrap_or(0);
-        self.scene_open_picker = Some(SceneOpenPicker { scenes, selected });
+        self.scene_open_picker_state.open(scenes, selected);
         self.message = "Open Scene in Focused Pane · ↑/↓ choose · Enter opens · Esc cancels".into();
         Ok(())
     }
     pub(super) fn finish_scene_open_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(scene) = self
-            .scene_open_picker
-            .as_ref()
+            .scene_open_picker_state
+            .current()
             .and_then(|picker| picker.scenes.get(picker.selected))
             .map(|(scene, _)| *scene)
         else {
             self.message = "Choose a manuscript scene, or Esc to cancel".into();
             return Ok(());
         };
-        self.scene_open_picker = None;
+        self.scene_open_picker_state.close();
         self.open_scene(scene)?;
         self.message = format!("Opened in the focused pane: {}", self.selected_scene());
         Ok(())

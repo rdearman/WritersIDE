@@ -1128,7 +1128,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.challenge_draft_save.is_some() {
         draw_challenge_draft_save_overlay(f, s);
     }
-    if s.scene_open_picker.is_some() {
+    if s.scene_open_picker_state.is_open() {
         draw_scene_open_picker_overlay(f, s);
     }
     if s.scene_status_picker.is_some() {
