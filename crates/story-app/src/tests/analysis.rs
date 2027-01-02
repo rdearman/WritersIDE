@@ -249,3 +249,35 @@ fn saved_analysis_report_rename_refuses_existing_destination_and_symlinks() {
         );
     }
 }
+
+#[test]
+fn planning_board_svg_exports_cards_connectors_and_escaped_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = WriterApp::create_project(dir.path().join("Board"), "Board").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let first_scene = app.create_scene(chapter, "First", 0).unwrap();
+    let second_scene = app.create_scene(chapter, "Second", 1).unwrap();
+    let board = app.create_planning_board("<Idea & map>\u{1}").unwrap();
+    let first = app
+        .add_planning_board_item(board, "scene", &first_scene.to_string(), 0.0, 0.0, "A & B")
+        .unwrap();
+    let second = app
+        .add_planning_board_item(
+            board,
+            "scene",
+            &second_scene.to_string(),
+            42.0,
+            0.0,
+            "Ending",
+        )
+        .unwrap();
+    app.connect_planning_board_items(board, first, second, "<leads>")
+        .unwrap();
+    let svg = app.planning_board_svg(board).unwrap();
+    assert!(svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
+    assert!(svg.contains("&lt;Idea &amp; map&gt;\u{fffd}"));
+    assert!(!svg.contains('\u{1}'));
+    assert!(svg.contains("A &amp; B"));
+    assert!(svg.contains("&lt;leads&gt;"));
+    assert!(svg.contains("marker-end=\"url(#arrow)\""));
+}

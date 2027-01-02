@@ -647,3 +647,194 @@ fn event_dependency_review_uses_uncertain_story_intervals() {
         story_analysis::InspectionStatus::Unknown
     );
 }
+
+#[test]
+fn application_vertical_slice_survives_reopen_and_relocation() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("Novel");
+    let mut app = WriterApp::create_project(&p, "Novel").unwrap();
+    let first = app.create_chapter(None, "First", 0).unwrap();
+    let second = app.create_chapter(None, "Second", 1).unwrap();
+    let scene = app.create_scene(first, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The gate opened. Mara stepped through.")
+        .unwrap();
+    let mut row = app.get_scene(scene).unwrap().scene;
+    row.synopsis = "Arrival and choice".into();
+    row.status = SceneStatus::DraftComplete;
+    row.target_words = Some(14);
+    app.update_scene_metadata(&row).unwrap();
+    app.move_scene(scene, second, 0).unwrap();
+    drop(app);
+    let moved = d.path().join("Relocated");
+    fs::rename(&p, &moved).unwrap();
+    let app = WriterApp::open_project(&moved).unwrap();
+    app.validate_project().unwrap();
+    let got = app.get_scene(scene).unwrap();
+    assert_eq!(got.chapter_id, Some(second));
+    assert_eq!(got.scene.synopsis, "Arrival and choice");
+    assert_eq!(got.scene.status, SceneStatus::DraftComplete);
+    assert_eq!(
+        app.load_scene_text(scene).unwrap().0,
+        "The gate opened. Mara stepped through."
+    );
+    let pipeline = app.processing_input().unwrap();
+    assert_eq!(pipeline.scenes[0].id, scene.to_string());
+    assert_eq!(
+        pipeline.scenes[0].text,
+        "The gate opened. Mara stepped through."
+    );
+    assert!(
+        app.run_processing()
+            .unwrap()
+            .iter()
+            .all(|stage| stage.status == story_pipeline::StageStatus::Complete)
+    );
+    assert!(
+        app.run_processing()
+            .unwrap()
+            .iter()
+            .all(|stage| stage.status == story_pipeline::StageStatus::Cached)
+    );
+}
+
+#[test]
+fn nonfiction_chapter_prose_is_a_content_unit_not_a_scene() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Field Guide");
+    let mut app = WriterApp::create_project_from_template(
+        &path,
+        "Field Guide",
+        BuiltinTemplate::BlankNonfiction,
+    )
+    .unwrap();
+    let chapter = app.create_chapter(None, "Introduction", 0).unwrap();
+    let body = app
+        .create_content_unit(
+            ContentUnitKind::ChapterBody,
+            "Introduction",
+            Some(chapter),
+            0,
+            None,
+        )
+        .unwrap();
+    let (_, hash) = app.load_content_unit_text(body).unwrap();
+    app.save_content_unit_text(body, Some(&hash), "This is direct chapter prose.")
+        .unwrap();
+    assert!(app.list_scenes(false).unwrap().is_empty());
+    assert_eq!(
+        app.get_project().unwrap().template_id.as_deref(),
+        Some("blank-nonfiction")
+    );
+    let input = app.processing_input().unwrap();
+    assert!(input.scenes.is_empty());
+    assert_eq!(input.content_units.len(), 1);
+    assert!(input.content_units[0].text.contains("direct chapter prose"));
+    let (compiled, _) = story_pipeline::compile_ir(&input).render_markdown();
+    assert_eq!(
+        compiled,
+        "---\nlang: en-GB\n---\n\n## Introduction\n\nThis is direct chapter prose.\n\n"
+    );
+}
+
+#[test]
+fn outline_batch_duplication_archives_earlier_copies_if_a_later_copy_fails() {
+    let directory = tempfile::tempdir().unwrap();
+    let project = directory.path().join("Batch Duplicate");
+    let mut app = WriterApp::create_project(&project, "Batch Duplicate").unwrap();
+    let first = app.create_book_scene("First", 0).unwrap();
+    let second = app.create_book_scene("Second", 1).unwrap();
+    for (scene, text) in [(first, "First source."), (second, "Second source.")] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), text).unwrap();
+    }
+
+    // Fail only the second copy after the first has committed. This models
+    // a storage constraint/write failure that survives source preflight.
+    let connection = rusqlite::Connection::open(project.join("story.db")).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TRIGGER reject_second_scene_copy BEFORE INSERT ON scene
+             WHEN NEW.title='Second (copy)' BEGIN
+               SELECT RAISE(ABORT,'injected later-copy failure');
+             END;",
+        )
+        .unwrap();
+    drop(connection);
+
+    let error = app
+        .duplicate_outline_items(&[
+            story_storage::OutlineItemIdentity::Scene(first),
+            story_storage::OutlineItemIdentity::Scene(second),
+        ])
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("recoverable Removed Documents"), "{error}");
+    let active = app.store.list_scenes(false).unwrap();
+    assert_eq!(active.len(), 2, "no partial duplicate remains active");
+    assert!(active.iter().any(|record| record.scene.id == first));
+    assert!(active.iter().any(|record| record.scene.id == second));
+    assert_eq!(app.load_scene_text(first).unwrap().0, "First source.");
+    assert_eq!(app.load_scene_text(second).unwrap().0, "Second source.");
+
+    let archived = app.store.list_scenes(true).unwrap();
+    let rollback_copy = archived
+        .iter()
+        .find(|record| record.scene.title == "First (copy)")
+        .expect("compensated copy remains recoverable");
+    assert!(rollback_copy.scene.archived);
+    assert_eq!(
+        app.load_scene_text(rollback_copy.scene.id).unwrap().0,
+        "First source."
+    );
+}
+
+#[test]
+fn diagnostics_config_is_project_local_typed_and_used_by_application() {
+    let directory = tempfile::tempdir().unwrap();
+    let project = directory.path().join("Novel");
+    let app = WriterApp::create_project(&project, "Novel").unwrap();
+    let config_path = app.write_default_proofreading_config().unwrap();
+    assert!(config_path.starts_with(&project));
+    let drafting = std::fs::read_to_string(&config_path).unwrap();
+    assert!(drafting.contains("severity = \"information\""));
+    assert!(app.write_default_proofreading_config().is_err());
+    let mut updated = app.proofreading_config().unwrap();
+    updated
+        .grammar
+        .excluded_terms
+        .insert("writer's name".into());
+    app.save_proofreading_config(&updated).unwrap();
+    assert_eq!(app.proofreading_config().unwrap(), updated);
+    let mut invalid = updated.clone();
+    invalid.grammar.categories.insert(
+        "Unknown".into(),
+        story_analysis::GrammarCategorySetting {
+            enabled: true,
+            severity: "warning".into(),
+        },
+    );
+    assert!(app.save_proofreading_config(&invalid).is_err());
+    let default_findings = app.proofread_text("Mara was followed.").unwrap();
+    assert!(default_findings.is_empty());
+    std::fs::write(
+        &config_path,
+        "version=1\n[[rules]]\nid='passive'\nenabled=true\nkind='regex'\npattern='\\bwas\\s+\\w+ed\\b'\nseverity='warning'\nmessage='Review passive phrasing'\n",
+    ).unwrap();
+    let configured = app.proofread_text("Mara was followed.").unwrap();
+    assert_eq!(configured.len(), 1);
+    assert_eq!(configured[0].category, "passive");
+    assert!(configured[0].byte_range.end <= "Mara was followed.".len());
+
+    let copyedit_project = directory.path().join("Copyedit");
+    let copyedit = WriterApp::create_project(&copyedit_project, "Copyedit").unwrap();
+    let copyedit_path = copyedit
+        .write_proofreading_config(story_analysis::ProofreadingPreset::Copyedit)
+        .unwrap();
+    let copyedit_source = std::fs::read_to_string(copyedit_path).unwrap();
+    assert!(copyedit_source.contains("severity = \"warning\""));
+    assert_eq!(
+        copyedit.proofread_text("Mara  followed !").unwrap().len(),
+        2
+    );
+}

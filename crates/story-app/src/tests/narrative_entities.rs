@@ -694,3 +694,101 @@ fn external_plugin_custom_metadata_update_is_typed_and_conflict_checked() {
             .is_err()
     );
 }
+
+#[test]
+fn location_incompatibility_rules_are_persisted_and_evaluated_read_only() {
+    let directory = tempfile::tempdir().unwrap();
+    let project = directory.path().join("Novel");
+    let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+    let chapter = app.create_chapter(None, "One", 0).unwrap();
+    let first = app.create_scene(chapter, "At the bridge", 0).unwrap();
+    let second = app.create_scene(chapter, "In the vault", 1).unwrap();
+    let character = app.create_character("Mara").unwrap();
+    app.link_character(first, character, ParticipationRole::Major)
+        .unwrap();
+    app.link_character(second, character, ParticipationRole::Major)
+        .unwrap();
+    let bridge = app.create_location("Bridge").unwrap();
+    let vault = app.create_location("Vault").unwrap();
+    for (scene_id, location, start, end) in [(first, bridge, 0, 10), (second, vault, 5, 15)] {
+        let mut scene = app.get_scene(scene_id).unwrap().scene;
+        scene.start_location = Some(location);
+        scene.start_time = StoryTime::exact(start);
+        scene.end_time = StoryTime::exact(end);
+        app.update_scene_metadata(&scene).unwrap();
+    }
+    let rule = LocationIncompatibilityRule {
+        id: ContinuityRuleId::new(),
+        first_location: bridge,
+        second_location: vault,
+        description: "Mara cannot be at both locations at once".into(),
+        enabled: true,
+    };
+    app.add_location_incompatibility_rule(&rule).unwrap();
+    assert_eq!(
+        app.inspect_location_incompatibilities().unwrap()[0].status,
+        story_analysis::LocationRuleFindingStatus::DefiniteConflict
+    );
+    let mut disabled = rule.clone();
+    disabled.enabled = false;
+    app.update_location_incompatibility_rule(&disabled).unwrap();
+    assert!(app.inspect_location_incompatibilities().unwrap().is_empty());
+    app.update_location_incompatibility_rule(&rule).unwrap();
+    drop(app);
+    let reopened = WriterApp::open_project(project).unwrap();
+    let reopened_rules = reopened.list_location_incompatibility_rules().unwrap();
+    assert_eq!(reopened_rules.len(), 1);
+    assert_eq!(reopened_rules[0].id, rule.id);
+    assert!(
+        (reopened_rules[0].first_location == bridge && reopened_rules[0].second_location == vault)
+            || (reopened_rules[0].first_location == vault
+                && reopened_rules[0].second_location == bridge)
+    );
+    assert_eq!(
+        reopened.inspect_location_incompatibilities().unwrap().len(),
+        1
+    );
+}
+
+#[test]
+fn confirmed_mention_appearances_are_cross_scene_and_do_not_create_presence() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = WriterApp::create_project(dir.path().join("Mentions"), "Mentions").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let first = app.create_scene(chapter, "First", 0).unwrap();
+    let second = app.create_scene(chapter, "Second", 1).unwrap();
+    let object = app
+        .create_story_object("Silver Key", "A small key.")
+        .unwrap();
+    for (scene, text) in [
+        (first, "Mara found the Silver Key."),
+        (second, "The Silver Key was missing."),
+    ] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), text).unwrap();
+        let records = app.list_scene_mentions(scene).unwrap();
+        let mention = records
+            .iter()
+            .find(|mention| mention.quote == "Silver Key")
+            .unwrap();
+        app.confirm_scene_mention(mention.id, MentionEntityKind::Object, &object.to_string())
+            .unwrap();
+    }
+    let appearances = app
+        .confirmed_entity_mention_appearances(MentionEntityKind::Object, &object.to_string())
+        .unwrap();
+    assert_eq!(
+        appearances
+            .iter()
+            .map(|item| item.scene_id)
+            .collect::<Vec<_>>(),
+        [first, second]
+    );
+    let first_analysis = app
+        .analytics_dataset()
+        .unwrap()
+        .into_iter()
+        .find(|row| row.scene_id == first.to_string())
+        .unwrap();
+    assert!(first_analysis.characters.is_empty());
+}

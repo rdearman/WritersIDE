@@ -2013,3 +2013,67 @@ fn compile_configuration_paths_cannot_escape_managed_output_or_follow_symlinks()
         assert!(fs::read_dir(&outside).unwrap().next().is_none());
     }
 }
+
+#[test]
+fn editorial_merge_saves_disjoint_changes_and_preserves_conflicts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = WriterApp::create_project(dir.path().join("Novel"), "Novel").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let base = "One.\nTwo.\nThree.\n";
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "One.\nTwo local.\nThree.\n")
+        .unwrap();
+    let merged = app
+        .merge_review_text(scene, base, "One.\nTwo.\nThree external.\n")
+        .unwrap();
+    assert_eq!(
+        merged.merged_text.as_deref(),
+        Some("One.\nTwo local.\nThree external.\n")
+    );
+    let conflict = app
+        .merge_review_text(scene, base, "One.\nTwo reviewed.\nThree.\n")
+        .unwrap();
+    assert!(conflict.merged_text.is_none());
+    assert_eq!(
+        app.load_scene_text(scene).unwrap().0,
+        "One.\nTwo local.\nThree external.\n"
+    );
+    let resolved = app
+        .resolve_review_text(
+            scene,
+            base,
+            "One.\nTwo reviewed.\nThree.\n",
+            &[story_import::MergeConflictChoice::External],
+        )
+        .unwrap();
+    assert_eq!(resolved, "One.\nTwo reviewed.\nThree.\n");
+}
+
+#[test]
+fn docx_revision_disposition_merges_without_modifying_the_review_file() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = WriterApp::create_project(dir.path().join("Novel"), "Novel").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let base = "The old door.\n";
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), base).unwrap();
+    let docx = dir.path().join("review.docx");
+    let file = std::fs::File::create(&docx).unwrap();
+    let mut archive = zip::ZipWriter::new(file);
+    archive
+        .start_file("word/document.xml", zip::write::FileOptions::default())
+        .unwrap();
+    archive
+        .write_all(b"<w:document><w:body><w:p><w:r><w:t>The </w:t></w:r><w:del w:id=\"1\"><w:r><w:delText>old</w:delText></w:r></w:del><w:ins w:id=\"2\"><w:r><w:t>new</w:t></w:r></w:ins><w:r><w:t> door.</w:t></w:r></w:p></w:body></w:document>")
+        .unwrap();
+    archive.finish().unwrap();
+    let source = std::fs::read(&docx).unwrap();
+
+    let merged = app.merge_docx_review(scene, base, &docx, true).unwrap();
+    assert_eq!(merged.merged_text.as_deref(), Some("The new door."));
+    assert_eq!(app.load_scene_text(scene).unwrap().0, "The new door.");
+    assert_eq!(std::fs::read(&docx).unwrap(), source);
+}

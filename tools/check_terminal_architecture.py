@@ -35,6 +35,15 @@ LEGACY_WILDCARD_IMPORTS = {
 
 def main() -> int:
     errors: list[str] = []
+
+    story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(
+        encoding="utf-8"
+    )
+    app_test_module = story_app_root.partition("#[cfg(test)]\nmod tests {")[2]
+    if not app_test_module or re.search(r"^\s+#\[test\]", app_test_module, re.MULTILINE):
+        errors.append(
+            "story-app integration tests belong in the domain-oriented src/tests modules, not lib.rs"
+        )
     rust_files = sorted(path for source_root in SOURCE_ROOTS for path in source_root.rglob("*.rs"))
     root_lines: dict[Path, int] = {}
     for path, limit in ROOT_LINE_LIMITS.items():

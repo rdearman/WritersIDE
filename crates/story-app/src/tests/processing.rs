@@ -342,3 +342,67 @@ fn provisional_claims_can_be_reviewed_and_dismissed_without_losing_evidence() {
     proposal.claims[0].approved = true;
     assert!(app.dismiss_extraction_claim(&mut proposal, 0).is_err());
 }
+
+#[test]
+fn unicode_diagnostics_inspect_external_manuscript_changes_without_rewriting_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("Novel");
+    let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original prose.")
+        .unwrap();
+    let scene_external = "Externally revised\u{200b} prose.";
+    let scene_path = project.join(format!("manuscript/{scene}.md"));
+    fs::write(&scene_path, scene_external).unwrap();
+    let direct_prose = app
+        .create_content_unit(
+            ContentUnitKind::ChapterBody,
+            "Chapter",
+            Some(chapter),
+            0,
+            None,
+        )
+        .unwrap();
+    let (_, hash) = app.load_content_unit_text(direct_prose).unwrap();
+    app.save_content_unit_text(direct_prose, Some(&hash), "Original chapter prose.")
+        .unwrap();
+    let prose_external = "Externally revised\u{202f} chapter prose.";
+    let prose_path = project.join(format!("manuscript/content-{direct_prose}.md"));
+    fs::write(&prose_path, prose_external).unwrap();
+
+    let diagnostics = app.compile_diagnostics().unwrap();
+
+    assert!(diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == "external-manuscript-change"
+            && diagnostic.source_entity_id.as_deref() == Some(scene.to_string().as_str())
+    }));
+    assert!(diagnostics.iter().any(|diagnostic| {
+        diagnostic.category == "unicode-hygiene"
+            && diagnostic.code == "external-unicode-u200b"
+            && diagnostic.source_entity_id.as_deref() == Some(scene.to_string().as_str())
+    }));
+    assert!(diagnostics.iter().any(|diagnostic| {
+        diagnostic.category == "unicode-hygiene"
+            && diagnostic.code == "external-unicode-u202f"
+            && diagnostic.source_entity_id.as_deref() == Some(direct_prose.to_string().as_str())
+    }));
+    assert_eq!(app.get_scene(scene).unwrap().scene.title, "Opening");
+    assert_eq!(
+        app.external_manuscript_text_versions()
+            .unwrap()
+            .into_iter()
+            .find(|document| document.document_id == scene.to_string())
+            .unwrap()
+            .text,
+        scene_external
+    );
+    assert!(app.load_scene_text(scene).is_err());
+    assert!(
+        app.compile_artifact(story_document::CompileFormat::Markdown, false)
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(scene_path).unwrap(), scene_external);
+    assert_eq!(fs::read_to_string(prose_path).unwrap(), prose_external);
+}

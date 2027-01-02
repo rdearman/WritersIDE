@@ -5133,3 +5133,12 @@ now live in `outline_grouping.rs`. They retain the existing transaction and
 history tables and invoke the same mixed-order and word-budget helpers. The
 storage root shed the 516-line lifecycle block; `cargo check -p story-storage`
 and the mixed outline group/ungroup persistence regression passed.
+
+### Story-app test ownership
+
+The remaining ten broad application integration tests have been moved from the
+bottom of `story-app/src/lib.rs` into the existing analysis, compilation,
+narrative-entity, processing, and project-model test modules. Production
+`WriterApp` public methods remain in `lib.rs` as the intentional application
+facade; use-case implementations and projections remain in their existing
+domain modules. The story-app library test target passed all 123 tests serially.
