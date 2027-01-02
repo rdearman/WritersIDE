@@ -4254,3 +4254,21 @@ module placement. Storage decomposition is still pending because
 `story-storage/src/lib.rs` contains concurrent author-owned changes; the
 current storage root remains near the guard's 34,700-line ceiling. No full
 workspace/T4 verification is claimed.
+
+### Saved queries and author-defined analysis reports
+
+Scene query CRUD, expression configuration, query execution/evidence,
+character-absence assertions and project search now live in
+`story-app/src/scene_queries.rs`. Saved report definitions now live in
+`story-app/src/saved_analysis_reports.rs`, together with their filename
+normalisation, symlink/non-file rejection and directory validation. The
+cross-cutting atomic file writer and directory-sync primitive remain shared at
+the crate root because other project services use them. This keeps query
+execution and report-file lifecycle as separate cohesive capabilities while
+preserving the public `WriterApp` API.
+
+`cargo check -p story-app` passed, and
+`portable_analysis_report_definitions_save_list_and_reopen_with_project`
+passed. The architecture guard now checks representative methods and report
+path validation remain in their subsystem modules. No full workspace/T4 run
+or human acceptance is claimed. The `story-app` root is now 12,277 lines.

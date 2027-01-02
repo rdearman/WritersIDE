@@ -255,6 +255,24 @@ def main() -> int:
         errors.append(
             "project lifecycle and save-state use cases must remain in story-app project_lifecycle"
         )
+    scene_queries = (ROOT / "crates/story-app/src/scene_queries.rs").read_text(
+        encoding="utf-8"
+    )
+    saved_reports = (
+        ROOT / "crates/story-app/src/saved_analysis_reports.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod scene_queries;" not in story_app_root
+        or "mod saved_analysis_reports;" not in story_app_root
+        or "pub fn run_scene_query(" not in scene_queries
+        or "pub fn rebuild_project_search_index(" not in scene_queries
+        or "pub fn save_analysis_report_definition(" not in saved_reports
+        or "fn analysis_report_path(" not in saved_reports
+        or "pub fn save_analysis_report_definition(" in story_app_root
+    ):
+        errors.append(
+            "saved query/search and saved-report use cases must remain in their story-app subsystem modules"
+        )
     writer_app = re.search(
         r"pub\s+struct\s+WriterApp\s*\{(?P<body>.*?)\n\}",
         story_app_root,

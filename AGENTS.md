@@ -208,6 +208,9 @@ indicate a credible data-integrity risk. Do not weaken tests.
   transaction boundaries; preserve schema, transaction and recovery behavior.
   Avoid editing a concurrently author-modified storage root without first
   reconciling those changes.
+- Keep saved scene-query/search workflows and author-saved analysis report
+  persistence in separate `story-app` modules. Report path validation and
+  atomic file handling belong with saved-report operations, not the façade.
 - Treat `PaneState` identity as registry-owned. Read a live identity through
   `PaneState::id()` and change a registered identity only through
   `PaneStates::reassign_identity()`, which updates focus, preferred-peer,
