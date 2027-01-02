@@ -8,6 +8,48 @@ use story_core::{
 use story_storage::StorageError;
 
 impl WriterApp {
+    pub fn list_characters(&self) -> Result<Vec<story_storage::CharacterSummary>> {
+        Ok(self.store.list_characters()?)
+    }
+
+    pub fn search_character_ids(&self, query: &str) -> Result<Vec<CharacterId>> {
+        Ok(self.store.search_character_ids(query)?)
+    }
+
+    pub fn character_relationships(
+        &self,
+        id: CharacterId,
+    ) -> Result<Vec<story_core::CharacterRelationship>> {
+        Ok(self.store.character_relationships(id)?)
+    }
+
+    pub fn set_character_relationship(
+        &mut self,
+        value: &story_core::CharacterRelationship,
+    ) -> Result<()> {
+        Ok(self.store.set_character_relationship(value)?)
+    }
+
+    pub fn delete_character_relationship(
+        &mut self,
+        source: CharacterId,
+        target: CharacterId,
+    ) -> Result<()> {
+        Ok(self.store.delete_character_relationship(source, target)?)
+    }
+
+    pub fn delete_character(&mut self, id: CharacterId) -> Result<()> {
+        Ok(self.store.delete_character(id)?)
+    }
+
+    pub fn list_locations(&self) -> Result<Vec<story_storage::LocationSummary>> {
+        Ok(self.store.list_locations()?)
+    }
+
+    pub fn list_plotlines(&self) -> Result<Vec<story_storage::PlotlineSummary>> {
+        Ok(self.store.list_plotlines()?)
+    }
+
     pub fn scene_character_analytics(&self, id: SceneId) -> Result<Vec<(String, String, String)>> {
         Ok(self.store.scene_character_analytics(id)?)
     }

@@ -1653,78 +1653,6 @@ impl WriterApp {
         Ok(self.store.restore_archived_scene(id)?)
     }
 
-    pub fn create_passage_anchor(
-        &mut self,
-        scene: SceneId,
-        start: u64,
-        end: u64,
-        quote: &str,
-        prefix: &str,
-        suffix: &str,
-    ) -> Result<AnchorId> {
-        Ok(self
-            .store
-            .create_anchor(scene, start, end, quote, prefix, suffix)?)
-    }
-    pub fn list_passage_anchors(
-        &self,
-        scene: SceneId,
-    ) -> Result<Vec<story_storage::PassageAnchorRecord>> {
-        Ok(self.store.list_scene_anchors(scene)?)
-    }
-    pub fn create_semantic_index_entry(
-        &mut self,
-        scene: SceneId,
-        start: u64,
-        end: u64,
-        quote: &str,
-        prefix: &str,
-        suffix: &str,
-        term: &str,
-        subentry: Option<&str>,
-        sort_as: Option<&str>,
-        see: Option<&str>,
-        see_also: Option<&str>,
-    ) -> Result<IndexEntryId> {
-        Ok(self.store.create_semantic_index_entry(
-            scene, start, end, quote, prefix, suffix, term, subentry, sort_as, see, see_also,
-        )?)
-    }
-    pub fn list_semantic_index_entries(
-        &self,
-    ) -> Result<Vec<story_storage::SemanticIndexEntryRecord>> {
-        Ok(self.store.list_semantic_index_entries()?)
-    }
-    pub fn delete_semantic_index_entry(&mut self, id: IndexEntryId) -> Result<()> {
-        Ok(self.store.delete_semantic_index_entry(id)?)
-    }
-    pub fn update_semantic_index_entry(
-        &mut self,
-        id: IndexEntryId,
-        term: &str,
-        subentry: Option<&str>,
-        sort_as: Option<&str>,
-        see: Option<&str>,
-        see_also: Option<&str>,
-    ) -> Result<()> {
-        Ok(self
-            .store
-            .update_semantic_index_entry(id, term, subentry, sort_as, see, see_also)?)
-    }
-    pub fn reanchor_passage(
-        &mut self,
-        anchor: story_core::AnchorId,
-        start: u64,
-        end: u64,
-    ) -> Result<()> {
-        Ok(self.store.reanchor_passage(anchor, start, end)?)
-    }
-    pub fn create_story_link(&mut self, link: &StoryLink) -> Result<()> {
-        Ok(self.store.create_story_link(link)?)
-    }
-    pub fn delete_story_link(&mut self, id: LinkId) -> Result<()> {
-        Ok(self.store.delete_story_link(id)?)
-    }
     pub fn create_research_item(
         &mut self,
         title: &str,
@@ -1760,43 +1688,6 @@ impl WriterApp {
         issue: IssueId,
     ) -> Result<Vec<story_storage::IssueSceneSummary>> {
         Ok(self.store.list_issue_scenes(issue)?)
-    }
-    pub fn list_characters(&self) -> Result<Vec<story_storage::CharacterSummary>> {
-        Ok(self.store.list_characters()?)
-    }
-    pub fn search_character_ids(&self, query: &str) -> Result<Vec<CharacterId>> {
-        Ok(self.store.search_character_ids(query)?)
-    }
-    pub fn character_relationships(
-        &self,
-        id: CharacterId,
-    ) -> Result<Vec<story_core::CharacterRelationship>> {
-        Ok(self.store.character_relationships(id)?)
-    }
-    pub fn set_character_relationship(
-        &mut self,
-        value: &story_core::CharacterRelationship,
-    ) -> Result<()> {
-        Ok(self.store.set_character_relationship(value)?)
-    }
-    pub fn delete_character_relationship(
-        &mut self,
-        source: CharacterId,
-        target: CharacterId,
-    ) -> Result<()> {
-        Ok(self.store.delete_character_relationship(source, target)?)
-    }
-    pub fn delete_character(&mut self, id: CharacterId) -> Result<()> {
-        Ok(self.store.delete_character(id)?)
-    }
-    pub fn list_locations(&self) -> Result<Vec<story_storage::LocationSummary>> {
-        Ok(self.store.list_locations()?)
-    }
-    pub fn list_plotlines(&self) -> Result<Vec<story_storage::PlotlineSummary>> {
-        Ok(self.store.list_plotlines()?)
-    }
-    pub fn list_events(&self) -> Result<Vec<story_storage::EventSummary>> {
-        Ok(self.store.list_events()?)
     }
     pub fn import_reading_document(
         &mut self,

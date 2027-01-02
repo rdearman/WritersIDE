@@ -7,6 +7,10 @@ use story_core::{
 };
 
 impl WriterApp {
+    pub fn list_events(&self) -> Result<Vec<story_storage::EventSummary>> {
+        Ok(self.store.list_events()?)
+    }
+
     pub fn add_event(&mut self, title: &str, source_time: &str) -> Result<EventId> {
         let id = EventId::new();
         self.store.add_event(id, title, source_time)?;
