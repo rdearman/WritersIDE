@@ -361,7 +361,7 @@ pub(super) fn draw_editor_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState
     let has_open_document = s.focused_scene_id().is_some()
         || s.focused_content_unit_id().is_some()
         || s.focused_assembly_draft_id().is_some()
-        || s.active_challenge.is_some();
+        || s.writing_challenge.is_active();
     let active_editor_view = s
         .pane_states
         .get(s.pane_states.focused_id())
@@ -715,8 +715,8 @@ pub(super) fn draw_editor_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState
         .and_then(|layout| layout.number(s.pane_states.focused_id()))
         .unwrap_or(1);
     let challenge_background = s
-        .active_challenge
-        .as_ref()
+        .writing_challenge
+        .active()
         .filter(|challenge| {
             s.pane_states.focused_id() == challenge.previous_pane_id && challenge.mode == "kamikaze"
         })

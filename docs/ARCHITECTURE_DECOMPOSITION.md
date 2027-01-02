@@ -3991,8 +3991,8 @@ tree as separate runtime/session concerns for a later ownership decision.
 
 The regenerated inventory records all 121 live `AppState` fields, declared
 type hints, current ownership classifications, candidate read/write counts and
-the modules containing those accesses. At this point, 22 fields have an
-explicit ownership classification or subsystem hint; 99 remain explicitly
+the modules containing those accesses. At this point, 23 fields have an
+explicit ownership classification or subsystem hint; 98 remain explicitly
 `AppState-local` pending a call-site and ownership decision. These are not
 completion percentages: counts include lexical false positives and tests.
 The reader/writer module lists are the cross-subsystem dependency map to use
@@ -4059,3 +4059,25 @@ no-filter message and status-line compactness were corrected, then both exact
 production PTY cases passed individually. The other ten PTY cases had passed
 in the filtered run. This is focused verification, not a complete PTY or T4
 qualification. Human acceptance remains outstanding.
+
+### Write-or-Die challenge ownership
+
+The active challenge is now owned by `WritingChallengeState`. It contains the
+isolated buffer identity, origin pane and manuscript identities, workspace and
+cursor restoration values, challenge target and timing, inactivity state,
+grace pauses, penalty counters and optional destination. `AppState` no longer
+stores a raw active-challenge option; workflows query active/idle state or use
+the owner to start and finish the lifecycle. Challenge policy and terminal
+effects remain in the writing-challenge workflow, and persisted challenge
+records remain owned by `WriterApp`.
+
+The regenerated field/access inventory records 121 root fields: 23 with an
+explicit subsystem owner hint and 98 still requiring field-by-field review.
+`WritingChallengeState` is accessed by 27 modules because many operations
+must reject project, pane or buffer transitions while the isolated session is
+active. That fan-out is visible and remains a candidate for narrower
+capability-level checks, but it no longer permits creating a second active
+challenge by assigning a root `Option`. An owner-level lifecycle test covers
+start, timer-state mutation and finish; the focused production PTY challenge
+filter passed 6/6, including timeout and repeated Kamikaze penalties. These
+are targeted results, not full T4 qualification or human acceptance.

@@ -1985,17 +1985,17 @@ fn challenge_target_completion_waits_for_a_word_boundary_and_quiet_input() {
     state.prompt = "challenge-start 2 60 pressure".into();
     state.command().unwrap();
 
-    let challenge_buffer_id = state.active_challenge.as_ref().unwrap().buffer_id.clone();
+    let challenge_buffer_id = state.writing_challenge.active().unwrap().buffer_id.clone();
     state
         .editor
         .get_buffer_mut(&challenge_buffer_id)
         .unwrap()
         .replace_lines(vec!["one two".into()]);
-    state.active_challenge.as_mut().unwrap().last_activity =
+    state.writing_challenge.active_mut().unwrap().last_activity =
         Instant::now() - Duration::from_secs(1);
     state.tick_challenge().unwrap();
     assert!(
-        state.active_challenge.is_some(),
+        state.writing_challenge.is_active(),
         "a partially typed final word must remain in the isolated challenge buffer"
     );
 
@@ -2004,17 +2004,17 @@ fn challenge_target_completion_waits_for_a_word_boundary_and_quiet_input() {
         .get_buffer_mut(&challenge_buffer_id)
         .unwrap()
         .replace_lines(vec!["one two ".into()]);
-    state.active_challenge.as_mut().unwrap().last_activity = Instant::now();
+    state.writing_challenge.active_mut().unwrap().last_activity = Instant::now();
     state.tick_challenge().unwrap();
     assert!(
-        state.active_challenge.is_some(),
+        state.writing_challenge.is_active(),
         "the input burst must remain isolated until the brief completion quiet period"
     );
 
-    state.active_challenge.as_mut().unwrap().last_activity =
+    state.writing_challenge.active_mut().unwrap().last_activity =
         Instant::now() - CHALLENGE_SUCCESS_IDLE_GRACE - Duration::from_millis(1);
     state.tick_challenge().unwrap();
-    assert!(state.active_challenge.is_none());
+    assert!(state.writing_challenge.is_idle());
     let challenges = state.app.list_writing_challenges().unwrap();
     assert_eq!(challenges.len(), 1);
     assert_eq!(challenges[0].outcome, "success");
@@ -2030,14 +2030,14 @@ fn interface_navigation_and_resize_pause_kamikaze_inactivity_clock() {
     state.command().unwrap();
     state.editor[0] = "keep this draft".into();
     state.workspace = Workspace::Dashboard;
-    state.active_challenge.as_mut().unwrap().last_activity =
+    state.writing_challenge.active_mut().unwrap().last_activity =
         Instant::now() - Duration::from_secs(30);
     assert!(!state.tick_challenge().unwrap());
     assert_eq!(state.editor[0], "keep this draft");
     assert_eq!(
         state
-            .active_challenge
-            .as_ref()
+            .writing_challenge
+            .active()
             .unwrap()
             .grace_pauses_remaining,
         2
@@ -2046,8 +2046,8 @@ fn interface_navigation_and_resize_pause_kamikaze_inactivity_clock() {
     state.pause_challenge_inactivity();
     assert!(
         state
-            .active_challenge
-            .as_ref()
+            .writing_challenge
+            .active()
             .unwrap()
             .last_activity
             .elapsed()
@@ -2070,27 +2070,27 @@ fn challenge_grace_and_progressive_deletion_settings_are_captured_per_session() 
     state.command().unwrap();
     assert_eq!(
         state
-            .active_challenge
-            .as_ref()
+            .writing_challenge
+            .active()
             .unwrap()
             .grace_pauses_remaining,
         0
     );
     assert_eq!(
         state
-            .active_challenge
-            .as_ref()
+            .writing_challenge
+            .active()
             .unwrap()
             .deletion_words_per_penalty,
         2
     );
     assert_eq!(
-        state.active_challenge.as_ref().unwrap().failure_taunt,
+        state.writing_challenge.active().unwrap().failure_taunt,
         "{words} retained; {deleted} lost"
     );
     assert_eq!(render_challenge_taunt("{words}/{deleted}", 9, 4), "9/4");
     state.editor.replace_active(vec!["one two three".into()]);
-    state.active_challenge.as_mut().unwrap().last_activity =
+    state.writing_challenge.active_mut().unwrap().last_activity =
         Instant::now() - Duration::from_secs(11);
     state.tick_challenge().unwrap();
     assert_eq!(state.editor[0], "one ");

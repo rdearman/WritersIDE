@@ -1000,7 +1000,7 @@ impl AppState {
         &mut self,
         orientation: pane_layout::Orientation,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err("finish the active writing challenge before splitting a pane".into());
         }
         if let Some(restored) = self.restore_pane_layout.take() {
@@ -1208,7 +1208,7 @@ impl AppState {
         Ok(())
     }
     pub(super) fn close_focused_window(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err("finish the active writing challenge before closing a pane".into());
         }
         self.ensure_manual_pane_layout()?;
@@ -1287,7 +1287,7 @@ impl AppState {
         &mut self,
         close_pane: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             self.message = "Finish the active writing challenge before closing its buffer".into();
             return Ok(());
         }
@@ -1615,7 +1615,7 @@ impl AppState {
                 "This document is unavailable; open it again or recover it",
             );
         }
-        if self.active_challenge.is_some() && previous_pane != pane_id {
+        if self.writing_challenge.is_active() && previous_pane != pane_id {
             return self.reject_pane_focus(
                 "writing-challenge-active",
                 "Finish the active writing challenge before changing panes",

@@ -1179,7 +1179,8 @@ impl AppState {
                         }
                     }
                     FileBrowserPurpose::NewProject => {
-                        if self.project_has_unsaved_changes() || self.active_challenge.is_some() {
+                        if self.project_has_unsaved_changes() || self.writing_challenge.is_active()
+                        {
                             self.message = "Save all manuscript buffers or finish the active writing session before creating a project".into();
                             self.retain_file_browser(browser);
                             return Ok(());

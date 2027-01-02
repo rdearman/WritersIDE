@@ -1008,7 +1008,7 @@ fn save_key_checkpoints_active_challenge_without_saving_project() {
         state.prompt = format!("challenge-start 10 60 steady scene={scene}");
         state.command().unwrap();
         state.insert_text_at_cursor("Challenge work").unwrap();
-        let challenge = state.active_challenge.as_ref().unwrap();
+        let challenge = state.writing_challenge.active().unwrap();
         let id = challenge.id.clone();
         let buffer_id = challenge.buffer_id.clone();
 

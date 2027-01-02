@@ -181,7 +181,7 @@ impl AppState {
         choice: &BufferChoice,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let id = choice.id.as_str();
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             self.message = "Finish the active writing challenge before switching buffers".into();
             return Ok(());
         }
@@ -281,7 +281,7 @@ impl AppState {
         &mut self,
         workspace: Workspace,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err("finish the active writing challenge before changing views".into());
         }
         let character_dossier_field_status = if workspace == Workspace::Characters {

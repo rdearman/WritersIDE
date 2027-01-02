@@ -500,7 +500,7 @@ impl AppState {
             | "buffer.save-as"
             | "window.close-buffer"
             | "window.close-buffer-and-pane"
-                if self.active_challenge.is_some() =>
+                if self.writing_challenge.is_active() =>
             {
                 return Some("Finish the active writing challenge first");
             }
@@ -918,7 +918,7 @@ impl AppState {
             CommandAction::NewProject if self.editor.has_dirty_buffers() => {
                 Some("Save all manuscript buffers before creating a project")
             }
-            CommandAction::NewProject if self.active_challenge.is_some() => {
+            CommandAction::NewProject if self.writing_challenge.is_active() => {
                 Some("Finish or quit the writing challenge before creating a project")
             }
             CommandAction::WriteSelectedChapter

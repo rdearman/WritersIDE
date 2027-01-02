@@ -440,7 +440,7 @@ pub(super) fn run(
         let periodic_backup_due = s.editor_preferences.automatic_backups
             && automatic_backup_job.is_none()
             && !s.project_session.is_temporary()
-            && s.active_challenge.is_none()
+            && s.writing_challenge.is_idle()
             && last_author_activity.elapsed() >= Duration::from_secs(3)
             && (automatic_backup_retry_at.is_some_and(|deadline| Instant::now() >= deadline)
                 || (automatic_backup_retry_at.is_none() && Instant::now() >= automatic_backup_due));
@@ -730,7 +730,7 @@ pub(super) fn run(
                         // that miss or defer partial cell updates.
                         clear_terminal_for_redraw(t)?;
                     }
-                    if s.active_challenge.is_some() {
+                    if s.writing_challenge.is_active() {
                         let checkpoint_started = render_trace_path.as_ref().map(|_| Instant::now());
                         s.persist_challenge_draft()?;
                         if let Some(started) = checkpoint_started {
@@ -807,7 +807,7 @@ pub(super) fn run(
                             && !s.project_transition.discarding_project_changes()
                             && !discard_temporary
                         {
-                            if s.active_challenge.is_some() {
+                            if s.writing_challenge.is_active() {
                                 s.finish_active_challenge("quit")?;
                             }
                             pending_backup_transition =
@@ -918,7 +918,7 @@ pub(super) fn run(
                     if s.focused_scene_id().is_none()
                         && s.focused_content_unit_id().is_none()
                         && s.focused_assembly_draft_id().is_none()
-                        && s.active_challenge.is_none()
+                        && s.writing_challenge.is_idle()
                         && !s.focused_pane_is_scratch_buffer()
                     {
                         s.message = "No document is selected; paste was ignored. Create or open a manuscript document first".into();
@@ -927,7 +927,7 @@ pub(super) fn run(
                         s.paste_text(&text);
                         s.ensure_editor_cursor_visible();
                     }
-                    if s.active_challenge.is_some() {
+                    if s.writing_challenge.is_active() {
                         s.persist_challenge_draft()?;
                     }
                     let now = Instant::now();

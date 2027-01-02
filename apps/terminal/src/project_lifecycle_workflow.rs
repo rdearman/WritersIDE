@@ -32,7 +32,7 @@ impl AppState {
         self.find_replace_state.set_multi_preview(None);
         self.snippet_preview = None;
         self.pending_command_sequence = None;
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             self.project_transition.set_quit_requested(false);
             self.mode = Some('c');
             self.prompt = "Save and quit (s) · Discard and quit (d) · Esc continues".into();
@@ -214,7 +214,7 @@ impl AppState {
         &mut self,
         purpose: FileBrowserPurpose,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err("finish the active writing challenge before changing projects".into());
         }
         if self.project_replacement_requires_confirmation()? {
@@ -228,7 +228,7 @@ impl AppState {
     }
 
     pub(super) fn request_close_project(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             self.message =
                 "Finish or save the active writing challenge before closing this project".into();
             return Ok(());
@@ -415,7 +415,7 @@ impl AppState {
                 "save or discard project document buffers before closing the project".into(),
             );
         }
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err(
                 "finish or save the active writing challenge before closing the project".into(),
             );

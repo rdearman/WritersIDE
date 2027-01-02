@@ -479,7 +479,7 @@ impl AppState {
                 self.begin_structural_node_removal(true)?
             }
             CommandAction::Save => {
-                if self.active_challenge.is_some() {
+                if self.writing_challenge.is_active() {
                     self.save()?;
                 } else if self
                     .focused_registered_buffer_identity()

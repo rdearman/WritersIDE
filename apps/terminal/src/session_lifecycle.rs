@@ -31,11 +31,11 @@ impl AppState {
         // Persist only document identity and pane-level workspace metadata.
         let focused_id = self.pane_states.focused_id();
         let focused_scene = self
-            .active_challenge
-            .as_ref()
+            .writing_challenge
+            .active()
             .and_then(|challenge| challenge.previous_scene)
             .or_else(|| self.focused_scene_id());
-        let session_workspace = self.active_challenge.as_ref().map_or_else(
+        let session_workspace = self.writing_challenge.active().map_or_else(
             || {
                 self.pane_states
                     .get(focused_id)
@@ -44,8 +44,8 @@ impl AppState {
             |challenge| challenge.previous_workspace,
         );
         let editing_content_unit = self
-            .active_challenge
-            .as_ref()
+            .writing_challenge
+            .active()
             .and_then(|challenge| {
                 challenge
                     .previous_buffer_id
@@ -55,8 +55,8 @@ impl AppState {
             })
             .or_else(|| self.focused_content_unit_id());
         let session_assembly_draft = self
-            .active_challenge
-            .as_ref()
+            .writing_challenge
+            .active()
             .and_then(|challenge| {
                 challenge
                     .previous_buffer_id
@@ -163,8 +163,8 @@ impl AppState {
                 .map(|pane| {
                     let focused = pane.id() == self.pane_states.focused_id();
                     let challenge_context = self
-                        .active_challenge
-                        .as_ref()
+                        .writing_challenge
+                        .active()
                         .filter(|challenge| challenge.previous_pane_id == pane.id());
                     let source_key = challenge_context.map_or_else(
                         || pane.source_key.clone(),
@@ -1910,7 +1910,7 @@ impl AppState {
         &mut self,
         discard_temporary: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             self.finish_active_challenge("quit")?;
         }
         if !self.project_transition.discarding_project_changes() {
@@ -1966,7 +1966,7 @@ impl AppState {
 
     pub(super) fn checkpoint_for_signal_shutdown(&mut self) -> Vec<String> {
         let mut failures = Vec::new();
-        if self.active_challenge.is_some()
+        if self.writing_challenge.is_active()
             && let Err(error) = self.finish_active_challenge("quit")
         {
             failures.push(format!("writing challenge recovery: {error}"));

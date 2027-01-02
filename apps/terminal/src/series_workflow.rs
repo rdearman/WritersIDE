@@ -48,7 +48,7 @@ pub(super) fn validate_series_folder_name(name: &str) -> Result<(), Box<dyn std:
 
 impl AppState {
     pub(super) fn open_series_book(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err("finish or quit the active writing challenge before changing books".into());
         }
         let books = self.series_books()?;
@@ -70,7 +70,7 @@ impl AppState {
         folder_name: &str,
         title: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err(
                 "finish or quit the active writing challenge before creating a book".into(),
             );

@@ -283,7 +283,7 @@ impl AppState {
     /// editable and saveable; no assembly draft or flattened manuscript is
     /// created.
     pub(super) fn open_scene(&mut self, id: SceneId) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err("finish the active writing challenge before opening another scene".into());
         }
         let buffer_key = format!("scene:{id}");
@@ -542,7 +542,7 @@ impl AppState {
         &mut self,
         id: story_core::ContentUnitId,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err(
                 "finish the active writing challenge before opening other manuscript content"
                     .into(),
@@ -640,7 +640,7 @@ impl AppState {
         &mut self,
         id: story_core::AssemblyDraftId,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err("finish the active writing challenge before opening an assembly".into());
         }
         let draft = self.app.load_assembly_draft(id)?;

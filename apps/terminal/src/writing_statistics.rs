@@ -463,8 +463,8 @@ impl AppState {
     }
     pub(super) fn count_words_for_project(&mut self, text: &str) -> u32 {
         let challenge_buffer_id = self
-            .active_challenge
-            .as_ref()
+            .writing_challenge
+            .active()
             .map(|challenge| challenge.buffer_id.clone());
         let challenge_text = challenge_buffer_id
             .and_then(|buffer_id| self.editor.render_data(&buffer_id, true))
@@ -474,7 +474,7 @@ impl AppState {
                     .flatten()
             })
             .unwrap_or_else(|| {
-                if self.active_challenge.is_some() {
+                if self.writing_challenge.is_active() {
                     story_document::SemanticDocument::parse(text)
                         .editable_projection()
                         .text
@@ -484,8 +484,8 @@ impl AppState {
             });
         self.count_words_for_scene(
             &challenge_text,
-            self.active_challenge
-                .as_ref()
+            self.writing_challenge
+                .active()
                 .and_then(|challenge| challenge.previous_scene)
                 .or_else(|| self.focused_scene_id()),
         )

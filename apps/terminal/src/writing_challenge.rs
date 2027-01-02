@@ -264,7 +264,7 @@ pub(super) fn handle_dialog_key(
 
 impl AppState {
     pub(super) fn open_challenge_setup(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             self.message = "Finish the active Write or Die session before starting another".into();
             return Ok(());
         }
@@ -291,7 +291,7 @@ impl AppState {
     }
 
     pub(super) fn open_challenge_draft_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             self.message =
                 "Finish the active Write or Die session before reviewing saved drafts".into();
             return Ok(());
@@ -478,7 +478,7 @@ impl AppState {
     }
 
     pub(super) fn persist_challenge_draft(&self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(challenge) = &self.active_challenge else {
+        let Some(challenge) = self.writing_challenge.active() else {
             return Ok(());
         };
         let directory = self.app.project_root().join(".writers-ide/recovery");
@@ -515,8 +515,9 @@ impl AppState {
         requested_outcome: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let challenge = self
-            .active_challenge
-            .clone()
+            .writing_challenge
+            .active()
+            .cloned()
             .ok_or("no active writing challenge")?;
         let challenge_text = self
             .editor
@@ -539,7 +540,7 @@ impl AppState {
             outcome,
             challenge.destination_scene,
         )?;
-        self.active_challenge = None;
+        self.writing_challenge.finish();
         self.editor
             .ensure_buffer(challenge.previous_buffer_id.clone());
         #[cfg(test)]
@@ -589,7 +590,7 @@ impl AppState {
         Ok(())
     }
     pub(super) fn tick_challenge(&mut self) -> Result<bool, Box<dyn std::error::Error>> {
-        let Some(challenge) = self.active_challenge.clone() else {
+        let Some(challenge) = self.writing_challenge.active().cloned() else {
             return Ok(false);
         };
         let challenge_buffer_id = challenge.buffer_id.clone();
@@ -603,8 +604,8 @@ impl AppState {
             || self.menu.is_some()
             || self.pane_states.focused_id() != challenge.previous_pane_id
         {
-            self.active_challenge
-                .as_mut()
+            self.writing_challenge
+                .active_mut()
                 .expect("challenge remains active")
                 .last_activity = now;
             return Ok(false);
@@ -636,8 +637,8 @@ impl AppState {
         }
         let (deleted, idle_seconds, previous_deleted) = {
             let challenge = self
-                .active_challenge
-                .as_mut()
+                .writing_challenge
+                .active_mut()
                 .expect("challenge remains active");
             challenge.last_activity = now;
             if challenge.grace_pauses_remaining > 0 {
@@ -667,16 +668,16 @@ impl AppState {
             .lines()
             .join("\n");
         let scene_id = self
-            .active_challenge
-            .as_ref()
+            .writing_challenge
+            .active()
             .and_then(|challenge| challenge.previous_scene);
         let after = remove_last_words(&before, deleted, self.word_count_policy_for_scene(scene_id));
         if after != before {
             let before_count = self.count_words_for_project(&before);
             let after_count = self.count_words_for_project(&after);
             let removed = before_count.saturating_sub(after_count);
-            self.active_challenge
-                .as_mut()
+            self.writing_challenge
+                .active_mut()
                 .expect("challenge remains active")
                 .words_deleted = previous_deleted.saturating_add(removed);
             let lines = after.split('\n').map(str::to_owned).collect::<Vec<_>>();
@@ -703,7 +704,7 @@ impl AppState {
     pub(super) fn active_challenge_reached_target(
         &mut self,
     ) -> Result<bool, Box<dyn std::error::Error>> {
-        let Some(challenge) = self.active_challenge.as_ref() else {
+        let Some(challenge) = self.writing_challenge.active() else {
             return Ok(false);
         };
         let buffer_id = challenge.buffer_id.clone();
@@ -722,7 +723,7 @@ impl AppState {
     }
 
     pub(super) fn pause_challenge_inactivity(&mut self) {
-        if let Some(challenge) = &mut self.active_challenge {
+        if let Some(challenge) = self.writing_challenge.active_mut() {
             challenge.last_activity = Instant::now();
         }
     }

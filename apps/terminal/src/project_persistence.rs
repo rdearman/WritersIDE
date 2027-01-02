@@ -169,7 +169,7 @@ impl AppState {
     }
 
     pub(super) fn save(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             self.persist_challenge_draft()?;
             let buffer_id = self
                 .focused_registered_buffer_identity()
@@ -364,7 +364,7 @@ impl AppState {
         result
     }
     pub(super) fn save_all_dirty_buffers_impl(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             self.persist_challenge_draft()?;
         }
         let buffers = self

@@ -209,7 +209,7 @@ impl AppState {
                 "save or resolve all manuscript buffers before starting the tutorial".into(),
             );
         }
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err(
                 "finish or quit the active writing challenge before starting the tutorial".into(),
             );

@@ -37,6 +37,7 @@ OWNER_HINTS = {
     "kill_ring_state": "KillRingState",
     "outline_clipboard_state": "OutlineClipboardState",
     "find_replace_state": "FindReplaceState (query, staged preview, and preview selection owner)",
+    "writing_challenge": "WritingChallengeState (isolated challenge and workspace restoration owner)",
     "grammar_worker": "GrammarBackgroundWorker (task lifecycle owner)",
     "plugin_host": "PluginHost (plugin subsystem owner)",
 }

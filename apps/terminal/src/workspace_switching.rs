@@ -12,7 +12,7 @@ impl AppState {
         if self.workspace != w {
             self.escape_return_context = None;
         }
-        if self.active_challenge.is_some() && w != Workspace::Editor {
+        if self.writing_challenge.is_active() && w != Workspace::Editor {
             self.message = "Finish the active writing challenge before changing workspace".into();
             return;
         }

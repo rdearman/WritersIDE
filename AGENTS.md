@@ -175,6 +175,11 @@ indicate a credible data-integrity risk. Do not weaken tests.
   loose `find_panel`, `pending_replace`, `multi_replace_preview`, or preview
   index fields to `AppState`. Add focused owner-state tests and use its typed
   operations when crossing into rendering, key dispatch or replacement logic.
+- Keep the isolated Write-or-Die challenge and its origin pane/buffer,
+  restoration state and challenge timers in `WritingChallengeState`. Use its
+  active/idle and lifecycle operations; do not add the former raw
+  `active_challenge` option back to `AppState` or mirror challenge state in
+  another activity owner.
 - Treat `PaneState` identity as registry-owned. Read a live identity through
   `PaneState::id()` and change a registered identity only through
   `PaneStates::reassign_identity()`, which updates focus, preferred-peer,

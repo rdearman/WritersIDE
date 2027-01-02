@@ -30,7 +30,7 @@ impl AppState {
                 "save or discard all project document buffers before changing books".into(),
             );
         }
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err("finish or quit the active writing challenge before changing books".into());
         }
         if !self.project_transition.discarding_project_changes() {
@@ -103,7 +103,7 @@ impl AppState {
                 "save or discard all project document buffers before changing books".into(),
             );
         }
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err("finish or quit the active writing challenge before changing books".into());
         }
         self.save_session()?;
@@ -367,7 +367,7 @@ impl AppState {
                     .into(),
             );
         }
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err(
                 "finish or quit the active writing challenge before importing a book".into(),
             );

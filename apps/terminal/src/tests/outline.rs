@@ -6458,7 +6458,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         grammar_provider_dialog: None,
         unicode_paste_review: None,
         manuscript_status_settings: None,
-        active_challenge: None,
+        writing_challenge: WritingChallengeState::default(),
         menu: None,
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Outline),

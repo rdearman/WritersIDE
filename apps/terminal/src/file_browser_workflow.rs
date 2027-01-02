@@ -441,7 +441,7 @@ impl AppState {
     }
 
     pub(super) fn start_save_project_as(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err(
                 "finish or quit the active writing challenge before saving the project".into(),
             );
@@ -479,7 +479,7 @@ impl AppState {
                 "save all manuscript and assembly buffers before copying the project".into(),
             );
         }
-        if self.active_challenge.is_some() {
+        if self.writing_challenge.is_active() {
             return Err(
                 "finish or quit the active writing challenge before copying the project".into(),
             );

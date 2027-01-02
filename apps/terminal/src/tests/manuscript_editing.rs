@@ -336,7 +336,7 @@ fn kamikaze_uses_two_grace_pauses_and_penalties_are_not_undoable() {
     );
     state.prompt = "challenge-start 10 60 kamikaze".into();
     state.command().unwrap();
-    let challenge_buffer_id = state.active_challenge.as_ref().unwrap().buffer_id.clone();
+    let challenge_buffer_id = state.writing_challenge.active().unwrap().buffer_id.clone();
     state
         .editor
         .get_buffer_mut(&challenge_buffer_id)
@@ -349,13 +349,13 @@ fn kamikaze_uses_two_grace_pauses_and_penalties_are_not_undoable() {
     state.editor.activate(unrelated_buffer_id);
     state.cursor = (0, 13);
     for remaining in [1, 0] {
-        state.active_challenge.as_mut().unwrap().last_activity =
+        state.writing_challenge.active_mut().unwrap().last_activity =
             Instant::now() - Duration::from_secs(3);
         assert!(!state.tick_challenge().unwrap());
         assert_eq!(
             state
-                .active_challenge
-                .as_ref()
+                .writing_challenge
+                .active()
                 .unwrap()
                 .grace_pauses_remaining,
             remaining
@@ -369,7 +369,7 @@ fn kamikaze_uses_two_grace_pauses_and_penalties_are_not_undoable() {
             ["one two three"]
         );
     }
-    state.active_challenge.as_mut().unwrap().last_activity =
+    state.writing_challenge.active_mut().unwrap().last_activity =
         Instant::now() - Duration::from_secs(3);
     assert!(state.tick_challenge().unwrap());
     assert_eq!(
@@ -399,7 +399,7 @@ fn kamikaze_uses_two_grace_pauses_and_penalties_are_not_undoable() {
         ["one two "]
     );
 
-    state.active_challenge.as_mut().unwrap().last_activity =
+    state.writing_challenge.active_mut().unwrap().last_activity =
         Instant::now() - Duration::from_secs(3);
     state.tick_challenge().unwrap();
     assert_eq!(
@@ -410,7 +410,7 @@ fn kamikaze_uses_two_grace_pauses_and_penalties_are_not_undoable() {
             .lines(),
         ["one "]
     );
-    assert_eq!(state.active_challenge.as_ref().unwrap().words_deleted, 2);
+    assert_eq!(state.writing_challenge.active().unwrap().words_deleted, 2);
 
     state.cursor = (0, 5);
     state.insert_text_char('x');
@@ -423,7 +423,7 @@ fn kamikaze_uses_two_grace_pauses_and_penalties_are_not_undoable() {
         ["one x"]
     );
     assert!(!state.tick_challenge().unwrap());
-    state.active_challenge.as_mut().unwrap().last_activity =
+    state.writing_challenge.active_mut().unwrap().last_activity =
         Instant::now() - Duration::from_secs(3);
     assert!(state.tick_challenge().unwrap());
     assert_eq!(
@@ -434,26 +434,26 @@ fn kamikaze_uses_two_grace_pauses_and_penalties_are_not_undoable() {
             .lines(),
         ["one "]
     );
-    assert_eq!(state.active_challenge.as_ref().unwrap().words_deleted, 3);
+    assert_eq!(state.writing_challenge.active().unwrap().words_deleted, 3);
 
     state.prompt = "challenge-finish".into();
     state.command().unwrap();
     state.prompt = "challenge-start 10 60 kamikaze".into();
     state.command().unwrap();
-    let consecutive = state.active_challenge.as_ref().unwrap();
+    let consecutive = state.writing_challenge.active().unwrap();
     assert_eq!(consecutive.grace_pauses_remaining, 2);
     assert_eq!(consecutive.penalties_applied, 0);
     assert_eq!(consecutive.words_deleted, 0);
 
     let footer = challenge_footer(
-        state.active_challenge.as_ref().unwrap(),
+        state.writing_challenge.active().unwrap(),
         "one two three",
         story_core::WordCountPolicy::default(),
     );
     assert!(footer.contains("3/10"));
     assert!(footer.contains("pause in 2s"));
     assert!(footer.contains("[·····]"));
-    let challenge = state.active_challenge.as_mut().unwrap();
+    let challenge = state.writing_challenge.active_mut().unwrap();
     challenge.last_activity = Instant::now() - Duration::from_secs(1);
     assert_eq!(
         challenge_idle_progress_percent(challenge, Instant::now()),
@@ -1395,7 +1395,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         grammar_provider_dialog: None,
         unicode_paste_review: None,
         manuscript_status_settings: None,
-        active_challenge: None,
+        writing_challenge: WritingChallengeState::default(),
         menu: None,
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Editor),
@@ -4470,7 +4470,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         grammar_provider_dialog: None,
         unicode_paste_review: None,
         manuscript_status_settings: None,
-        active_challenge: None,
+        writing_challenge: WritingChallengeState::default(),
         menu: None,
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Editor),
@@ -4626,7 +4626,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         grammar_provider_dialog: None,
         unicode_paste_review: None,
         manuscript_status_settings: None,
-        active_challenge: None,
+        writing_challenge: WritingChallengeState::default(),
         menu: None,
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Editor),

@@ -251,6 +251,7 @@ use tutorial_interaction::{
     tutorial_lesson_complete, tutorial_next_action, tutorial_next_action_for_progress,
 };
 use writing_activity_state::{ActiveWritingSession, WritingActivityState};
+use writing_challenge_state::{ActiveWritingChallenge, WritingChallengeState};
 mod outline_cache;
 mod outline_dialog_rendering;
 mod outline_inspector;
@@ -373,6 +374,7 @@ mod workspace_rendering;
 mod workspace_selection;
 mod workspace_switching;
 mod writing_challenge;
+mod writing_challenge_state;
 mod writing_statistics;
 #[cfg(test)]
 use command_palette::load_command_history;
@@ -390,35 +392,6 @@ use analytics_workspace::analytics_report_rows;
 use analytics_workspace::analytics_workspace_items;
 use assembly_buffer::{assembly_scene_marker, format_assembly_draft, parse_assembly_draft};
 use atomic_json::write_json_atomically;
-use scene_cards_rendering::draw_scene_cards_workspace;
-use series_workflow::{
-    filtered_story_event_choices, filtered_story_link_choices, parse_terminal_link_kind,
-};
-use terminal_runtime::{RawModeGuard, restore, setup};
-use timeline_workspace::{
-    calendar_story_time, format_story_interval, parse_book_story_time,
-    parse_event_character_specification, parse_event_location_specification,
-    parse_story_time_input, scene_duration_label, story_clock_text, timeline_items,
-    timeline_workspace_rows_for_state,
-};
-#[cfg(test)]
-use timeline_workspace::{format_story_tick, timeline_scene_order, timeline_workspace_rows};
-use workspace_rendering::{draw_workspace, multiline_editor_context_label};
-use writing_challenge::{
-    challenge_draft_path, challenge_footer, challenge_warning_background, list_challenge_drafts,
-    load_challenge_config, parse_challenge_command, read_challenge_draft, remove_challenge_draft,
-    save_challenge_config,
-};
-#[cfg(test)]
-use writing_challenge::{
-    challenge_idle_progress_percent, challenge_warning_bar, remove_last_words,
-    render_challenge_taunt,
-};
-use writing_challenge::{
-    draw_challenge_draft_picker_overlay, draw_challenge_draft_save_overlay,
-    draw_challenge_setup_overlay,
-};
-
 #[cfg(test)]
 use character_workspace_projection::empty_character_relationship;
 use character_workspace_projection::{
@@ -543,6 +516,34 @@ use pane_rendering::{
 use pane_rendering::{draw_inactive_workspace_panes, is_scene_metadata_pane};
 use project_lifecycle_workflow::handle_backup_failure_key;
 use reference_pane::draw_reading_pane;
+use scene_cards_rendering::draw_scene_cards_workspace;
+use series_workflow::{
+    filtered_story_event_choices, filtered_story_link_choices, parse_terminal_link_kind,
+};
+use terminal_runtime::{RawModeGuard, restore, setup};
+use timeline_workspace::{
+    calendar_story_time, format_story_interval, parse_book_story_time,
+    parse_event_character_specification, parse_event_location_specification,
+    parse_story_time_input, scene_duration_label, story_clock_text, timeline_items,
+    timeline_workspace_rows_for_state,
+};
+#[cfg(test)]
+use timeline_workspace::{format_story_tick, timeline_scene_order, timeline_workspace_rows};
+use workspace_rendering::{draw_workspace, multiline_editor_context_label};
+use writing_challenge::{
+    challenge_draft_path, challenge_footer, challenge_warning_background, list_challenge_drafts,
+    load_challenge_config, parse_challenge_command, read_challenge_draft, remove_challenge_draft,
+    save_challenge_config,
+};
+#[cfg(test)]
+use writing_challenge::{
+    challenge_idle_progress_percent, challenge_warning_bar, remove_last_words,
+    render_challenge_taunt,
+};
+use writing_challenge::{
+    draw_challenge_draft_picker_overlay, draw_challenge_draft_save_overlay,
+    draw_challenge_setup_overlay,
+};
 
 type SceneRow = (SceneId, String, SceneStatus, u32);
 type OutlineScenePlacement = (SceneId, Option<NodeId>, Option<SceneId>, Option<u32>);
@@ -1220,7 +1221,7 @@ struct AppState {
     snippet_chooser: Option<SnippetChooser>,
     special_character_picker: Option<SpecialCharacterPicker>,
     find_replace_state: FindReplaceState,
-    active_challenge: Option<ActiveWritingChallenge>,
+    writing_challenge: WritingChallengeState,
     menu: Option<MenuState>,
     pane_states: PaneStates,
     pane_navigation: PaneNavigationState,
@@ -1428,36 +1429,6 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         editor_focus_mode: state.editor_focus_mode,
         pane_count: state.pane_states.panes().len(),
     }
-}
-
-#[derive(Clone, Debug)]
-struct ActiveWritingChallenge {
-    id: String,
-    buffer_id: String,
-    previous_buffer_id: String,
-    previous_pane_id: u64,
-    previous_pane_title: String,
-    previous_display: EditorDisplay,
-    previous_insertion_format: pane_registry::InlineFormatState,
-    initial_words: u32,
-    target_words: u32,
-    duration_seconds: u32,
-    deadline: Instant,
-    mode: String,
-    last_activity: Instant,
-    kamikaze_idle_seconds: u64,
-    previous_cursor: (usize, usize),
-    previous_scene: Option<SceneId>,
-    previous_selection: Option<(usize, usize)>,
-    previous_workspace: Workspace,
-    grace_pauses_remaining: u8,
-    penalties_applied: u32,
-    deletion_words_per_penalty: u32,
-    words_deleted: u32,
-    pauses_consumed: u32,
-    failure_taunt: String,
-    destination_scene: Option<SceneId>,
-    started_at: i64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -5516,7 +5487,7 @@ impl AppState {
             grammar_provider_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
-            active_challenge: None,
+            writing_challenge: WritingChallengeState::default(),
             menu: None,
             pane_navigation: PaneNavigationState::default(),
             pane_states,
@@ -5882,7 +5853,7 @@ impl AppState {
             let seconds = start.duration_seconds;
             let mode = start.mode;
             let destination_scene = start.destination_scene;
-            if self.active_challenge.is_some() {
+            if self.writing_challenge.is_active() {
                 return Err("finish the current challenge before starting another".into());
             }
             if self.focused_pane_buffer_is_dirty() {
@@ -5941,7 +5912,7 @@ impl AppState {
             }
             let initial_words = 0;
             let now = Instant::now();
-            self.active_challenge = Some(ActiveWritingChallenge {
+            self.writing_challenge.start(ActiveWritingChallenge {
                 id,
                 buffer_id,
                 previous_buffer_id,
@@ -5972,8 +5943,8 @@ impl AppState {
             self.cursor = (0, 0);
             self.editor_selection = None;
             let challenge_buffer_id = self
-                .active_challenge
-                .as_ref()
+                .writing_challenge
+                .active()
                 .map(|challenge| challenge.buffer_id.clone())
                 .ok_or("challenge buffer was not registered")?;
             let challenge_buffer = self
@@ -13668,8 +13639,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Char('d') | KeyCode::Char('D') => {
                     let challenge_id = s
-                        .active_challenge
-                        .as_ref()
+                        .writing_challenge
+                        .active()
                         .ok_or("no active challenge")?
                         .id
                         .clone();
@@ -14674,7 +14645,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         && s.focused_scene_id().is_none()
         && s.focused_content_unit_id().is_none()
         && s.focused_assembly_draft_id().is_none()
-        && s.active_challenge.is_none()
+        && s.writing_challenge.is_idle()
         && !s.focused_pane_is_scratch_buffer()
         && s.pane_buffer_identity(s.focused_pane_id())
             .is_some_and(|identity| matches!(identity, "manuscript-editor" | "empty-editor"))

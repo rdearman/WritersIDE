@@ -181,7 +181,7 @@ fn challenge_completion_counts_its_registered_buffer_not_the_active_facade() {
     state.prompt = "challenge-start 10 60 pressure".into();
     state.command().unwrap();
 
-    let challenge_buffer_id = state.active_challenge.as_ref().unwrap().buffer_id.clone();
+    let challenge_buffer_id = state.writing_challenge.active().unwrap().buffer_id.clone();
     state
         .editor
         .get_buffer_mut(&challenge_buffer_id)

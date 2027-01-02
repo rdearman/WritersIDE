@@ -72,7 +72,7 @@ impl AppState {
             self.message = "Focused document buffer is unavailable".into();
             return;
         };
-        if let Some(challenge) = &mut self.active_challenge {
+        if let Some(challenge) = self.writing_challenge.active_mut() {
             challenge.last_activity = Instant::now();
         }
         if self.editor_selection.is_none() && !self.extra_cursors.is_empty() {
@@ -205,7 +205,7 @@ impl AppState {
         };
         self.kill_ring_state.clear_last_yank();
         self.record_macro_op(story_core::EditMacroOp::Backspace);
-        if let Some(challenge) = &mut self.active_challenge {
+        if let Some(challenge) = self.writing_challenge.active_mut() {
             challenge.last_activity = Instant::now();
         }
         if self.delete_at_all_cursors(true) {
@@ -295,7 +295,7 @@ impl AppState {
         };
         self.kill_ring_state.clear_last_yank();
         self.record_macro_op(story_core::EditMacroOp::DeleteForward);
-        if let Some(challenge) = &mut self.active_challenge {
+        if let Some(challenge) = self.writing_challenge.active_mut() {
             challenge.last_activity = Instant::now();
         }
         if self.delete_at_all_cursors(false) {
@@ -434,12 +434,12 @@ impl AppState {
     pub(crate) fn enter(&mut self) {
         self.kill_ring_state.clear_last_yank();
         self.record_macro_op(story_core::EditMacroOp::Insert("\n".into()));
-        if let Some(challenge) = &mut self.active_challenge {
+        if let Some(challenge) = self.writing_challenge.active_mut() {
             challenge.last_activity = Instant::now();
         }
         self.split_line();
         self.expand_text_before_cursor("enter", "\n", false);
-        if let Some(challenge) = &mut self.active_challenge {
+        if let Some(challenge) = self.writing_challenge.active_mut() {
             challenge.last_activity = Instant::now();
         }
     }
@@ -776,7 +776,7 @@ impl AppState {
         if !was_dirty && is_dirty {
             self.record_tutorial_action("write");
         }
-        if let Some(challenge) = &mut self.active_challenge {
+        if let Some(challenge) = self.writing_challenge.active_mut() {
             challenge.last_activity = Instant::now();
         }
     }

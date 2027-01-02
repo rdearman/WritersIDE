@@ -1525,8 +1525,8 @@ fn terminal_timed_challenge_records_session_and_never_deletes_steady_prose() {
     }
     state.prompt = format!("challenge-start 10 60 steady scene={scene}");
     state.command().unwrap();
-    assert_eq!(state.active_challenge.as_ref().unwrap().mode, "steady");
-    let challenge_buffer_id = state.active_challenge.as_ref().unwrap().buffer_id.clone();
+    assert_eq!(state.writing_challenge.active().unwrap().mode, "steady");
+    let challenge_buffer_id = state.writing_challenge.active().unwrap().buffer_id.clone();
     assert_eq!(
         state.focused_registered_buffer_identity(),
         Some(challenge_buffer_id.as_str())
@@ -1654,7 +1654,7 @@ fn isolated_challenge_draft_is_recoverable_after_project_reopen() {
     state.command().unwrap();
     state.editor.replace_active(vec!["한국어".into()]);
     state.persist_challenge_draft().unwrap();
-    let challenge_id = state.active_challenge.as_ref().unwrap().id.clone();
+    let challenge_id = state.writing_challenge.active().unwrap().id.clone();
     drop(state);
 
     let mut reopened = WriterApp::open_project(&project_path).unwrap();
@@ -1703,7 +1703,7 @@ fn challenge_success_is_recorded_and_early_quit_offers_save_or_discard() {
 
     state.prompt = "challenge-start 100 600 kamikaze".into();
     state.command().unwrap();
-    let quit_id = state.active_challenge.as_ref().unwrap().id.clone();
+    let quit_id = state.writing_challenge.active().unwrap().id.clone();
     let quit = handle(
         &mut state,
         KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
@@ -1741,7 +1741,7 @@ fn challenge_success_is_recorded_and_early_quit_offers_save_or_discard() {
     state.prompt = "challenge-start 100 600 pressure".into();
     state.command().unwrap();
     state.editor[0] = "save this draft".into();
-    let quit_id = state.active_challenge.as_ref().unwrap().id.clone();
+    let quit_id = state.writing_challenge.active().unwrap().id.clone();
     assert!(
         !handle(
             &mut state,
@@ -4461,7 +4461,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         grammar_provider_dialog: None,
         unicode_paste_review: None,
         manuscript_status_settings: None,
-        active_challenge: None,
+        writing_challenge: WritingChallengeState::default(),
         menu: None,
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Outline),
@@ -5446,7 +5446,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         grammar_provider_dialog: None,
         unicode_paste_review: None,
         manuscript_status_settings: None,
-        active_challenge: None,
+        writing_challenge: WritingChallengeState::default(),
         menu: None,
         pane_navigation: PaneNavigationState::default(),
         pane_states: PaneStates::for_workspace(Workspace::Search),

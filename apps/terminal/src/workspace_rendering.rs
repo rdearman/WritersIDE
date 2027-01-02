@@ -747,8 +747,8 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             String::new()
         } else {
             let challenge = s
-                .active_challenge
-                .as_ref()
+                .writing_challenge
+                .active()
                 .map(|challenge| {
                     let policy = s
                         .app
@@ -980,7 +980,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else {
                 actions
             };
-            let challenge_status = s.active_challenge.as_ref().map(|challenge| {
+            let challenge_status = s.writing_challenge.active().map(|challenge| {
                 s.editor
                     .render_data(&challenge.buffer_id, true)
                     .map(|(source, projection)| {
@@ -1010,8 +1010,8 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     String::new()
                 };
                 let warning = s
-                    .active_challenge
-                    .as_ref()
+                    .writing_challenge
+                    .active()
                     .map(|challenge| challenge_warning_background(challenge, Instant::now()))
                     .unwrap_or(Color::Reset);
                 Line::from(vec![
@@ -1028,8 +1028,8 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 Line::from(truncate_display_cells(&actions, available_width))
             };
             let warning_style = s
-                .active_challenge
-                .as_ref()
+                .writing_challenge
+                .active()
                 .map(|challenge| {
                     Style::default().bg(challenge_warning_background(challenge, Instant::now()))
                 })

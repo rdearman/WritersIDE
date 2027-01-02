@@ -986,7 +986,7 @@ impl AppState {
         // A live Write or Die draft is an editable manuscript buffer even
         // though it has no Scene or Content Unit identity. Its canonical
         // semantic formatting still needs the same rendered projection.
-        let challenge_buffer_is_focused = self.active_challenge.is_some();
+        let challenge_buffer_is_focused = self.writing_challenge.is_active();
         self.focused_registered_pane()
             .is_none_or(|pane| pane.continuous_edit.is_none())
             && self.editor_display().rendered_markdown
