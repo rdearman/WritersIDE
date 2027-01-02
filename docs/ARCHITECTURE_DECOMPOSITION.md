@@ -4272,3 +4272,21 @@ preserving the public `WriterApp` API.
 passed. The architecture guard now checks representative methods and report
 path validation remain in their subsystem modules. No full workspace/T4 run
 or human acceptance is claimed. The `story-app` root is now 12,277 lines.
+
+### Compilation and publication boundary
+
+Pipeline input preparation, publication metadata projection, artifact creation,
+source-ID and selection compilation, compile diagnostics, and atomic artifact
+publication/recovery now live in `story-app/src/compilation.rs`. The public
+`WriterApp` methods remain compatible, while the crate root no longer owns the
+large compile/publish implementation block. Shared atomic file-set helpers
+remain at the root because other project use cases consume them. This is a
+cohesive use-case boundary rather than a second application façade.
+
+`CARGO_BUILD_JOBS=1 cargo check -p story-app`,
+`cargo test -p story-app compile_artifact_exposes_portable_markdown_and_source_map`,
+and `cargo test -p story-app compile_publication_journal_rolls_back_after_crash_and_project_relocation`
+passed after extraction. The root now has 11,689 lines and compilation module
+605 lines. The architecture guard checks that representative compile and
+publish entry points remain outside the root. No full workspace/T4 run or human
+acceptance is claimed.

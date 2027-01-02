@@ -273,6 +273,21 @@ def main() -> int:
         errors.append(
             "saved query/search and saved-report use cases must remain in their story-app subsystem modules"
         )
+    compilation = (ROOT / "crates/story-app/src/compilation.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod compilation;" not in story_app_root
+        or "pub fn processing_input(" not in compilation
+        or "pub fn compile_artifact(" not in compilation
+        or "pub fn publish_compile_artifact(" not in compilation
+        or "pub fn processing_input(" in story_app_root
+        or "pub fn compile_artifact(" in story_app_root
+        or "pub fn publish_compile_artifact(" in story_app_root
+    ):
+        errors.append(
+            "compile input, artifact and publication use cases must remain in story-app compilation"
+        )
     writer_app = re.search(
         r"pub\s+struct\s+WriterApp\s*\{(?P<body>.*?)\n\}",
         story_app_root,
