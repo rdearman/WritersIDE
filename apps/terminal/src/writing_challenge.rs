@@ -275,7 +275,7 @@ impl AppState {
             .map(|(id, title, _, _)| (*id, title.clone()))
             .collect();
         self.menu_state.close();
-        self.command_palette = None;
+        self.command_palette_state.close();
         self.challenge_setup = Some(ChallengeSetupDialog {
             target_words: "500".into(),
             duration_minutes: "10".into(),
@@ -302,7 +302,7 @@ impl AppState {
             return Ok(());
         }
         self.menu_state.close();
-        self.command_palette = None;
+        self.command_palette_state.close();
         self.challenge_draft_picker = Some(ChallengeDraftPicker {
             drafts,
             selected: 0,

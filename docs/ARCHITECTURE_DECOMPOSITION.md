@@ -4153,3 +4153,19 @@ its clean-exit wait, then passed on one traced retry. The trace showed its
 Ctrl+Q and required-backup preparation path, but does not establish the cause
 of the first failure; treat it as a timing-sensitive unresolved observation,
 not proof of a product fix. Human acceptance remains outstanding.
+
+### Command palette session ownership
+
+`CommandPaletteState` and its buffer-choice model now reside with the command
+palette workflow. `CommandPaletteSession` owns whether a palette is open and
+provides current/set/close operations. Menu, buffer, project and plugin flows
+request closure through that owner; render and diagnostic projections query
+its active state. Command definitions, alias ranking, shortcuts and dispatch
+remain unchanged. The state inventory now reports 120 root fields, 26 with
+named owner hints and 94 awaiting review; command-palette access has 75
+lexical candidates across 21 modules, including tests.
+
+Verification: terminal compile and the architecture guard passed. The owner
+lifecycle test and four existing command-palette workflow tests passed (5/5
+for the palette-filtered unit run). Full PTY/T4 qualification and human
+acceptance remain outstanding.

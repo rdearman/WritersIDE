@@ -68,7 +68,7 @@ impl AppState {
                 Ok(project) => {
                     self.book_type_dialog = Some(project.book_type);
                     self.menu_state.close();
-                    self.command_palette = None;
+                    self.command_palette_state.close();
                     self.message = "Book Type · ↑/↓ choose · Enter applies · Esc cancels".into();
                 }
                 Err(error) => self.message = format!("Could not read book type: {error}"),
@@ -361,7 +361,7 @@ impl AppState {
             CommandAction::WindowPrefix => {
                 self.pane_navigation.set_prefix_active(true);
                 self.menu_state.close();
-                self.command_palette = None;
+                self.command_palette_state.close();
                 self.message = r"Pane prefix · 1–4 focus · Tab next · Shift+Tab previous · H/V split · G/R resize · X close · M maximise · P layouts · ? help · Esc cancels".into();
             }
             CommandAction::WindowResize(grow) => self.resize_focused_window(grow)?,
@@ -544,7 +544,7 @@ impl AppState {
             CommandAction::ShowWelcome => self.show_welcome()?,
             CommandAction::ResumeTutorial => {
                 self.menu_state.close();
-                self.command_palette = None;
+                self.command_palette_state.close();
                 self.resume_tutorial()?;
             }
             CommandAction::RestartTutorial => self.restart_tutorial()?,
@@ -719,7 +719,7 @@ impl AppState {
         }
         if command_id == "edit.snippet-list" && arguments.is_none() {
             self.dispatch_registered(CommandAction::OpenCommandPalette)?;
-            if let Some(palette) = self.command_palette.as_mut() {
+            if let Some(palette) = self.command_palette_state.current_mut() {
                 palette.query = "snippet".into();
                 palette.selected = 0;
                 palette.exclude_command_id = Some("edit.snippet-list");

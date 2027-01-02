@@ -339,7 +339,7 @@ impl AppState {
         let name_cursor = grapheme_count(&name);
         let path_input = current_dir.display().to_string();
         self.menu_state.close();
-        self.command_palette = None;
+        self.command_palette_state.close();
         self.file_browser = Some(FileBrowserState {
             close_buffer_after_save: None,
             save_buffer_id: matches!(

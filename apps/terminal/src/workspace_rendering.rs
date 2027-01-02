@@ -1155,7 +1155,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.manuscript_status_settings.is_some() {
         draw_manuscript_status_settings_overlay(f, s);
     }
-    if s.command_palette.is_some() {
+    if s.command_palette_state.is_open() {
         draw_command_palette_overlay(f, s);
     }
     if s.recent_project_picker.is_some() {

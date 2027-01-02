@@ -16,7 +16,7 @@ impl AppState {
     pub(super) fn open_buffer_chooser(&mut self) {
         self.open_command_palette(false);
         let choices = self.loaded_buffer_choices();
-        if let Some(palette) = self.command_palette.as_mut() {
+        if let Some(palette) = self.command_palette_state.current_mut() {
             palette.buffer_only = true;
             palette.buffer_choices = choices;
         }

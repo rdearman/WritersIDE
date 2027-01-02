@@ -22,7 +22,7 @@ impl AppState {
     pub(super) fn request_quit(&mut self) {
         self.project_transition.set_discard_project_changes(false);
         self.help_panel = None;
-        self.command_palette = None;
+        self.command_palette_state.close();
         self.recent_project_picker = None;
         self.find_replace_state.close_panel();
         self.menu_state.close();
@@ -389,7 +389,7 @@ impl AppState {
 
     pub(super) fn show_project_close_confirmation(&mut self) {
         self.menu_state.close();
-        self.command_palette = None;
+        self.command_palette_state.close();
         self.help_panel = None;
         self.mode = Some('X');
         self.prompt = if self.project_session.is_temporary() {

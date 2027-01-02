@@ -109,7 +109,7 @@ def main() -> int:
         r"temporary_project|project_persistence_failed|session_revision|scratch_guard|"
         r"scene_move_target|structural_move_target|last_file_browser_directory|"
         r"horizontal_split_ratio|vertical_split_ratio|recent_projects_path|"
-        r"kill_ring|kill_ring_index|last_yank|outline_clipboard|find_panel|active_challenge|menu|prose_move_target|pending_custom_field_definition|"
+        r"kill_ring|kill_ring_index|last_yank|outline_clipboard|find_panel|active_challenge|menu|prose_move_target|pending_custom_field_definition|command_palette|"
         r"pending_replace|multi_replace_preview|replace_preview_target|replace_preview_match)\s*:",
         app_state.group("body"),
         re.MULTILINE,
@@ -168,6 +168,24 @@ def main() -> int:
     ):
         errors.append(
             "CustomMetadataState must own the pending custom-field definition lifecycle"
+        )
+
+    command_palette = (ROOT / "apps/terminal/src/command_palette.rs").read_text(
+        encoding="utf-8"
+    )
+    if not all(
+        item in command_palette
+        for item in (
+            "struct CommandPaletteSession",
+            "fn current(",
+            "fn current_mut(",
+            "fn set(",
+            "fn close(",
+            "fn is_open(",
+        )
+    ):
+        errors.append(
+            "CommandPaletteSession must own palette lifecycle behind typed operations"
         )
 
     challenge_state = (

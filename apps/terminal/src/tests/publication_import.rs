@@ -1698,13 +1698,13 @@ fn compile_configuration_picker_cancels_and_does_not_replace_existing_preset() {
     state
         .dispatch_registered_command_id("command.palette-open")
         .unwrap();
-    state.command_palette.as_mut().unwrap().query = "compile-config".into();
+    state.command_palette_state.current_mut().unwrap().query = "compile-config".into();
     handle(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.command_palette.is_none());
+    assert!(!state.command_palette_state.is_open());
     assert_eq!(
         state.help_panel.as_ref().unwrap().title,
         "Compile Configurations"

@@ -1097,13 +1097,15 @@ fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
     if state.pane_navigation.has_layout_picker() {
         active.push("window-layout-picker");
     }
+    if state.command_palette_state.is_open() {
+        active.push("command_palette");
+    }
     macro_rules! modal {
         ($($field:ident),* $(,)?) => {
             $(if state.$field.is_some() { active.push(stringify!($field)); })*
         };
     }
     modal!(
-        command_palette,
         recent_project_picker,
         series_form,
         scene_open_picker,

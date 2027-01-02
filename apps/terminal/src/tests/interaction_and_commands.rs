@@ -1686,7 +1686,7 @@ fn command_palette_filters_registry_and_dispatches_the_selected_action() {
         KeyEvent::new(KeyCode::Char(':'), KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.command_palette.is_some());
+    assert!(state.command_palette_state.is_open());
 
     for character in "timeline".chars() {
         handle(
@@ -1748,7 +1748,10 @@ fn command_palette_filters_registry_and_dispatches_the_selected_action() {
     );
     assert!(!screen.contains("view.timeline"), "{screen:?}");
     handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
-    assert_eq!(state.command_palette.as_ref().unwrap().query, "Timeline");
+    assert_eq!(
+        state.command_palette_state.current().unwrap().query,
+        "Timeline"
+    );
     for (width, height) in [(20, 6), (40, 10), (80, 24), (93, 36), (142, 60)] {
         let mut resized =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
@@ -1759,10 +1762,10 @@ fn command_palette_filters_registry_and_dispatches_the_selected_action() {
         .dispatch_registered_command_id("help.context")
         .unwrap();
     assert!(state.help_panel.is_some());
-    assert!(state.command_palette.is_some());
+    assert!(state.command_palette_state.is_open());
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
     assert!(state.help_panel.is_none());
-    assert!(state.command_palette.is_some());
+    assert!(state.command_palette_state.is_open());
 
     handle(
         &mut state,
@@ -1770,7 +1773,7 @@ fn command_palette_filters_registry_and_dispatches_the_selected_action() {
     )
     .unwrap();
     assert_eq!(state.workspace, Workspace::Timeline);
-    assert!(state.command_palette.is_none());
+    assert!(!state.command_palette_state.is_open());
 
     state
         .execute_legacy_palette_command("keybinding-set Ctrl+Alt+P command.palette-open")
@@ -1780,7 +1783,7 @@ fn command_palette_filters_registry_and_dispatches_the_selected_action() {
         KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert!(state.command_palette.is_none());
+    assert!(!state.command_palette_state.is_open());
     handle(
         &mut state,
         KeyEvent::new(
@@ -1789,7 +1792,7 @@ fn command_palette_filters_registry_and_dispatches_the_selected_action() {
         ),
     )
     .unwrap();
-    assert!(state.command_palette.is_some());
+    assert!(state.command_palette_state.is_open());
 }
 
 #[test]
@@ -1808,7 +1811,7 @@ fn command_palette_searches_aliases_and_preserves_argument_prompts() {
             .any(|command| command.id == "compile.results")
     );
 
-    state.command_palette = Some(CommandPaletteState {
+    state.command_palette_state.set(CommandPaletteState {
         query: "scene.create".into(),
         selected: 0,
         recent_commands: Vec::new(),
@@ -1822,7 +1825,7 @@ fn command_palette_searches_aliases_and_preserves_argument_prompts() {
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.command_palette.is_none());
+    assert!(!state.command_palette_state.is_open());
     assert_eq!(state.mode, Some('N'));
     assert!(state.prompt.is_empty());
     assert!(state.message.contains("Unplaced"));
@@ -1850,7 +1853,7 @@ fn command_palette_explains_why_a_contextual_action_is_unavailable() {
         .iter()
         .position(|command| command.id == "outline.group")
         .expect("ordinary grouping search should expose the contextual action");
-    state.command_palette = Some(palette);
+    state.command_palette_state.set(palette);
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
     terminal.draw(|frame| draw(frame, &mut state)).unwrap();
     let screen = terminal
@@ -1886,7 +1889,7 @@ fn recent_commands_persist_and_precede_default_palette_suggestions() {
     reopened_state
         .dispatch_registered_command_id("command.palette-open")
         .unwrap();
-    let palette = reopened_state.command_palette.as_ref().unwrap();
+    let palette = reopened_state.command_palette_state.current().unwrap();
     assert_eq!(palette.recent_commands, history);
     let candidates = command_palette_candidates_with_history("", &palette.recent_commands);
     assert_eq!(candidates[0].id, "view.characters");
@@ -4816,7 +4819,7 @@ fn menu_is_flat_and_enter_runs_a_direct_action() {
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
-    assert!(state.command_palette.is_some());
+    assert!(state.command_palette_state.is_open());
 }
 
 #[test]
@@ -6170,7 +6173,7 @@ fn welcome_and_command_search_help_actions_dispatch_through_registry() {
 
     state.help_panel = None;
     state.dispatch_registered_command_id("help.search").unwrap();
-    assert!(state.command_palette.is_some());
+    assert!(state.command_palette_state.is_open());
 }
 
 #[test]

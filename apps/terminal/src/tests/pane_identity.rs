@@ -3894,7 +3894,7 @@ fn switch_view_search_reuses_the_focused_window_and_restores_its_source() {
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
     assert_eq!(state.pane_states.focused_id(), 2);
-    let palette = state.command_palette.as_mut().unwrap();
+    let palette = state.command_palette_state.current_mut().unwrap();
     assert!(palette.view_only);
     palette.query = "reference-timeline".into();
     let candidates = scoped_palette_candidates(palette);
@@ -3902,7 +3902,7 @@ fn switch_view_search_reuses_the_focused_window_and_restores_its_source() {
         .iter()
         .position(|command| command.id == "view.reference-timeline")
         .expect("the timeline reference is searchable");
-    state.command_palette.as_mut().unwrap().selected = timeline_index;
+    state.command_palette_state.current_mut().unwrap().selected = timeline_index;
     handle_command_palette_key(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -4369,7 +4369,7 @@ fn editor_keeps_dirty_document_buffers_when_opening_another_scene() {
         custom_metadata_state: CustomMetadataState::default(),
         tutorial_preferences_path: user_tutorial_preferences_path(),
         tutorial_progress_label: None,
-        command_palette: None,
+        command_palette_state: CommandPaletteSession::default(),
         width: 80,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
@@ -4684,7 +4684,7 @@ fn keyboard_save_is_not_a_quit_or_workspace_command() {
         custom_metadata_state: CustomMetadataState::default(),
         tutorial_preferences_path: user_tutorial_preferences_path(),
         tutorial_progress_label: None,
-        command_palette: None,
+        command_palette_state: CommandPaletteSession::default(),
         width: 80,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
@@ -4858,7 +4858,7 @@ fn revisions_workspace_restores_only_the_selected_changed_hunk() {
         custom_metadata_state: CustomMetadataState::default(),
         tutorial_preferences_path: user_tutorial_preferences_path(),
         tutorial_progress_label: None,
-        command_palette: None,
+        command_palette_state: CommandPaletteSession::default(),
         width: 100,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
@@ -5186,7 +5186,7 @@ fn project_search_routes_each_story_entity_to_its_record_workspace() {
         custom_metadata_state: CustomMetadataState::default(),
         tutorial_preferences_path: user_tutorial_preferences_path(),
         tutorial_progress_label: None,
-        command_palette: None,
+        command_palette_state: CommandPaletteSession::default(),
         width: 80,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),

@@ -53,8 +53,8 @@ fn select_series_menu_action(
         state.menu_state.set_selected(search);
         state.handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))?;
         let palette = state
-            .command_palette
-            .as_mut()
+            .command_palette_state
+            .current_mut()
             .ok_or("command search did not open")?;
         palette.query = command_id.into();
         let candidates =

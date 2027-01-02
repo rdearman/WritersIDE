@@ -304,7 +304,7 @@ fn command_palette_shortcut_works_in_a_blank_editor_and_colon_remains_text() {
         KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert!(state.command_palette.is_some());
+    assert!(state.command_palette_state.is_open());
     assert!(state.editor.iter().all(String::is_empty));
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
 
@@ -316,7 +316,7 @@ fn command_palette_shortcut_works_in_a_blank_editor_and_colon_remains_text() {
         KeyEvent::new(KeyCode::Char(':'), KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.command_palette.is_none());
+    assert!(!state.command_palette_state.is_open());
     assert_eq!(state.editor.join("\n"), ":");
     assert!(state.editor.dirty);
 }
@@ -1315,7 +1315,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         custom_metadata_state: CustomMetadataState::default(),
         tutorial_preferences_path: user_tutorial_preferences_path(),
         tutorial_progress_label: None,
-        command_palette: None,
+        command_palette_state: CommandPaletteSession::default(),
         width: 80,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
@@ -3170,8 +3170,8 @@ fn scene_planning_editor_is_reachable_from_search_all_commands_without_arguments
         .position(|row| *row == OutlineRow::Scene(scene))
         .unwrap();
     state.open_command_palette(false);
-    state.command_palette.as_mut().unwrap().query = "Edit Metadata".into();
-    state.command_palette.as_mut().unwrap().selected = 0;
+    state.command_palette_state.current_mut().unwrap().query = "Edit Metadata".into();
+    state.command_palette_state.current_mut().unwrap().selected = 0;
     handle_command_palette_key(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -4396,7 +4396,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         custom_metadata_state: CustomMetadataState::default(),
         tutorial_preferences_path: user_tutorial_preferences_path(),
         tutorial_progress_label: None,
-        command_palette: None,
+        command_palette_state: CommandPaletteSession::default(),
         width: 80,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
@@ -4551,7 +4551,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         custom_metadata_state: CustomMetadataState::default(),
         tutorial_preferences_path: user_tutorial_preferences_path(),
         tutorial_progress_label: None,
-        command_palette: None,
+        command_palette_state: CommandPaletteSession::default(),
         width: 80,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
@@ -4810,7 +4810,7 @@ fn insert_menu_offers_a_snippet_chooser_and_moves_configuration_to_tools() {
     state
         .dispatch_registered_command_id("edit.snippet-list")
         .unwrap();
-    let palette = state.command_palette.as_ref().unwrap();
+    let palette = state.command_palette_state.current().unwrap();
     assert_eq!(palette.query, "snippet");
     assert!(
         palette
@@ -6107,8 +6107,8 @@ fn view_menu_keeps_switch_view_available_outside_the_editor() {
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
-    assert!(state.command_palette.as_ref().unwrap().view_only);
-    let view_candidates = scoped_palette_candidates(state.command_palette.as_ref().unwrap())
+    assert!(state.command_palette_state.current().unwrap().view_only);
+    let view_candidates = scoped_palette_candidates(state.command_palette_state.current().unwrap())
         .into_iter()
         .map(|command| command.id)
         .collect::<BTreeSet<_>>();
@@ -6128,13 +6128,13 @@ fn view_menu_keeps_switch_view_available_outside_the_editor() {
             assert_eq!(reference.action, CommandAction::OpenCharacterReference);
         }
     }
-    state.command_palette.as_mut().unwrap().query = "Outline".into();
-    let palette = state.command_palette.as_ref().unwrap();
+    state.command_palette_state.current_mut().unwrap().query = "Outline".into();
+    let palette = state.command_palette_state.current().unwrap();
     let outline = scoped_palette_candidates(palette)
         .iter()
         .position(|command| command.id == "view.outline")
         .unwrap();
-    state.command_palette.as_mut().unwrap().selected = outline;
+    state.command_palette_state.current_mut().unwrap().selected = outline;
     handle_command_palette_key(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),

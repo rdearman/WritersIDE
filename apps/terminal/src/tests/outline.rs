@@ -6402,7 +6402,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         custom_metadata_state: CustomMetadataState::default(),
         tutorial_preferences_path: user_tutorial_preferences_path(),
         tutorial_progress_label: None,
-        command_palette: None,
+        command_palette_state: CommandPaletteSession::default(),
         width: 80,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),

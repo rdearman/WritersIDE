@@ -11,7 +11,7 @@ pub(super) fn context_help_panel(state: &AppState) -> HelpPanel {
         "Active dialogue".to_owned()
     } else if state.file_browser.is_some() {
         "File Browser".to_owned()
-    } else if state.command_palette.is_some() {
+    } else if state.command_palette_state.is_open() {
         "Command Palette".to_owned()
     } else if state.snippet_chooser.is_some() {
         "Insert Snippet".to_owned()
@@ -121,7 +121,7 @@ pub(super) fn context_help_panel(state: &AppState) -> HelpPanel {
             "Available actions are listed in the current workspace and Help menus".to_owned(),
         );
     }
-    if state.command_palette.is_some() {
+    if state.command_palette_state.is_open() {
         lines.push(
             "Command Palette: type to search actions and descriptions · ↑/↓ select · Enter run · Tab prepare arguments · Esc close".to_owned(),
         );

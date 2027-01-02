@@ -208,7 +208,7 @@ pub(super) fn truncate_display_cells(text: &str, max_width: usize) -> String {
 }
 
 pub(super) fn draw_command_palette_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(palette) = s.command_palette.as_ref() else {
+    let Some(palette) = s.command_palette_state.current() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());

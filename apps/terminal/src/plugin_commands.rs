@@ -112,7 +112,7 @@ impl AppState {
         &mut self,
         choice: PluginCommandChoice,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        self.command_palette = None;
+        self.command_palette_state.close();
         self.plugin_command_choices = vec![choice.clone()];
         self.help_panel = Some(HelpPanel {
             title: "Plugin Commands".into(),

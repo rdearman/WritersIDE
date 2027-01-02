@@ -413,7 +413,10 @@ use character_workspace_projection::{
 use character_workspace_projection::{
     character_workspace_detail_for_pane, relationship_matrix_pair_indices,
 };
-use command_palette::{command_palette_invocation, handle_command_palette_key};
+use command_palette::{
+    BufferChoice, CommandPaletteSession, CommandPaletteState, command_palette_invocation,
+    handle_command_palette_key,
+};
 use command_registry::{
     CommandAction, CommandSpec, MENU_CATEGORIES, MENU_CATEGORY_COMMAND_IDS, MENU_COMMON_COMMANDS,
     NAVIGATE_MENU_INDEX, OUTLINE_MENU_INDEX, PLUGIN_MENU_INDEX, RESEARCH_MENU_INDEX,
@@ -1149,7 +1152,7 @@ struct AppState {
     custom_metadata_state: CustomMetadataState,
     tutorial_preferences_path: PathBuf,
     tutorial_progress_label: Option<String>,
-    command_palette: Option<CommandPaletteState>,
+    command_palette_state: CommandPaletteSession,
     width: usize,
     editor_focus_mode: bool,
     pane_layout_state: PaneLayoutState,
@@ -1394,7 +1397,7 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         workspace: state.workspace,
         menu: state.menu_state.current().map(|menu| menu.top),
         help_title: state.help_panel.as_ref().map(|panel| panel.title.clone()),
-        command_palette: state.command_palette.is_some(),
+        command_palette: state.command_palette_state.is_open(),
         recent_projects: state.recent_project_picker.is_some(),
         file_browser: state.file_browser.is_some(),
         series_form: state.series_form.is_some(),
@@ -2080,27 +2083,6 @@ fn welcome_panel(has_progress: bool) -> HelpPanel {
         lines,
         scroll: 0,
     }
-}
-
-#[derive(Clone, Debug)]
-struct CommandPaletteState {
-    query: String,
-    selected: usize,
-    recent_commands: Vec<String>,
-    exclude_command_id: Option<&'static str>,
-    view_only: bool,
-    buffer_only: bool,
-    buffer_choices: Vec<BufferChoice>,
-}
-
-#[derive(Clone, Debug)]
-struct BufferChoice {
-    id: String,
-    title: String,
-    kind: &'static str,
-    dirty: bool,
-    visible_panes: usize,
-    focused: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -2796,7 +2778,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         return Some(menu);
     }
     let modal_is_open = state.mode.is_some()
-        || state.command_palette.is_some()
+        || state.command_palette_state.is_open()
         || state.menu_state.is_open()
         || state.find_replace_state.is_open()
         || state.keybinding_manager.is_some()
@@ -5382,7 +5364,7 @@ impl AppState {
                     };
                     format!("Tutorial {}/{}", progress.step + 1, total)
                 }),
-            command_palette: None,
+            command_palette_state: CommandPaletteSession::default(),
             width: 80,
             editor_focus_mode: true,
             pane_layout_state: PaneLayoutState::default(),
@@ -10581,7 +10563,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         && s.menu_state.is_closed()
         && s.mode.is_none()
         && s.help_panel.is_none()
-        && s.command_palette.is_none()
+        && !s.command_palette_state.is_open()
         && s.keybinding_manager.is_none()
         && s.find_replace_state.is_closed()
         && !s.focused_registered_pane().is_some_and(|pane| {
@@ -12239,7 +12221,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         s.handle_special_character_picker_key(k);
         return Ok(false);
     }
-    if s.command_palette.is_some() {
+    if s.command_palette_state.is_open() {
         handle_command_palette_key(s, k)?;
         return Ok(false);
     }

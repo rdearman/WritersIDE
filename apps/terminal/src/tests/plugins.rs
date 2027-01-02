@@ -437,7 +437,7 @@ reason = "Read the selected passage to count its words"
         ["greet"]
     );
     state.open_command_palette(false);
-    state.command_palette.as_mut().unwrap().query = "Example Words Greet".into();
+    state.command_palette_state.current_mut().unwrap().query = "Example Words Greet".into();
     handle_command_palette_key(
         &mut state,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),

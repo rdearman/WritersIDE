@@ -1265,7 +1265,7 @@ impl AppState {
 impl AppState {
     pub(super) fn toggle_menu(&mut self) {
         self.pending_command_sequence = None;
-        self.command_palette = None;
+        self.command_palette_state.close();
         self.recent_project_picker = None;
         if self.menu_state.take().is_some() {
             self.message = "Menu closed; editor focus restored".into();
@@ -1312,7 +1312,7 @@ impl AppState {
         recent_commands.truncate(12);
         match save_command_history(self.app.project_root(), &recent_commands) {
             Ok(()) => {
-                if let Some(palette) = self.command_palette.as_mut() {
+                if let Some(palette) = self.command_palette_state.current_mut() {
                     palette.recent_commands.clone_from(&recent_commands);
                 }
             }
@@ -1437,7 +1437,7 @@ impl AppState {
                 Vec::new()
             }
         };
-        self.command_palette = Some(CommandPaletteState {
+        self.command_palette_state.set(CommandPaletteState {
             query: String::new(),
             selected: 0,
             recent_commands,

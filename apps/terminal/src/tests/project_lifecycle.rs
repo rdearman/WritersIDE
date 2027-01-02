@@ -796,7 +796,7 @@ fn command_palette_dispatches_new_project_through_the_same_browser() {
     let root = tempfile::tempdir().unwrap();
     let app = WriterApp::create_project(root.path().join("Current"), "Current").unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.command_palette = Some(CommandPaletteState {
+    state.command_palette_state.set(CommandPaletteState {
         query: "New Project".into(),
         selected: 0,
         recent_commands: Vec::new(),
@@ -811,7 +811,7 @@ fn command_palette_dispatches_new_project_through_the_same_browser() {
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     )
     .unwrap();
-    assert!(state.command_palette.is_none());
+    assert!(!state.command_palette_state.is_open());
     assert!(state.file_browser.is_some());
 }
 
@@ -4383,7 +4383,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         custom_metadata_state: CustomMetadataState::default(),
         tutorial_preferences_path: user_tutorial_preferences_path(),
         tutorial_progress_label: None,
-        command_palette: None,
+        command_palette_state: CommandPaletteSession::default(),
         width: 80,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
@@ -5375,7 +5375,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         custom_metadata_state: CustomMetadataState::default(),
         tutorial_preferences_path: user_tutorial_preferences_path(),
         tutorial_progress_label: None,
-        command_palette: None,
+        command_palette_state: CommandPaletteSession::default(),
         width: 80,
         editor_focus_mode: false,
         writing_activity: WritingActivityState::default(),
