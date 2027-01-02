@@ -4973,3 +4973,13 @@ validation, conflict-aware commit and reopen) now live in
 `ProjectStore` API and shared text-hash/durable-write helpers. Mixed-scene
 assembly draft persistence and external-conflict preservation passed focused
 regression after extraction.
+
+### Story-app publication file transactions
+
+Compile output hashing, path safety, atomic project-file writes, multi-file
+publication journaling, rollback and recovery now live in
+`story-app/src/publication_files.rs`. Compilation, profile, report, chronology,
+and export services reuse this shared transaction implementation through
+explicit crate-local exports. Journal rollback/cleanup and artifact source-map
+regressions passed after extraction. The `WriterApp` compile service remains a
+caller; file publication mechanics no longer reside in the crate root.

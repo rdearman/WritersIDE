@@ -335,6 +335,22 @@ def main() -> int:
             "publication-profile scene selection belongs with publication assembly services"
         )
 
+    publication_files = (ROOT / "crates/story-app/src/publication_files.rs").read_text(
+        encoding="utf-8"
+    )
+    story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(encoding="utf-8")
+    if (
+        "mod publication_files;" not in story_app_root
+        or "fn publish_compile_file_set_with_failpoint(" not in publication_files
+        or "fn recover_compile_file_set(" not in publication_files
+        or "fn write_project_file_atomically(" not in publication_files
+        or "fn publish_compile_file_set_with_failpoint(" in story_app_root
+        or "fn recover_compile_file_set(" in story_app_root
+    ):
+        errors.append(
+            "durable publication file transaction and recovery belong in story-app publication_files.rs"
+        )
+
     storage_root = (ROOT / "crates/story-storage/src/lib.rs").read_text(
         encoding="utf-8"
     )
