@@ -362,6 +362,53 @@ def main() -> int:
         errors.append(
             "character records and directional relationship persistence belong in the character storage module"
         )
+    story_events_storage = (ROOT / "crates/story-storage/src/story_events.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod story_events;" not in storage_root
+        or "pub fn add_story_event(" not in story_events_storage
+        or "pub fn set_event_relationships(" not in story_events_storage
+        or "pub fn add_location_incompatibility_rule(" not in story_events_storage
+        or "pub fn add_story_event(" in storage_root
+        or "pub fn set_event_relationships(" in storage_root
+    ):
+        errors.append(
+            "story chronology, relationships, and continuity rules belong in story_events.rs"
+        )
+    story_links_storage = (ROOT / "crates/story-storage/src/story_links.rs").read_text(
+        encoding="utf-8"
+    )
+    personal_comments_storage = (ROOT / "crates/story-storage/src/personal_comments.rs").read_text(
+        encoding="utf-8"
+    )
+    story_bible_storage = (ROOT / "crates/story-storage/src/story_bible.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod story_links;" not in storage_root
+        or "pub fn create_story_link(" not in story_links_storage
+        or "pub fn expand_document_inclusions(" not in story_links_storage
+        or "fn read_story_link(" not in story_links_storage
+        or "pub fn create_story_link(" in storage_root
+    ):
+        errors.append("story link persistence and transclusion belong in story_links.rs")
+    if (
+        "mod personal_comments;" not in storage_root
+        or "pub fn create_personal_comment(" not in personal_comments_storage
+        or "pub fn list_scene_comments(" not in personal_comments_storage
+        or "pub fn create_personal_comment(" in storage_root
+    ):
+        errors.append("anchored personal comment persistence belongs in personal_comments.rs")
+    if (
+        "mod story_bible;" not in storage_root
+        or "pub fn save_story_bible_template(" not in story_bible_storage
+        or "pub fn save_story_bible_profile(" not in story_bible_storage
+        or "fn validate_story_bible_values(" not in story_bible_storage
+        or "pub fn save_story_bible_template(" in storage_root
+    ):
+        errors.append("Story Bible templates and profiles belong in story_bible.rs")
+
     reading_storage = (ROOT / "crates/story-storage/src/reading_library.rs").read_text(
         encoding="utf-8"
     )

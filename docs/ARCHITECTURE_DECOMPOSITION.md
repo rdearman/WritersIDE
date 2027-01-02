@@ -4938,3 +4938,21 @@ transaction and validation semantics are preserved. Focused tests passed for
 interval-boundary migration/persistence, typed event associations, dependency
 cycle protection, and continuity-rule persistence. This is a storage
 responsibility extraction; event/query coordination remains in `story-app`.
+
+### Story links and anchored comments storage
+
+Story-link validation, identity decoding, backlink/outgoing/broken-link queries,
+and transclusion expansion now live in `story-storage/src/story_links.rs`.
+Passage-anchored personal comment creation and state/list operations live in
+`story-storage/src/personal_comments.rs`. Existing passage-anchor storage
+remains in its anchor subsystem. Focused integrity tests passed for link cycles,
+reanchoring, transclusion, and comment-orphan reporting.
+
+### Story Bible persistence
+
+Narrative-object listing/creation and Story Bible template/profile persistence,
+validation, identity checks and reference validation now live in
+`story-storage/src/story_bible.rs`. Atomic file writes continue to use the
+existing shared durability helpers and profile references still validate
+against the project database. The typed template/profile persistence test
+passed after extraction.

@@ -28,6 +28,9 @@ mod reading_library;
 mod research;
 mod scene_history;
 mod story_events;
+mod story_links;
+mod personal_comments;
+mod story_bible;
 mod structural_conversion;
 mod writing_progress;
 use writing_progress::{
@@ -10175,208 +10178,25 @@ impl ProjectStore {
         tx.commit()?;
         Ok(())
     }
-    pub fn create_story_object(&mut self, name: &str, description: &str) -> Result<StoryObjectId> {
-        if name.trim().is_empty() {
-            return Err(StorageError::Invalid("object name cannot be empty".into()));
-        }
-        let id = StoryObjectId::new();
-        self.conn.execute(
-            "INSERT INTO story_object(id,name,description) VALUES(?1,?2,?3)",
-            params![id.to_string(), name.trim(), description],
-        )?;
-        Ok(id)
-    }
 
-    fn story_bible_template_path(&self, id: StoryBibleTemplateId) -> Result<PathBuf> {
-        self.safe_path(
-            &Path::new("templates")
-                .join("story-bible")
-                .join(format!("{id}.toml")),
-        )
-    }
 
-    pub fn save_story_bible_template(&self, template: &StoryBibleTemplate) -> Result<()> {
-        validate_story_bible_template(template)?;
-        let target = self.story_bible_template_path(template.id)?;
-        fs::create_dir_all(target.parent().unwrap())?;
-        let temporary = target.with_extension(format!("{}.tmp", Uuid::new_v4()));
-        let bytes = toml::to_string_pretty(template)
-            .map_err(|error| StorageError::Invalid(error.to_string()))?;
-        write_synced(&temporary, bytes.as_bytes())?;
-        fs::rename(&temporary, &target)?;
-        sync_dir(target.parent().unwrap())?;
-        Ok(())
-    }
 
-    pub fn load_story_bible_template(
-        &self,
-        id: StoryBibleTemplateId,
-    ) -> Result<StoryBibleTemplate> {
-        let path = self.story_bible_template_path(id)?;
-        let text = fs::read_to_string(path)?;
-        let template: StoryBibleTemplate = toml::from_str(&text).map_err(|error| {
-            StorageError::Invalid(format!("invalid Story Bible template {id}: {error}"))
-        })?;
-        if template.id != id {
-            return Err(StorageError::Config(
-                "Story Bible template filename and stable identity disagree".into(),
-            ));
-        }
-        validate_story_bible_template(&template)?;
-        Ok(template)
-    }
 
-    pub fn list_story_bible_templates(&self) -> Result<Vec<StoryBibleTemplate>> {
-        let directory = self.safe_path(Path::new("templates").join("story-bible").as_path())?;
-        if !directory.exists() {
-            return Ok(Vec::new());
-        }
-        let mut templates = Vec::new();
-        for entry in fs::read_dir(directory)? {
-            let entry = entry?;
-            if entry
-                .path()
-                .extension()
-                .is_some_and(|extension| extension == "toml")
-            {
-                let id = StoryBibleTemplateId(
-                    Uuid::parse_str(
-                        entry
-                            .path()
-                            .file_stem()
-                            .and_then(|name| name.to_str())
-                            .unwrap_or_default(),
-                    )
-                    .map_err(|error| {
-                        StorageError::Invalid(format!(
-                            "invalid Story Bible template file name: {error}"
-                        ))
-                    })?,
-                );
-                templates.push(self.load_story_bible_template(id)?);
-            }
-        }
-        templates.sort_by(|first, second| {
-            first
-                .name
-                .to_lowercase()
-                .cmp(&second.name.to_lowercase())
-                .then(first.id.cmp(&second.id))
-        });
-        Ok(templates)
-    }
 
-    fn story_bible_profile_path(
-        &self,
-        kind: StoryBibleEntityKind,
-        entity_id: &str,
-    ) -> Result<PathBuf> {
-        let entity = Uuid::parse_str(entity_id).map_err(|error| {
-            StorageError::Invalid(format!("invalid story-bible entity ID: {error}"))
-        })?;
-        self.safe_path(
-            &Path::new(".writers-ide")
-                .join("story-bible-profiles")
-                .join(format!("{}-{entity}.json", kind.as_str())),
-        )
-    }
 
-    pub fn save_story_bible_profile(&mut self, profile: &StoryBibleProfile) -> Result<()> {
-        self.validate_story_bible_entity(profile.entity_kind, &profile.entity_id)?;
-        let template = self.load_story_bible_template(profile.template_id)?;
-        if template.entity_kind != profile.entity_kind {
-            return Err(StorageError::Invalid(
-                "profile entity kind does not match its template".into(),
-            ));
-        }
-        validate_story_bible_values(&template, &profile.values)?;
-        self.validate_story_bible_profile_references(&template, &profile.values)?;
-        let path = self.story_bible_profile_path(profile.entity_kind, &profile.entity_id)?;
-        fs::create_dir_all(path.parent().unwrap())?;
-        let temporary = path.with_extension(format!("{}.tmp", Uuid::new_v4()));
-        let bytes = serde_json::to_vec_pretty(profile)
-            .map_err(|error| StorageError::Invalid(error.to_string()))?;
-        write_synced(&temporary, &bytes)?;
-        fs::rename(&temporary, &path)?;
-        sync_dir(path.parent().unwrap())?;
-        Ok(())
-    }
 
-    pub fn load_story_bible_profile(
-        &self,
-        kind: StoryBibleEntityKind,
-        entity_id: &str,
-    ) -> Result<StoryBibleProfile> {
-        self.validate_story_bible_entity(kind, entity_id)?;
-        let path = self.story_bible_profile_path(kind, entity_id)?;
-        let bytes = fs::read(path)?;
-        let profile: StoryBibleProfile = serde_json::from_slice(&bytes).map_err(|error| {
-            StorageError::Invalid(format!("invalid Story Bible profile: {error}"))
-        })?;
-        if profile.entity_kind != kind || profile.entity_id != entity_id {
-            return Err(StorageError::Config(
-                "Story Bible profile identity mismatch".into(),
-            ));
-        }
-        let template = self.load_story_bible_template(profile.template_id)?;
-        if template.entity_kind != kind {
-            return Err(StorageError::Invalid(
-                "profile entity kind does not match its template".into(),
-            ));
-        }
-        validate_story_bible_values(&template, &profile.values)?;
-        self.validate_story_bible_profile_references(&template, &profile.values)?;
-        Ok(profile)
-    }
 
-    fn validate_story_bible_profile_references(
-        &self,
-        template: &StoryBibleTemplate,
-        values: &std::collections::BTreeMap<String, StoryBibleFieldValue>,
-    ) -> Result<()> {
-        for (field_id, value) in values {
-            let Some(field) = template.fields.iter().find(|field| field.id == *field_id) else {
-                continue;
-            };
-            if !matches!(
-                field.field_type,
-                StoryBibleFieldType::EntityRef | StoryBibleFieldType::EntityRefs
-            ) {
-                continue;
-            }
-            let targets: Vec<&str> = match value {
-                StoryBibleFieldValue::EntityRef(id) => vec![id],
-                StoryBibleFieldValue::EntityRefs(ids) => ids.iter().map(String::as_str).collect(),
-                _ => Vec::new(),
-            };
-            let kind = field.reference_kind.ok_or_else(|| {
-                StorageError::Invalid("reference field has no target kind".into())
-            })?;
-            for target in targets {
-                self.validate_story_bible_entity(kind, target)?;
-            }
-        }
-        Ok(())
-    }
 
-    fn validate_story_bible_entity(&self, kind: StoryBibleEntityKind, id: &str) -> Result<()> {
-        let table = match kind {
-            StoryBibleEntityKind::Character => "character",
-            StoryBibleEntityKind::Location => "location",
-            StoryBibleEntityKind::Object => "story_object",
-            StoryBibleEntityKind::Plotline => "plotline",
-            StoryBibleEntityKind::Event => "story_event",
-        };
-        let exists: bool = self.conn.query_row(
-            &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id=?1)"),
-            [id],
-            |row| row.get(0),
-        )?;
-        if !exists {
-            return Err(StorageError::NotFound(format!("{} {id}", kind.as_str())));
-        }
-        Ok(())
-    }
+
+
+
+
+
+
+
+
+
+
 
     pub fn create_planning_board(&mut self, title: &str) -> Result<PlanningBoardId> {
         if title.trim().is_empty() {
@@ -10970,34 +10790,7 @@ impl ProjectStore {
         Ok(())
     }
 
-    pub fn list_story_objects(&self) -> Result<Vec<StoryObjectRecord>> {
-        let mut query = self.conn.prepare(
-            "SELECT id,name,description FROM story_object ORDER BY name COLLATE NOCASE,id",
-        )?;
-        let rows = query.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })?;
-        rows.map(|row| {
-            let (id, name, description) = row?;
-            Ok(StoryObjectRecord {
-                id: StoryObjectId(Uuid::parse_str(&id).map_err(|error| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        0,
-                        rusqlite::types::Type::Text,
-                        Box::new(error),
-                    )
-                })?),
-                name,
-                description,
-            })
-        })
-        .collect::<std::result::Result<Vec<_>, rusqlite::Error>>()
-        .map_err(StorageError::from)
-    }
+
 
     pub fn list_scene_mentions(&self, scene: SceneId) -> Result<Vec<DetectedMentionRecord>> {
         let mut query = self.conn.prepare(
@@ -11916,54 +11709,8 @@ impl ProjectStore {
 
 
 
-    pub fn create_story_link(&mut self, link: &StoryLink) -> Result<()> {
-        for endpoint in [link.source, link.target] {
-            if let EntityRef::Structural(id) = endpoint {
-                let exists: bool = self.conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND archived=0)",
-                    [id.to_string()],
-                    |row| row.get(0),
-                )?;
-                if !exists {
-                    return Err(StorageError::NotFound(id.to_string()));
-                }
-            }
-        }
-        if matches!(link.kind, LinkKind::Includes | LinkKind::Transcludes)
-            && (!matches!(
-                link.source,
-                EntityRef::Scene(_) | EntityRef::Research(_) | EntityRef::Reading(_)
-            ) || !matches!(
-                link.target,
-                EntityRef::Scene(_) | EntityRef::Research(_) | EntityRef::Reading(_)
-            ))
-        {
-            return Err(StorageError::Invalid(
-                "inclusion links require document endpoints".into(),
-            ));
-        }
-        if link.source_anchor.is_some() && !matches!(link.source, EntityRef::Scene(_)) {
-            return Err(StorageError::Invalid(
-                "passage anchors can only belong to scenes".into(),
-            ));
-        }
-        if link.target_anchor.is_some() && !matches!(link.target, EntityRef::Scene(_)) {
-            return Err(StorageError::Invalid(
-                "passage anchors can only belong to scenes".into(),
-            ));
-        }
-        self.conn.execute("INSERT INTO story_link(id,source_kind,source_id,source_anchor_id,target_kind,target_id,target_anchor_id,link_kind,label,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)", params![link.id.to_string(),link.source.kind(),link.source.id(),link.source_anchor.map(|x|x.to_string()),link.target.kind(),link.target.id(),link.target_anchor.map(|x|x.to_string()),link.kind.as_str(),link.label,now()])?;
-        Ok(())
-    }
-    pub fn delete_story_link(&mut self, id: LinkId) -> Result<()> {
-        let changed = self
-            .conn
-            .execute("DELETE FROM story_link WHERE id=?1", [id.to_string()])?;
-        if changed == 0 {
-            return Err(StorageError::NotFound(id.to_string()));
-        }
-        Ok(())
-    }
+
+
 
 
 
@@ -12324,255 +12071,16 @@ impl ProjectStore {
         .collect::<std::result::Result<Vec<_>, _>>()
         .map_err(StorageError::from)
     }
-    pub fn expand_document_inclusions(&self, root: EntityRef) -> Result<Vec<TranscludedPassage>> {
-        fn visit(
-            store: &ProjectStore,
-            entity: EntityRef,
-            depth: usize,
-            seen: &mut std::collections::BTreeSet<(String, String)>,
-            output: &mut Vec<TranscludedPassage>,
-        ) -> Result<()> {
-            let key = (entity.kind().to_owned(), entity.id());
-            if !seen.insert(key.clone()) {
-                return Err(StorageError::Invalid(
-                    "transclusion cycle encountered during rendering".into(),
-                ));
-            }
-            let text = match entity {
-                EntityRef::Scene(scene) => store.load_text(scene)?.0,
-                EntityRef::Research(research) => store.load_research_text(research)?,
-                EntityRef::Reading(reading) => store.get_reading_document(reading)?.extracted_text,
-                _ => {
-                    return Err(StorageError::Invalid(
-                        "inclusion target is not a text document".into(),
-                    ));
-                }
-            };
-            output.push(TranscludedPassage {
-                source: entity,
-                text,
-                depth,
-            });
-            let mut q=store.conn.prepare("SELECT target_kind,target_id FROM story_link WHERE source_kind=?1 AND source_id=?2 AND link_kind IN('transcludes','includes') ORDER BY created_at,id")?;
-            let targets = q
-                .query_map(params![entity.kind(), entity.id()], |r| {
-                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-                })?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            for (kind, target) in targets {
-                let uuid =
-                    Uuid::parse_str(&target).map_err(|e| StorageError::Invalid(e.to_string()))?;
-                let entity = match kind.as_str() {
-                    "scene" => EntityRef::Scene(SceneId(uuid)),
-                    "research" => EntityRef::Research(ResearchId(uuid)),
-                    "reading" => EntityRef::Reading(ReadingId(uuid)),
-                    _ => {
-                        return Err(StorageError::Invalid(format!(
-                            "unsupported inclusion document kind: {kind}"
-                        )));
-                    }
-                };
-                visit(store, entity, depth + 1, seen, output)?;
-            }
-            seen.remove(&key);
-            Ok(())
-        }
-        let mut result = Vec::new();
-        visit(
-            self,
-            root,
-            0,
-            &mut std::collections::BTreeSet::new(),
-            &mut result,
-        )?;
-        Ok(result)
-    }
-    pub fn expand_scene_transclusions(&self, root: SceneId) -> Result<Vec<TranscludedPassage>> {
-        self.expand_document_inclusions(EntityRef::Scene(root))
-    }
-    pub fn backlinks(&self, target: EntityRef) -> Result<Vec<StoryLink>> {
-        let mut q = self.conn.prepare("SELECT id,source_kind,source_id,source_anchor_id,target_kind,target_id,target_anchor_id,link_kind,label FROM story_link WHERE target_kind=?1 AND target_id=?2 ORDER BY created_at,id")?;
-        let rows = q.query_map(params![target.kind(), target.id()], read_story_link)?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(StorageError::from)
-    }
-    pub fn create_personal_comment(
-        &mut self,
-        scene: SceneId,
-        start: u64,
-        end: u64,
-        quote: &str,
-        body: &str,
-    ) -> Result<PersonalCommentId> {
-        if body.trim().is_empty() {
-            return Err(StorageError::Invalid("comment text cannot be empty".into()));
-        }
-        let (text, hash) = self.load_text(scene)?;
-        let start_usize = usize::try_from(start)
-            .map_err(|_| StorageError::Invalid("comment offset overflow".into()))?;
-        let end_usize = usize::try_from(end)
-            .map_err(|_| StorageError::Invalid("comment offset overflow".into()))?;
-        if quote.is_empty()
-            || start_usize > end_usize
-            || end_usize > text.len()
-            || !text.is_char_boundary(start_usize)
-            || !text.is_char_boundary(end_usize)
-            || text.get(start_usize..end_usize) != Some(quote)
-        {
-            return Err(StorageError::Invalid(
-                "comment offsets must select the supplied UTF-8 passage".into(),
-            ));
-        }
-        let prefix = &text[..start_usize];
-        let suffix = &text[end_usize..];
-        let prefix = prefix
-            .chars()
-            .rev()
-            .take(32)
-            .collect::<String>()
-            .chars()
-            .rev()
-            .collect::<String>();
-        let suffix = suffix.chars().take(32).collect::<String>();
-        let anchor_id = AnchorId::new();
-        let comment_id = PersonalCommentId::new();
-        let transaction =
-            ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-        transaction.execute(
-            "INSERT INTO passage_anchor(id,scene_id,start_byte,end_byte,quote,prefix_context,suffix_context,source_sha256,state,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'current',?9,?9)",
-            params![anchor_id.to_string(), scene.to_string(), start, end, quote, prefix, suffix, hash, now()],
-        )?;
-        transaction.execute(
-            "INSERT INTO personal_comment(id,scene_id,anchor_id,body,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?5)",
-            params![comment_id.to_string(), scene.to_string(), anchor_id.to_string(), body.trim(), now()],
-        )?;
-        transaction.commit()?;
-        Ok(comment_id)
-    }
 
-    pub fn list_scene_comments(&self, scene: SceneId) -> Result<Vec<PersonalCommentRecord>> {
-        let mut query = self.conn.prepare(
-            "SELECT c.id,c.anchor_id,c.body,c.state,a.quote,a.start_byte,a.end_byte,a.state FROM personal_comment c LEFT JOIN passage_anchor a ON a.id=c.anchor_id WHERE c.scene_id=?1 ORDER BY COALESCE(a.start_byte,0),c.created_at,c.id",
-        )?;
-        let rows = query.query_map([scene.to_string()], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, Option<String>>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, Option<String>>(4)?,
-                row.get::<_, Option<u64>>(5)?,
-                row.get::<_, Option<u64>>(6)?,
-                row.get::<_, Option<String>>(7)?,
-            ))
-        })?;
-        rows.map(|row| {
-            let (id, anchor, body, state, quote, start_byte, end_byte, anchor_state) = row?;
-            Ok(PersonalCommentRecord {
-                id: PersonalCommentId(Uuid::parse_str(&id).map_err(|error| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        0,
-                        rusqlite::types::Type::Text,
-                        Box::new(error),
-                    )
-                })?),
-                scene_id: scene,
-                anchor_id: anchor
-                    .map(|value| {
-                        Uuid::parse_str(&value).map(AnchorId).map_err(|error| {
-                            rusqlite::Error::FromSqlConversionFailure(
-                                1,
-                                rusqlite::types::Type::Text,
-                                Box::new(error),
-                            )
-                        })
-                    })
-                    .transpose()?,
-                quote,
-                start_byte,
-                end_byte,
-                anchor_state,
-                body,
-                state,
-            })
-        })
-        .collect::<std::result::Result<Vec<_>, rusqlite::Error>>()
-        .map_err(StorageError::from)
-    }
 
-    pub fn set_personal_comment_state(
-        &mut self,
-        comment: PersonalCommentId,
-        state: &str,
-    ) -> Result<()> {
-        if !matches!(state, "open" | "resolved") {
-            return Err(StorageError::Invalid(
-                "comment state must be open or resolved".into(),
-            ));
-        }
-        let changed = self.conn.execute(
-            "UPDATE personal_comment SET state=?2,updated_at=?3 WHERE id=?1",
-            params![comment.to_string(), state, now()],
-        )?;
-        if changed == 0 {
-            return Err(StorageError::NotFound(comment.to_string()));
-        }
-        Ok(())
-    }
-    pub fn outgoing_links(&self, source: EntityRef) -> Result<Vec<StoryLink>> {
-        let mut q = self.conn.prepare("SELECT id,source_kind,source_id,source_anchor_id,target_kind,target_id,target_anchor_id,link_kind,label FROM story_link WHERE source_kind=?1 AND source_id=?2 ORDER BY created_at,id")?;
-        let rows = q.query_map(params![source.kind(), source.id()], read_story_link)?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(StorageError::from)
-    }
-    pub fn broken_links(&self) -> Result<Vec<BrokenLink>> {
-        let mut q = self.conn.prepare(
-            "SELECT l.id,
-             CASE WHEN (l.source_kind='scene' AND NOT EXISTS(SELECT 1 FROM scene WHERE id=l.source_id))
-                    OR (l.source_kind='character' AND NOT EXISTS(SELECT 1 FROM character WHERE id=l.source_id))
-                    OR (l.source_kind='plotline' AND NOT EXISTS(SELECT 1 FROM plotline WHERE id=l.source_id))
-                    OR (l.source_kind='research' AND NOT EXISTS(SELECT 1 FROM research_item WHERE id=l.source_id))
-                    OR (l.source_kind='reading' AND NOT EXISTS(SELECT 1 FROM reading_document WHERE id=l.source_id)) THEN 'missing source'
-                  WHEN (l.target_kind='scene' AND NOT EXISTS(SELECT 1 FROM scene WHERE id=l.target_id))
-                    OR (l.target_kind='character' AND NOT EXISTS(SELECT 1 FROM character WHERE id=l.target_id))
-                    OR (l.target_kind='plotline' AND NOT EXISTS(SELECT 1 FROM plotline WHERE id=l.target_id))
-                    OR (l.target_kind='research' AND NOT EXISTS(SELECT 1 FROM research_item WHERE id=l.target_id))
-                    OR (l.target_kind='reading' AND NOT EXISTS(SELECT 1 FROM reading_document WHERE id=l.target_id))
-                    OR (l.target_kind='structural' AND NOT EXISTS(SELECT 1 FROM structural_node WHERE id=l.target_id AND archived=0)) THEN 'missing target'
-                  ELSE 'missing passage anchor' END
-             FROM story_link l
-             WHERE (l.source_kind='scene' AND NOT EXISTS(SELECT 1 FROM scene WHERE id=l.source_id))
-                OR (l.source_kind='character' AND NOT EXISTS(SELECT 1 FROM character WHERE id=l.source_id))
-                OR (l.source_kind='plotline' AND NOT EXISTS(SELECT 1 FROM plotline WHERE id=l.source_id))
-                OR (l.source_kind='research' AND NOT EXISTS(SELECT 1 FROM research_item WHERE id=l.source_id))
-                OR (l.source_kind='reading' AND NOT EXISTS(SELECT 1 FROM reading_document WHERE id=l.source_id))
-                OR (l.target_kind='scene' AND NOT EXISTS(SELECT 1 FROM scene WHERE id=l.target_id))
-                OR (l.target_kind='character' AND NOT EXISTS(SELECT 1 FROM character WHERE id=l.target_id))
-                OR (l.target_kind='plotline' AND NOT EXISTS(SELECT 1 FROM plotline WHERE id=l.target_id))
-                OR (l.target_kind='research' AND NOT EXISTS(SELECT 1 FROM research_item WHERE id=l.target_id))
-                OR (l.target_kind='reading' AND NOT EXISTS(SELECT 1 FROM reading_document WHERE id=l.target_id))
-                OR (l.target_kind='structural' AND NOT EXISTS(SELECT 1 FROM structural_node WHERE id=l.target_id AND archived=0))
-                OR (l.source_anchor_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM passage_anchor WHERE id=l.source_anchor_id))
-                OR (l.target_anchor_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM passage_anchor WHERE id=l.target_anchor_id))
-             ORDER BY l.id",
-        )?;
-        let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-        rows.map(|row| {
-            let (id, reason) = row?;
-            Ok::<BrokenLink, rusqlite::Error>(BrokenLink {
-                link_id: LinkId(Uuid::parse_str(&id).map_err(|e| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        0,
-                        rusqlite::types::Type::Text,
-                        Box::new(e),
-                    )
-                })?),
-                reason,
-            })
-        })
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(StorageError::from)
-    }
+
+
+
+
+
+
+
+
     pub fn save_scene_query(&mut self, query: &SavedSceneQuery) -> Result<()> {
         if query.name.trim().is_empty() {
             return Err(StorageError::Invalid(
@@ -14441,53 +13949,6 @@ fn configure(c: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn read_story_link(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoryLink> {
-    let id: String = row.get(0)?;
-    let source_kind: String = row.get(1)?;
-    let source_id: String = row.get(2)?;
-    let source_anchor: Option<String> = row.get(3)?;
-    let target_kind: String = row.get(4)?;
-    let target_id: String = row.get(5)?;
-    let target_anchor: Option<String> = row.get(6)?;
-    let kind: String = row.get(7)?;
-    let uuid = |s: String| {
-        Uuid::parse_str(&s).map_err(|e| {
-            rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
-        })
-    };
-    let entity = |kind: &str, value: String| -> rusqlite::Result<EntityRef> {
-        let id = uuid(value)?;
-        match kind {
-            "scene" => Ok(EntityRef::Scene(SceneId(id))),
-            "structural" => Ok(EntityRef::Structural(NodeId(id))),
-            "character" => Ok(EntityRef::Character(CharacterId(id))),
-            "plotline" => Ok(EntityRef::Plotline(PlotlineId(id))),
-            "research" => Ok(EntityRef::Research(ResearchId(id))),
-            "reading" => Ok(EntityRef::Reading(ReadingId(id))),
-            _ => Err(rusqlite::Error::InvalidQuery),
-        }
-    };
-    let anchor = |value: Option<String>| -> rusqlite::Result<Option<AnchorId>> {
-        value.map(|s| uuid(s).map(AnchorId)).transpose()
-    };
-    let link_kind = match kind.as_str() {
-        "related" => LinkKind::Related,
-        "cites" => LinkKind::Cites,
-        "transcludes" => LinkKind::Transcludes,
-        "includes" => LinkKind::Includes,
-        "navigates" => LinkKind::Navigates,
-        _ => return Err(rusqlite::Error::InvalidQuery),
-    };
-    Ok(StoryLink {
-        id: LinkId(uuid(id)?),
-        source: entity(&source_kind, source_id)?,
-        source_anchor: anchor(source_anchor)?,
-        target: entity(&target_kind, target_id)?,
-        target_anchor: anchor(target_anchor)?,
-        kind: link_kind,
-        label: row.get(8)?,
-    })
-}
 
 fn revalidate_scene_anchors(
     conn: &Connection,
@@ -14779,127 +14240,8 @@ fn hash_bytes(b: &[u8]) -> String {
     format!("{:x}", Sha256::digest(b))
 }
 
-fn validate_story_bible_template(template: &StoryBibleTemplate) -> Result<()> {
-    if template.name.trim().is_empty() || template.fields.is_empty() {
-        return Err(StorageError::Invalid(
-            "Story Bible templates need a name and at least one field".into(),
-        ));
-    }
-    let mut ids = std::collections::HashSet::new();
-    let mut labels = std::collections::HashSet::new();
-    for field in &template.fields {
-        if field.id.trim().is_empty()
-            || field.id.chars().any(char::is_whitespace)
-            || field.label.trim().is_empty()
-        {
-            return Err(StorageError::Invalid("template field IDs must be nonempty and contain no whitespace; labels are required".into()));
-        }
-        if !ids.insert(field.id.to_lowercase()) || !labels.insert(field.label.to_lowercase()) {
-            return Err(StorageError::Invalid(
-                "template field IDs and labels must be unique".into(),
-            ));
-        }
-        match field.field_type {
-            StoryBibleFieldType::Enum if field.enum_values.is_empty() => {
-                return Err(StorageError::Invalid(format!(
-                    "enum field {} needs values",
-                    field.id
-                )));
-            }
-            StoryBibleFieldType::Enum => {
-                let mut choices = std::collections::HashSet::new();
-                if field.enum_values.iter().any(|choice| {
-                    choice.trim().is_empty() || !choices.insert(choice.to_lowercase())
-                }) {
-                    return Err(StorageError::Invalid(format!(
-                        "enum field {} has an empty or duplicate choice",
-                        field.id
-                    )));
-                }
-            }
-            _ if !field.enum_values.is_empty() => {
-                return Err(StorageError::Invalid(format!(
-                    "non-enum field {} cannot have enum choices",
-                    field.id
-                )));
-            }
-            _ => {}
-        }
-        if matches!(
-            field.field_type,
-            StoryBibleFieldType::EntityRef | StoryBibleFieldType::EntityRefs
-        ) != field.reference_kind.is_some()
-        {
-            return Err(StorageError::Invalid(format!(
-                "entity-reference field {} must declare exactly one target kind",
-                field.id
-            )));
-        }
-    }
-    Ok(())
-}
 
-fn validate_story_bible_values(
-    template: &StoryBibleTemplate,
-    values: &std::collections::BTreeMap<String, StoryBibleFieldValue>,
-) -> Result<()> {
-    for field in &template.fields {
-        let value = values.get(&field.id);
-        if field.required && value.is_none() {
-            return Err(StorageError::Invalid(format!(
-                "required Story Bible field {} is missing",
-                field.id
-            )));
-        }
-        let Some(value) = value else { continue };
-        let matches = match (field.field_type, value) {
-            (StoryBibleFieldType::Text, StoryBibleFieldValue::Text(text)) => {
-                !field.required || !text.trim().is_empty()
-            }
-            (StoryBibleFieldType::LongText, StoryBibleFieldValue::LongText(text)) => {
-                !field.required || !text.trim().is_empty()
-            }
-            (StoryBibleFieldType::Integer, StoryBibleFieldValue::Integer(_)) => true,
-            (StoryBibleFieldType::Decimal, StoryBibleFieldValue::Decimal(number)) => {
-                number.parse::<f64>().is_ok_and(f64::is_finite)
-            }
-            (StoryBibleFieldType::Boolean, StoryBibleFieldValue::Boolean(_)) => true,
-            (StoryBibleFieldType::DateTime, StoryBibleFieldValue::DateTime(value)) => {
-                (!field.required && value.trim().is_empty())
-                    || time::OffsetDateTime::parse(
-                        value,
-                        &time::format_description::well_known::Rfc3339,
-                    )
-                    .is_ok()
-            }
-            (StoryBibleFieldType::Enum, StoryBibleFieldValue::Enum(choice)) => {
-                field.enum_values.contains(choice)
-            }
-            (StoryBibleFieldType::EntityRef, StoryBibleFieldValue::EntityRef(id)) => {
-                !id.trim().is_empty()
-            }
-            (StoryBibleFieldType::EntityRefs, StoryBibleFieldValue::EntityRefs(ids)) => {
-                !field.required || !ids.is_empty()
-            }
-            _ => false,
-        };
-        if !matches {
-            return Err(StorageError::Invalid(format!(
-                "value type or value does not satisfy Story Bible field {}",
-                field.id
-            )));
-        }
-    }
-    if values
-        .keys()
-        .any(|key| !template.fields.iter().any(|field| &field.id == key))
-    {
-        return Err(StorageError::Invalid(
-            "Story Bible profile contains an unknown template field".into(),
-        ));
-    }
-    Ok(())
-}
+
 fn unique_occurrence(text: &str, quote: &str) -> Option<(usize, usize)> {
     if quote.is_empty() {
         return None;
