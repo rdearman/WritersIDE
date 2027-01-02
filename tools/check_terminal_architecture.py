@@ -212,6 +212,21 @@ def main() -> int:
             "continuous manuscript ordering belongs to story-app's manuscript_documents module"
         )
 
+    storage_root = (ROOT / "crates/story-storage/src/lib.rs").read_text(
+        encoding="utf-8"
+    )
+    diagnostic_suppression = (
+        ROOT / "crates/story-storage/src/diagnostic_suppression.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod diagnostic_suppression;" not in storage_root
+        or "pub fn create_diagnostic_suppression(" in storage_root
+        or "pub fn create_diagnostic_suppression(" not in diagnostic_suppression
+    ):
+        errors.append(
+            "diagnostic suppression storage belongs to the proofreading-specific storage module"
+        )
+
     find_replace_state = (ROOT / "apps/terminal/src/find_replace_state.rs").read_text(
         encoding="utf-8"
     )

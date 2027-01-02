@@ -4730,3 +4730,14 @@ filter author-visible documents by publication inclusion. The existing two
 `continuous_manuscript_*` regression tests passed after extraction. The
 `story-app` root retains the public projection type and service facade; no
 storage schema or public call signature changed.
+
+
+### Proofreading suppression storage boundary
+
+Diagnostic suppression validation and persistence now live in
+`story-storage/src/diagnostic_suppression.rs`. The service validates rule,
+scene and finding scopes, required reasons, timestamps, expiry and lifecycle
+states before writing. Its existing focused storage regression passed after
+the move. This extraction changes no schema, record format or public method
+signature, and does not touch the separate author-owned schema update in
+`story-storage/src/lib.rs`.
