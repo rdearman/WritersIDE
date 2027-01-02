@@ -4793,3 +4793,40 @@ live in `story-storage/src/outline_budgets.rs`. They continue to use the
 existing recursive allocation helpers and one immediate transaction for target
 changes. The recursive manual-override and deterministic-remainder tests both
 passed after extraction; schema and public method signatures are unchanged.
+
+
+### Special-character picker ownership
+
+The temporary Unicode insertion picker now lives behind
+`SpecialCharacterPickerState`, which owns its open/closed lifecycle and
+query/selection value. The editor workflow uses take/restore transitions;
+rendering, contextual help, diagnostics and input routing use typed read
+operations. Existing insertion, undo, recents and invalid-codepoint handling
+are unchanged, with a state-owner lifecycle test protecting the boundary.
+
+
+### Character persistence boundary
+
+Character creation, batch validation, dossier reads/updates, custom-metadata
+snapshots, relationship persistence and guarded deletion now live in
+`story-storage/src/characters.rs`. The module retains the existing
+`ProjectStore` API and transaction helpers; no schema or record changes were
+made. Focused verification covers character profile/alias search, atomic
+plugin batch creation and independent directional relationships across reopen.
+
+
+### Publication-profile inclusion boundary
+
+The application-level resolution of scene IDs for analytics under a named
+publication profile now resides with publication assemblies. It continues to
+use an explicit assembly's included items when configured and otherwise the
+canonical per-scene inclusion flags, matching compilation behavior. The public
+`WriterApp` method signature and result format are unchanged.
+
+The targeted storage run selected with `cargo test -p story-storage reading_`
+reported three passes and one failure. The failing existing migration test,
+`version_eight_story_links_migrate_to_reading_document_endpoints`, errors while
+SQLite drops a legacy column because the `story_link_source_exists_update`
+trigger still references `archived`. The failure is recorded, not attributed to
+the extraction; it needs a separate migration-focused investigation. The two
+reading-library behavior tests in that run passed.

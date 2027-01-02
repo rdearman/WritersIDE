@@ -17,7 +17,7 @@ pub(super) fn context_help_panel(state: &AppState) -> HelpPanel {
         "Insert Snippet".to_owned()
     } else if state.unicode_paste_review.is_some() {
         "Review pasted text".to_owned()
-    } else if state.special_character_picker.is_some() {
+    } else if state.special_character_picker_state.is_open() {
         "Special Character Picker".to_owned()
     } else if state.recent_project_picker.is_some() {
         "Recent Projects".to_owned()
@@ -66,7 +66,7 @@ pub(super) fn context_help_panel(state: &AppState) -> HelpPanel {
     if state.file_browser.is_some() {
         lines.push("File browser: Tab/Shift+Tab moves between controls; Enter opens or confirms; Alt+F changes compile format; Alt+N opens a folder-name dialogue; Enter creates that folder and Esc cancels without changes; Backspace goes to the parent; Home opens your home folder; / opens filesystem root; Esc cancels.".into());
     }
-    if state.special_character_picker.is_some() {
+    if state.special_character_picker_state.is_open() {
         lines.push(
             "Special characters: type to filter names, symbols, or enter a code such as U+2014 · Enter inserts · Esc cancels".into(),
         );

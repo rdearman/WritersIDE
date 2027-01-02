@@ -6452,7 +6452,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         kill_ring_state: KillRingState::default(),
         macro_preview: None,
         find_replace_state: FindReplaceState::default(),
-        special_character_picker: None,
+        special_character_picker_state: SpecialCharacterPickerState::default(),
         structural_conversion: None,
         bulk_node_insert: None,
         challenge_draft_picker: None,

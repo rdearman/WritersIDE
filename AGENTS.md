@@ -376,6 +376,18 @@ indicate a credible data-integrity risk. Do not weaken tests.
   Source/destination selection and project-transition workflows must use
   typed current/start/clear operations so wizard cancellation and completion
   stay distinct from unrelated session state.
+- Keep special-character picker open/query/selection lifecycle in
+  `SpecialCharacterPickerState` in
+  `apps/terminal/src/special_character_picker_state.rs`. Rendering, help,
+  diagnostics and input routing must query or transition this owner rather
+  than adding a raw picker `Option` back to `AppState`.
+- Keep character record validation, dossier persistence, custom-metadata
+  snapshots and directional relationship storage together in
+  `crates/story-storage/src/characters.rs`. Callers use the existing
+  `ProjectStore` methods; do not expose SQL or the connection to app/UI code.
+- Keep publication-profile scene inclusion resolution beside publication
+  assembly services in `crates/story-app/src/publication_assemblies.rs` so
+  analytics and compilation use the same inclusion sources.
 - Keep stable project-symbol inventory and Emacs TAGS export in
   `story-app/src/symbol_export.rs`; `WriterApp` remains the façade and the
   export must continue to use its existing project-safe atomic file writer.

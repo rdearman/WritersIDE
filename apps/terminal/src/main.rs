@@ -265,6 +265,8 @@ mod scene_open_picker_state;
 use scene_open_picker_state::SceneOpenPickerState;
 mod scrivener_import_state;
 use scrivener_import_state::ScrivenerImportState;
+mod special_character_picker_state;
+use special_character_picker_state::SpecialCharacterPickerState;
 mod scene_metadata_workflow;
 mod scene_projection_state;
 use scene_projection_state::SceneProjectionState;
@@ -1087,7 +1089,7 @@ struct AppState {
     passage_marks: PassageMarkState,
     kill_ring_state: KillRingState,
     macro_preview: Option<MacroPreview>,
-    special_character_picker: Option<SpecialCharacterPicker>,
+    special_character_picker_state: SpecialCharacterPickerState,
     find_replace_state: FindReplaceState,
     writing_challenge: WritingChallengeState,
     menu_state: MenuInteractionState,
@@ -2279,12 +2281,6 @@ struct MacroPreview {
     proposed: String,
 }
 
-#[derive(Clone, Debug)]
-struct SpecialCharacterPicker {
-    query: String,
-    selected: usize,
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct SpecialCharacterChoice {
     character: char,
@@ -2636,7 +2632,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.find_replace_state.has_multi_preview()
         || state.snippet_state.preview().is_some()
         || state.snippet_state.has_chooser()
-        || state.special_character_picker.is_some();
+        || state.special_character_picker_state.is_open();
     let modal_is_open = modal_is_open
         || state.scene_open_picker_state.is_open()
         || state.character_choice_picker.is_some();
@@ -5258,7 +5254,7 @@ impl AppState {
             kill_ring_state: KillRingState::from_entries(tools.kill_ring),
             macro_preview: None,
             find_replace_state: FindReplaceState::default(),
-            special_character_picker: None,
+            special_character_picker_state: SpecialCharacterPickerState::default(),
             structural_conversion: None,
             bulk_node_insert: None,
             challenge_draft_picker: None,
@@ -9927,7 +9923,7 @@ fn draw_snippet_chooser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
 }
 
 fn draw_special_character_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(picker) = &s.special_character_picker else {
+    let Some(picker) = s.special_character_picker_state.current() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
@@ -12075,7 +12071,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         s.handle_snippet_chooser_key(k);
         return Ok(false);
     }
-    if s.special_character_picker.is_some() {
+    if s.special_character_picker_state.is_open() {
         s.handle_special_character_picker_key(k);
         return Ok(false);
     }

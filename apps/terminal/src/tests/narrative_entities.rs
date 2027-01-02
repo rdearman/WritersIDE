@@ -1386,7 +1386,7 @@ fn editor_accepts_shifted_characters_and_moves_between_lines() {
         kill_ring_state: KillRingState::default(),
         macro_preview: None,
         find_replace_state: FindReplaceState::default(),
-        special_character_picker: None,
+        special_character_picker_state: SpecialCharacterPickerState::default(),
         structural_conversion: None,
         bulk_node_insert: None,
         challenge_draft_picker: None,
@@ -1459,7 +1459,7 @@ fn special_character_picker_searches_codepoints_inserts_undoably_and_remembers_r
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
-    assert!(state.special_character_picker.is_some());
+    assert!(state.special_character_picker_state.is_open());
 
     for character in "U+2014".chars() {
         state.handle_special_character_picker_key(KeyEvent::new(
@@ -1468,13 +1468,19 @@ fn special_character_picker_searches_codepoints_inserts_undoably_and_remembers_r
         ));
     }
     assert_eq!(
-        state.special_character_choices(&state.special_character_picker.as_ref().unwrap().query)[0]
-            .character,
+        state.special_character_choices(
+            &state
+                .special_character_picker_state
+                .current()
+                .unwrap()
+                .query
+        )[0]
+        .character,
         '—',
         "U+2014 should resolve as an explicit Unicode code point"
     );
     state.handle_special_character_picker_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-    assert!(state.special_character_picker.is_none());
+    assert!(!state.special_character_picker_state.is_open());
     assert_eq!(state.editor.join("\n"), "—Hello world");
     assert_eq!(
         state
@@ -1516,8 +1522,8 @@ fn special_character_picker_searches_codepoints_inserts_undoably_and_remembers_r
         '—'
     );
     reopened_state
-        .special_character_picker
-        .as_mut()
+        .special_character_picker_state
+        .current_mut()
         .unwrap()
         .query = "ellipsis".into();
     assert_eq!(
@@ -1529,8 +1535,8 @@ fn special_character_picker_searches_codepoints_inserts_undoably_and_remembers_r
         '…'
     );
     reopened_state
-        .special_character_picker
-        .as_mut()
+        .special_character_picker_state
+        .current_mut()
         .unwrap()
         .query = "U+D800".into();
     assert!(
@@ -1540,11 +1546,11 @@ fn special_character_picker_searches_codepoints_inserts_undoably_and_remembers_r
     );
     reopened_state
         .handle_special_character_picker_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-    assert!(reopened_state.special_character_picker.is_some());
+    assert!(reopened_state.special_character_picker_state.is_open());
     assert!(reopened_state.message.contains("No matching character"));
     reopened_state
         .handle_special_character_picker_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
-    assert!(reopened_state.special_character_picker.is_none());
+    assert!(!reopened_state.special_character_picker_state.is_open());
     assert_eq!(reopened_state.editor.join("\n"), "…Hello world");
 }
 
@@ -1660,7 +1666,7 @@ fn reading_entity_link_can_navigate_to_story_character() {
         kill_ring_state: KillRingState::default(),
         macro_preview: None,
         find_replace_state: FindReplaceState::default(),
-        special_character_picker: None,
+        special_character_picker_state: SpecialCharacterPickerState::default(),
         structural_conversion: None,
         bulk_node_insert: None,
         challenge_draft_picker: None,

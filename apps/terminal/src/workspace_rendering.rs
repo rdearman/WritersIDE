@@ -1110,7 +1110,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.snippet_state.has_chooser() {
         draw_snippet_chooser_overlay(f, s);
     }
-    if s.special_character_picker.is_some() {
+    if s.special_character_picker_state.is_open() {
         draw_special_character_picker_overlay(f, s);
     }
     if s.structural_conversion.is_some() {

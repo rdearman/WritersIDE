@@ -243,6 +243,29 @@ def main() -> int:
             "interactive Scrivener import wizard lifecycle must remain behind ScrivenerImportState"
         )
 
+    special_character_picker_state = (
+        ROOT / "apps/terminal/src/special_character_picker_state.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        app_state is None
+        or "special_character_picker_state: SpecialCharacterPickerState"
+        not in app_state.group("body")
+        or re.search(r"^\s{4}special_character_picker\s*:", app_state.group("body"), re.MULTILINE)
+        or not all(
+            operation in special_character_picker_state
+            for operation in (
+                "struct SpecialCharacterPickerState",
+                "fn is_open(",
+                "fn current(",
+                "fn take(",
+                "fn restore(",
+            )
+        )
+    ):
+        errors.append(
+            "special-character picker lifecycle must remain behind SpecialCharacterPickerState"
+        )
+
     story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(encoding="utf-8")
     manuscript_documents = (
         ROOT / "crates/story-app/src/manuscript_documents.rs"
@@ -254,6 +277,17 @@ def main() -> int:
     ):
         errors.append(
             "continuous manuscript ordering belongs to story-app's manuscript_documents module"
+        )
+
+    publication_assemblies = (
+        ROOT / "crates/story-app/src/publication_assemblies.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "pub fn analytics_scene_ids_for_publication_profile(" not in publication_assemblies
+        or "pub fn analytics_scene_ids_for_publication_profile(" in story_app_root
+    ):
+        errors.append(
+            "publication-profile scene selection belongs with publication assembly services"
         )
 
     storage_root = (ROOT / "crates/story-storage/src/lib.rs").read_text(
@@ -269,6 +303,32 @@ def main() -> int:
     ):
         errors.append(
             "diagnostic suppression storage belongs to the proofreading-specific storage module"
+        )
+    character_storage = (ROOT / "crates/story-storage/src/characters.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod characters;" not in storage_root
+        or "pub fn add_character_records(" not in character_storage
+        or "pub fn character_relationships(" not in character_storage
+        or "pub fn add_character_records(" in storage_root
+        or "pub fn character_relationships(" in storage_root
+    ):
+        errors.append(
+            "character records and directional relationship persistence belong in the character storage module"
+        )
+    reading_storage = (ROOT / "crates/story-storage/src/reading_library.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "mod reading_library;" not in storage_root
+        or "pub fn import_reading_document(" not in reading_storage
+        or "pub fn create_reading_annotation(" not in reading_storage
+        or "pub fn import_reading_document(" in storage_root
+        or "pub fn create_reading_annotation(" in storage_root
+    ):
+        errors.append(
+            "reference-library persistence belongs in story-storage's reading_library module"
         )
     outline_creation = (ROOT / "crates/story-storage/src/outline_creation.rs").read_text(
         encoding="utf-8"

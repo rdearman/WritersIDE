@@ -8,6 +8,47 @@ use story_core::{
 use story_storage::StorageError;
 
 impl WriterApp {
+    /// Return the manuscript scene identities used by a managed publication
+    /// profile. This follows the same two inclusion sources as compilation:
+    /// explicit assembly membership when configured, otherwise the canonical
+    /// per-scene publication inclusion flags.
+    pub fn analytics_scene_ids_for_publication_profile(
+        &self,
+        profile_name: &str,
+    ) -> Result<std::collections::BTreeSet<String>> {
+        let recipe = self.get_compile_configuration(profile_name)?;
+        if let Some(assembly_id) = recipe.assembly_id.as_deref() {
+            let assembly = AssemblyId(uuid::Uuid::parse_str(assembly_id).map_err(|error| {
+                AppError::Domain(format!(
+                    "publication profile has an invalid assembly UUID: {error}"
+                ))
+            })?);
+            let assemblies = self.store.list_assemblies()?;
+            if !assemblies.iter().any(|item| item.id == assembly) {
+                return Err(AppError::Domain(format!(
+                    "publication profile '{}' refers to a missing manuscript assembly",
+                    recipe.name
+                )));
+            }
+            Ok(self
+                .store
+                .list_assembly_items(assembly)?
+                .into_iter()
+                .filter(|item| item.included)
+                .filter_map(|item| item.scene_id)
+                .map(|scene| scene.to_string())
+                .collect())
+        } else {
+            let mut selected = std::collections::BTreeSet::new();
+            for row in self.store.list_scenes(false)? {
+                if self.store.scene_is_included(row.scene.id)? {
+                    selected.insert(row.scene.id.to_string());
+                }
+            }
+            Ok(selected)
+        }
+    }
+
     pub fn create_assembly(&mut self, title: &str) -> Result<AssemblyId> {
         Ok(self.store.create_assembly(title)?)
     }

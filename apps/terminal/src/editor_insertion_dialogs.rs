@@ -41,10 +41,7 @@ impl AppState {
     }
 
     pub(super) fn open_special_character_picker(&mut self) {
-        self.special_character_picker = Some(SpecialCharacterPicker {
-            query: String::new(),
-            selected: 0,
-        });
+        self.special_character_picker_state.open();
         self.message = "Search a character name or type U+ followed by its code point · Enter inserts · Esc cancels".into();
     }
 
@@ -147,7 +144,7 @@ impl AppState {
     }
 
     pub(super) fn handle_special_character_picker_key(&mut self, key: KeyEvent) {
-        let Some(mut picker) = self.special_character_picker.take() else {
+        let Some(mut picker) = self.special_character_picker_state.take() else {
             return;
         };
         match key.code {
@@ -161,19 +158,19 @@ impl AppState {
                         picker.selected - 1
                     };
                 }
-                self.special_character_picker = Some(picker);
+                self.special_character_picker_state.restore(picker);
             }
             KeyCode::Down => {
                 let count = self.special_character_choices(&picker.query).len();
                 if count > 0 {
                     picker.selected = (picker.selected + 1) % count;
                 }
-                self.special_character_picker = Some(picker);
+                self.special_character_picker_state.restore(picker);
             }
             KeyCode::Backspace => {
                 picker.query.pop();
                 picker.selected = 0;
-                self.special_character_picker = Some(picker);
+                self.special_character_picker_state.restore(picker);
             }
             KeyCode::Enter => {
                 if let Some(choice) = self
@@ -209,7 +206,7 @@ impl AppState {
                         );
                     }
                 } else {
-                    self.special_character_picker = Some(picker);
+                    self.special_character_picker_state.restore(picker);
                     self.message =
                         "No matching character · search a name or enter U+codepoint".into();
                 }
@@ -217,9 +214,9 @@ impl AppState {
             KeyCode::Char(character) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                 picker.query.push(character);
                 picker.selected = 0;
-                self.special_character_picker = Some(picker);
+                self.special_character_picker_state.restore(picker);
             }
-            _ => self.special_character_picker = Some(picker),
+            _ => self.special_character_picker_state.restore(picker),
         }
     }
 
