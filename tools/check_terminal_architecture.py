@@ -1058,6 +1058,24 @@ def main() -> int:
             "transactional scene batch creation belongs to story-storage's scene_batch_creation module"
         )
 
+    scene_creation = (
+        ROOT / "crates/story-storage/src/scene_creation.rs"
+    ).read_text(encoding="utf-8")
+    outline_creation = (
+        ROOT / "crates/story-storage/src/outline_creation.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod scene_creation;" not in storage_root
+        or "pub fn create_scene(" in storage_root
+        or "fn create_scene_record(" not in scene_creation
+        or "pub fn create_book_scene(" not in scene_creation
+        or "pub fn create_unplaced_scene(" not in scene_creation
+        or "pub fn create_node_under_scene(" not in outline_creation
+    ):
+        errors.append(
+            "scene document creation and structural-under-Scene insertion must remain in their storage operation modules"
+        )
+
     command_input_state = (
         ROOT / "apps/terminal/src/command_input_state.rs"
     ).read_text(encoding="utf-8")

@@ -1206,4 +1206,49 @@ impl ProjectStore {
             .map(NodeId)
             .map_err(|error| StorageError::Invalid(error.to_string()))
     }
+
+    pub fn create_node_under_scene(
+        &mut self,
+        parent: SceneId,
+        kind: NodeKind,
+        title: &str,
+        position: u32,
+    ) -> Result<NodeId> {
+        if title.trim().is_empty() {
+            return Err(StorageError::Invalid(
+                "outline item title cannot be empty".into(),
+            ));
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let parent_exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1 AND archived=0)",
+            [parent.to_string()],
+            |row| row.get(0),
+        )?;
+        if !parent_exists {
+            return Err(StorageError::NotFound(parent.to_string()));
+        }
+        let parent_key = outline_parent_key(OutlineParent::Scene(parent));
+        let mut siblings = query_mixed_outline_siblings(&tx, parent_key.as_deref())?;
+        if position as usize > siblings.len() {
+            return Err(StorageError::Invalid(
+                "outline insertion position is beyond the sibling list".into(),
+            ));
+        }
+        let staging = stage_mixed_outline_siblings(&tx, parent_key.as_deref())?;
+        let id = NodeId::new();
+        let timestamp = now();
+        tx.execute(
+            "INSERT INTO structural_node(id,parent_id,parent_scene_id,kind,title,position,created_at,updated_at) VALUES(?1,NULL,?2,?3,?4,?5,?6,?6)",
+            params![id.to_string(), parent.to_string(), kind.as_str(), title.trim(), staging.saturating_add(1), timestamp],
+        )?;
+        insert_structural_custom_field_defaults(&tx, id, kind.as_str())?;
+        siblings.insert(
+            position as usize,
+            MixedOutlineItem::Structural(id.to_string()),
+        );
+        write_mixed_outline_order(&tx, parent_key.as_deref(), &siblings)?;
+        tx.commit()?;
+        Ok(id)
+    }
 }

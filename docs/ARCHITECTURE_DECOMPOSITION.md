@@ -5208,3 +5208,19 @@ state tests cover edit history reset and protected-prefix display/deletion;
 the registered-command prompt and multiline-field authoring regressions passed.
 The checked-in access inventory was regenerated from the current AppState and
 labels the new owner.
+
+
+### Story-storage scene and outline item creation
+
+Single Scene creation (placed under Book, Structure or Scene, or left unplaced)
+and its shared `create_scene_record` transaction now live in `scene_creation.rs`.
+The structural-item-under-Scene operation now lives with the existing outline
+creation service. Both continue using the canonical mixed-order helpers and
+custom-field default insertion path. `cargo check -p story-storage` passed. Three focused regressions passed: Book
+Scene ordering/compile inclusion, placement under every structural container,
+and nested-parent schema validation. A broader `scene_`-filtered run passed 52
+of 53 tests; the remaining migration fixture fails during setup because a
+trigger references a removed `archived` column after its test drops that column.
+The current working tree contains separate uncommitted schema/migration edits,
+so this is recorded as an unresolved migration-test interaction rather than
+attributed to the extracted creation methods.
