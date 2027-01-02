@@ -4583,3 +4583,14 @@ metadata, research, inclusion, provenance and import-run persistence. This is
 an extraction, not a new importer or storage path. `cargo check -p story-app`
 and all 11 `tests::scrivener::` application tests passed. The architecture guard
 now keeps the mapping out of the crate-root façade.
+
+
+### Scene split/merge application boundary
+
+The author-facing `WriterApp::split_scene_document` operation now resides in
+`scene_merge.rs` with the related merge, rollback and Undo/Redo use cases. Its
+public method signature and behavior are unchanged. Focused verification ran
+all six `story-app` scene-merge tests; all passed, including split snapshots,
+format-preserving passage checks, stale-source rejection and merge recovery.
+The architecture guard prevents the split operation from returning to the
+crate-root façade.

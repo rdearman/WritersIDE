@@ -828,4 +828,149 @@ impl WriterApp {
         selected.shrink_to_fit();
         Ok(selected)
     }
+    /// Split one Scene's canonical manuscript source at a UTF-8 boundary and
+    /// create the trailing passage as a new adjacent Scene. The copied Scene
+    /// starts with the source's associations and planning metadata; an explicit
+    /// word target is divided in proportion to each passage's word count. A
+    /// revision snapshot preserves the complete pre-split source. If either
+    /// write fails, rollback restores the source before the new Scene is
+    /// archived; if rollback cannot complete, both records remain available.
+    pub fn split_scene_document(
+        &mut self,
+        scene: SceneId,
+        expected_hash: &str,
+        split_byte: usize,
+        new_title: &str,
+        prefix: &str,
+        suffix: &str,
+    ) -> Result<(SceneId, String, String)> {
+        let title = new_title.trim();
+        if title.is_empty() {
+            return Err(AppError::Domain(
+                "enter a title for the new Scene before splitting".into(),
+            ));
+        }
+        let (current, current_hash) = self.load_scene_text(scene)?;
+        if current_hash != expected_hash {
+            return Err(StorageError::Conflict(
+                "the source Scene changed before it could be split".into(),
+            )
+            .into());
+        }
+        if split_byte > current.len() || !current.is_char_boundary(split_byte) {
+            return Err(AppError::Domain(
+                "the split position is not a valid UTF-8 boundary".into(),
+            ));
+        }
+        let Some(retained_len) = prefix.len().checked_add(suffix.len()) else {
+            return Err(AppError::Domain(
+                "the source text no longer matches the requested split".into(),
+            ));
+        };
+        if retained_len > current.len() {
+            return Err(AppError::Domain(
+                "the source text no longer matches the requested split".into(),
+            ));
+        }
+        let removed_len = current.len() - retained_len;
+        let prefix_end = split_byte.checked_sub(removed_len);
+        if prefix_end.is_none_or(|end| {
+            end > current.len()
+                || !current.is_char_boundary(end)
+                || !current.is_char_boundary(split_byte)
+                || current.get(..end) != Some(prefix)
+                || current.get(split_byte..) != Some(suffix)
+        }) {
+            return Err(AppError::Domain(
+                "the source text no longer matches the requested split".into(),
+            ));
+        }
+
+        let mut source_metadata = self.get_scene_metadata(scene)?;
+        let original_target = source_metadata.target_words;
+        let word_count_policy = self.effective_scene_word_count_policy(scene)?;
+        let target_allocations = original_target.map(|target| {
+            let prefix_words = u128::from(story_core::count_words_with_policy(
+                prefix,
+                word_count_policy,
+            ));
+            let suffix_words = u128::from(story_core::count_words_with_policy(
+                suffix,
+                word_count_policy,
+            ));
+            let total_words = prefix_words + suffix_words;
+            let target = u128::from(target);
+            // With no prose there is no proportional weight. Keep the
+            // deterministic remainder on the original identity.
+            let original_allocation = target
+                .checked_mul(prefix_words)
+                .and_then(|weighted| weighted.checked_div(total_words))
+                .unwrap_or(target - target / 2);
+            let continued_allocation = target - original_allocation;
+            (original_allocation as u64, continued_allocation as u64)
+        });
+
+        self.create_snapshot(scene, "Before splitting Scene document")?;
+        let copy = self.duplicate_scene(scene)?;
+        let operation = (|| -> Result<(String, String)> {
+            let mut metadata = self.get_scene_metadata(copy)?;
+            metadata.title = title.to_owned();
+            metadata.target_words = target_allocations.map(|(_, continued)| continued);
+            self.update_scene_metadata(&metadata)?;
+
+            if let Some((original, _)) = target_allocations {
+                source_metadata.target_words = Some(original);
+                self.update_scene_metadata(&source_metadata)?;
+            }
+
+            let (_, copy_hash) = self.load_scene_text(copy)?;
+            let suffix_hash = self.save_scene_text(copy, Some(&copy_hash), suffix)?;
+            let prefix_hash = self.save_scene_text(scene, Some(expected_hash), prefix)?;
+            Ok((prefix_hash, suffix_hash))
+        })();
+        match operation {
+            Ok((prefix_hash, suffix_hash)) => Ok((copy, prefix_hash, suffix_hash)),
+            Err(error) => {
+                let restore = (|| -> Result<()> {
+                    let (saved_source, saved_hash) = self.load_scene_text(scene)?;
+                    // Only roll back a source write made by this operation.
+                    // If another writer changed the source after the split
+                    // began, preserve that content and retain both records.
+                    if saved_source == prefix {
+                        self.save_scene_text(scene, Some(&saved_hash), &current)?;
+                    } else if saved_source != current {
+                        return Err(StorageError::Conflict(
+                            "the source Scene changed during split rollback; both records were retained"
+                                .into(),
+                        )
+                        .into());
+                    }
+                    if let Some((original_target, split_target)) = target_allocations {
+                        let current_metadata = self.get_scene_metadata(scene)?;
+                        if current_metadata.target_words == Some(split_target) {
+                            self.update_scene_target_words(&[scene], Some(original_target))?;
+                        } else if current_metadata.target_words != Some(original_target) {
+                            return Err(StorageError::Conflict(
+                                "the source Scene word budget changed during split rollback; both records were retained"
+                                    .into(),
+                            )
+                            .into());
+                        }
+                    }
+                    Ok(())
+                })();
+                if let Err(restore_error) = restore {
+                    return Err(AppError::Domain(format!(
+                        "Scene split did not complete ({error}); the pre-split snapshot remains available, and rollback did not complete ({restore_error}). Both Scene records were retained for recovery."
+                    )));
+                }
+                if let Err(cleanup_error) = self.archive_scene(copy) {
+                    return Err(AppError::Domain(format!(
+                        "Scene split did not complete ({error}); the source was restored, but the generated recovery Scene could not be archived ({cleanup_error})"
+                    )));
+                }
+                Err(error)
+            }
+        }
+    }
 }

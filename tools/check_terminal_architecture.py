@@ -597,6 +597,17 @@ def main() -> int:
             "Scrivener layout interpretation, edition profiles and import/publication projection must remain in scrivener_compile.rs"
         )
 
+    scene_merge_module = (ROOT / "crates/story-app/src/scene_merge.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        "pub fn split_scene_document(" not in scene_merge_module
+        or "pub fn split_scene_document(" in story_app_root
+    ):
+        errors.append(
+            "Scene split, merge and guarded recovery operations must remain in scene_merge.rs"
+        )
+
     scrivener_import = (ROOT / "crates/story-app/src/scrivener_import.rs").read_text(
         encoding="utf-8"
     )

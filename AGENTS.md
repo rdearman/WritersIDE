@@ -342,3 +342,6 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep Scrivener binder inventory mapping in `story-app/src/scrivener_import.rs`
   behind the stable `WriterApp::import_scrivener_inventory` service API; do
   not duplicate mapping or persistence logic in frontends.
+- Keep document splitting, scene merging, source snapshots and structural
+  rollback/recovery use cases together in `story-app/src/scene_merge.rs`; the
+  crate root should retain only stable service facades where needed.
