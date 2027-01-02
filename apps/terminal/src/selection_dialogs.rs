@@ -58,14 +58,14 @@ pub(super) fn handle_picker_key(
         }
         return Ok(true);
     }
-    if s.unicode_scope_picker.is_some() {
+    if s.unicode_dialog_state.scope_picker().is_some() {
         match k.code {
             KeyCode::Esc => {
-                s.unicode_scope_picker = None;
+                s.unicode_dialog_state.clear_scope_picker();
                 s.message = "Unicode inspection cancelled · manuscript unchanged".into();
             }
             KeyCode::Up | KeyCode::Down => {
-                if let Some(picker) = s.unicode_scope_picker.as_mut()
+                if let Some(picker) = s.unicode_dialog_state.scope_picker_mut()
                     && !picker.choices.is_empty()
                 {
                     picker.selected = if k.code == KeyCode::Up {

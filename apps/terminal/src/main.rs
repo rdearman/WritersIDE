@@ -232,6 +232,11 @@ mod menu_state;
 use menu_state::{MenuInteractionState, MenuState};
 mod macro_preview_state;
 use macro_preview_state::{MacroPreview, MacroPreviewState};
+mod unicode_dialog_state;
+use unicode_dialog_state::{
+    UnicodeDialogState, UnicodeInspectionScope, UnicodePasteReview, UnicodePolicyDialog,
+    UnicodePolicyDialogStage, UnicodeScopePicker,
+};
 mod outline_clipboard_state;
 use outline_clipboard_state::{OutlineClipboardItem, OutlineClipboardState};
 mod clipboard_state;
@@ -946,33 +951,6 @@ enum SceneStatusPickerPurpose {
     SaveQuery,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum UnicodeInspectionScope {
-    CurrentDocument,
-    SelectedBranch,
-    EntireManuscript,
-}
-
-#[derive(Clone, Debug)]
-struct UnicodeScopePicker {
-    choices: Vec<UnicodeInspectionScope>,
-    selected: usize,
-}
-
-#[derive(Clone, Debug)]
-enum UnicodePolicyDialogStage {
-    Scope,
-    Policy { language: Option<String> },
-}
-
-#[derive(Clone, Debug)]
-struct UnicodePolicyDialog {
-    policy: story_core::unicode_hygiene::UnicodeHygienePolicy,
-    languages: Vec<String>,
-    stage: UnicodePolicyDialogStage,
-    selected: usize,
-}
-
 #[derive(Clone, Debug)]
 struct EditorPreferencesDialog {
     staged: EditorPreferences,
@@ -980,18 +958,6 @@ struct EditorPreferencesDialog {
     editing_custom_date: bool,
     editing_backup_destination: bool,
     backup_destination_cursor: usize,
-}
-
-#[derive(Clone, Debug)]
-struct UnicodePasteReview {
-    source_text: String,
-    safe_text: Option<String>,
-    findings: Vec<story_core::unicode_hygiene::UnicodeHygieneFinding>,
-    selected: usize,
-    success_message: String,
-    source_editor: String,
-    buffer_id: String,
-    cursor: (usize, usize),
 }
 
 #[derive(Clone, Debug)]
@@ -1065,11 +1031,9 @@ struct AppState {
     scene_status_picker: Option<SceneStatusPicker>,
     analytics_export_picker: Option<AnalyticsExportPicker>,
     analytics_report_dialog: Option<AnalyticsReportDialog>,
-    unicode_scope_picker: Option<UnicodeScopePicker>,
-    unicode_policy_dialog: Option<UnicodePolicyDialog>,
+    unicode_dialog_state: UnicodeDialogState,
     editor_preferences_dialog: Option<EditorPreferencesDialog>,
     grammar_provider_dialog: Option<GrammarProviderDialog>,
-    unicode_paste_review: Option<UnicodePasteReview>,
     manuscript_status_settings: Option<ManuscriptStatusSettings>,
     function_bindings: Vec<(u8, Workspace)>,
     command_bindings: CommandBindings,
@@ -1290,8 +1254,8 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         snippet_preview: state.snippet_state.preview().is_some(),
         structural_conversion: state.structural_conversion.is_some(),
         bulk_node_insert: state.bulk_node_insert.is_some(),
-        unicode_paste_review: state.unicode_paste_review.is_some(),
-        unicode_policy_dialog: state.unicode_policy_dialog.is_some(),
+        unicode_paste_review: state.unicode_dialog_state.paste_review().is_some(),
+        unicode_policy_dialog: state.unicode_dialog_state.policy_dialog().is_some(),
         focused_pane_id: state.focused_pane_id(),
         editor_focus_mode: state.editor_focus_mode,
         pane_count: state.pane_states.panes().len(),
@@ -2637,8 +2601,8 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.challenge_draft_picker.is_some()
         || state.challenge_draft_save.is_some()
         || state.scene_status_picker.is_some()
-        || state.unicode_scope_picker.is_some()
-        || state.unicode_paste_review.is_some()
+        || state.unicode_dialog_state.scope_picker().is_some()
+        || state.unicode_dialog_state.paste_review().is_some()
         || state.manuscript_status_settings.is_some();
     let modal_is_open = modal_is_open || tutorial_modal_open;
     if let Some(help) = command_for_effective_shortcut(state, key)
@@ -5257,11 +5221,9 @@ impl AppState {
             scene_status_picker: None,
             analytics_export_picker: None,
             analytics_report_dialog: None,
-            unicode_scope_picker: None,
-            unicode_policy_dialog: None,
+            unicode_dialog_state: UnicodeDialogState::default(),
             editor_preferences_dialog: None,
             grammar_provider_dialog: None,
-            unicode_paste_review: None,
             manuscript_status_settings: None,
             writing_challenge: WritingChallengeState::default(),
             menu_state: MenuInteractionState::default(),
@@ -10284,12 +10246,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         handle_find_panel_key(s, k)?;
         return Ok(false);
     }
-    if s.unicode_paste_review.is_some() {
+    if s.unicode_dialog_state.paste_review().is_some() {
         diagnostics::handler("modal", "handle_unicode_paste_review_key");
         s.handle_unicode_paste_review_key(k);
         return Ok(false);
     }
-    if s.unicode_policy_dialog.is_some() {
+    if s.unicode_dialog_state.policy_dialog().is_some() {
         diagnostics::handler("modal", "handle_unicode_policy_dialog_key");
         s.handle_unicode_policy_dialog_key(k)?;
         return Ok(false);

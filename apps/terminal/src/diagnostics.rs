@@ -1114,11 +1114,17 @@ fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
         structural_conversion,
         bulk_node_insert,
         scene_status_picker,
-        unicode_scope_picker,
-        unicode_paste_review,
-        unicode_policy_dialog,
         manuscript_status_settings,
     );
+    if state.unicode_dialog_state.scope_picker().is_some() {
+        active.push("unicode_scope_picker");
+    }
+    if state.unicode_dialog_state.paste_review().is_some() {
+        active.push("unicode_paste_review");
+    }
+    if state.unicode_dialog_state.policy_dialog().is_some() {
+        active.push("unicode_policy_dialog");
+    }
     if state.macro_preview_state.is_open() {
         active.push("macro_preview");
     }

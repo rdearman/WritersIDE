@@ -1146,9 +1146,9 @@ fn pasted_text_is_reviewed_before_unicode_cleanup_and_preserves_literal_code() {
     state.clipboard_state.set_text(source.to_owned());
     state.paste_clipboard();
 
-    assert!(state.unicode_paste_review.is_some());
+    assert!(state.unicode_dialog_state.paste_review().is_some());
     assert_eq!(state.editor.join("\n"), "");
-    let review = state.unicode_paste_review.as_ref().unwrap();
+    let review = state.unicode_dialog_state.paste_review().unwrap();
     assert_eq!(
         review.safe_text.as_deref(),
         Some("safe space\n    literal\u{00A0}value")
@@ -1159,7 +1159,7 @@ fn pasted_text_is_reviewed_before_unicode_cleanup_and_preserves_literal_code() {
 
     state.handle_unicode_paste_review_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
     state.handle_unicode_paste_review_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-    assert!(state.unicode_paste_review.is_none());
+    assert!(state.unicode_dialog_state.paste_review().is_none());
     assert_eq!(
         state.editor.join("\n"),
         "safe space\n    literal\u{00A0}value",
@@ -1362,11 +1362,9 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         scene_status_picker: None,
         analytics_export_picker: None,
         analytics_report_dialog: None,
-        unicode_scope_picker: None,
-        unicode_policy_dialog: None,
+        unicode_dialog_state: UnicodeDialogState::default(),
         editor_preferences_dialog: None,
         grammar_provider_dialog: None,
-        unicode_paste_review: None,
         manuscript_status_settings: None,
         writing_challenge: WritingChallengeState::default(),
         scene_query_builder: SceneQueryBuilderState::default(),
@@ -4424,11 +4422,9 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         scene_status_picker: None,
         analytics_export_picker: None,
         analytics_report_dialog: None,
-        unicode_scope_picker: None,
-        unicode_policy_dialog: None,
+        unicode_dialog_state: UnicodeDialogState::default(),
         editor_preferences_dialog: None,
         grammar_provider_dialog: None,
-        unicode_paste_review: None,
         manuscript_status_settings: None,
         writing_challenge: WritingChallengeState::default(),
         menu_state: MenuInteractionState::default(),
@@ -4554,11 +4550,9 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         scene_status_picker: None,
         analytics_export_picker: None,
         analytics_report_dialog: None,
-        unicode_scope_picker: None,
-        unicode_policy_dialog: None,
+        unicode_dialog_state: UnicodeDialogState::default(),
         editor_preferences_dialog: None,
         grammar_provider_dialog: None,
-        unicode_paste_review: None,
         manuscript_status_settings: None,
         writing_challenge: WritingChallengeState::default(),
         menu_state: MenuInteractionState::default(),

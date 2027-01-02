@@ -13,10 +13,11 @@ impl AppState {
             choices.push(UnicodeInspectionScope::SelectedBranch);
         }
         choices.push(UnicodeInspectionScope::EntireManuscript);
-        self.unicode_scope_picker = Some(UnicodeScopePicker {
-            selected: 0,
-            choices,
-        });
+        self.unicode_dialog_state
+            .set_scope_picker(UnicodeScopePicker {
+                selected: 0,
+                choices,
+            });
         self.menu_state.close();
         self.message = "Inspect Unicode · ↑/↓ scope · Enter scans · Esc cancels".into();
     }
@@ -67,15 +68,15 @@ impl AppState {
     }
     pub(super) fn finish_unicode_scope_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(scope) = self
-            .unicode_scope_picker
-            .as_ref()
+            .unicode_dialog_state
+            .scope_picker()
             .and_then(|picker| picker.choices.get(picker.selected))
             .copied()
         else {
             self.message = "Choose a Unicode inspection scope".into();
             return Ok(());
         };
-        self.unicode_scope_picker = None;
+        self.unicode_dialog_state.clear_scope_picker();
         let documents = self.unicode_inspection_documents(scope)?;
         let findings = unicode_findings(&documents);
         let scope_label = unicode_scope_label_for_state(self, scope);
@@ -704,12 +705,13 @@ impl AppState {
             languages.insert(unit.effective_language_code(&project).to_owned());
         }
         languages.extend(policy.language_overrides.keys().cloned());
-        self.unicode_policy_dialog = Some(UnicodePolicyDialog {
-            policy,
-            languages: languages.into_iter().collect(),
-            stage: UnicodePolicyDialogStage::Scope,
-            selected: 0,
-        });
+        self.unicode_dialog_state
+            .set_policy_dialog(UnicodePolicyDialog {
+                policy,
+                languages: languages.into_iter().collect(),
+                stage: UnicodePolicyDialogStage::Scope,
+                selected: 0,
+            });
         self.menu_state.close();
         self.message =
             "Unicode Input Policy · choose project default or a document language".into();
@@ -719,7 +721,7 @@ impl AppState {
         &mut self,
         key: KeyEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(mut dialog) = self.unicode_policy_dialog.take() else {
+        let Some(mut dialog) = self.unicode_dialog_state.take_policy_dialog() else {
             return Ok(());
         };
         let choices = match &dialog.stage {
@@ -736,23 +738,23 @@ impl AppState {
                 UnicodePolicyDialogStage::Policy { .. } => {
                     dialog.stage = UnicodePolicyDialogStage::Scope;
                     dialog.selected = 0;
-                    self.unicode_policy_dialog = Some(dialog);
+                    self.unicode_dialog_state.set_policy_dialog(dialog);
                     return Ok(());
                 }
             },
             KeyCode::Up | KeyCode::BackTab => {
                 dialog.selected = dialog.selected.saturating_sub(1);
-                self.unicode_policy_dialog = Some(dialog);
+                self.unicode_dialog_state.set_policy_dialog(dialog);
                 return Ok(());
             }
             KeyCode::Down | KeyCode::Tab => {
                 dialog.selected = (dialog.selected + 1).min(choices.saturating_sub(1));
-                self.unicode_policy_dialog = Some(dialog);
+                self.unicode_dialog_state.set_policy_dialog(dialog);
                 return Ok(());
             }
             KeyCode::Enter | KeyCode::Char(' ') => {}
             _ => {
-                self.unicode_policy_dialog = Some(dialog);
+                self.unicode_dialog_state.set_policy_dialog(dialog);
                 return Ok(());
             }
         }
@@ -777,7 +779,7 @@ impl AppState {
                     unicode_policy_choice_index,
                 );
                 dialog.stage = UnicodePolicyDialogStage::Policy { language };
-                self.unicode_policy_dialog = Some(dialog);
+                self.unicode_dialog_state.set_policy_dialog(dialog);
             }
             UnicodePolicyDialogStage::Policy { language } => {
                 let policy_choice_count = if language.is_some() { 4 } else { 3 };

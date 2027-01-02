@@ -12,7 +12,7 @@ use ratatui::{
 };
 
 pub(super) fn draw_unicode_paste_review_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
-    let Some(review) = &state.unicode_paste_review else {
+    let Some(review) = state.unicode_dialog_state.paste_review() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
@@ -91,7 +91,7 @@ pub(super) fn draw_unicode_paste_review_overlay(f: &mut ratatui::Frame<'_>, stat
 }
 
 pub(super) fn draw_unicode_scope_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(picker) = &s.unicode_scope_picker else {
+    let Some(picker) = s.unicode_dialog_state.scope_picker() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());
@@ -138,7 +138,7 @@ pub(super) fn draw_unicode_scope_picker_overlay(f: &mut ratatui::Frame<'_>, s: &
 }
 
 pub(super) fn draw_unicode_policy_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(dialog) = &s.unicode_policy_dialog else {
+    let Some(dialog) = s.unicode_dialog_state.policy_dialog() else {
         return;
     };
     let area = diagnostics::workspace_area(f.area());

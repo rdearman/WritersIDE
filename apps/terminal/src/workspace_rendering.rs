@@ -1143,10 +1143,10 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.analytics_report_dialog.is_some() {
         analytics_report_dialog::draw(f, s);
     }
-    if s.unicode_scope_picker.is_some() {
+    if s.unicode_dialog_state.scope_picker().is_some() {
         draw_unicode_scope_picker_overlay(f, s);
     }
-    if s.unicode_policy_dialog.is_some() {
+    if s.unicode_dialog_state.policy_dialog().is_some() {
         draw_unicode_policy_dialog_overlay(f, s);
     }
     if s.editor_preferences_dialog.is_some() {
@@ -1188,7 +1188,7 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.help_panel.is_some() {
         draw_help_overlay(f, s);
     }
-    if s.unicode_paste_review.is_some() {
+    if s.unicode_dialog_state.paste_review().is_some() {
         draw_unicode_paste_review_overlay(f, s);
     }
     if s.mode == Some('Y') {

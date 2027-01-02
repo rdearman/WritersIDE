@@ -282,6 +282,35 @@ def main() -> int:
             "document-bound destructive macro preview lifecycle must remain behind MacroPreviewState"
         )
 
+    unicode_dialog_state = (ROOT / "apps/terminal/src/unicode_dialog_state.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        app_state is None
+        or "unicode_dialog_state: UnicodeDialogState" not in app_state.group("body")
+        or any(
+            re.search(rf"^\s{{4}}{field}\s*:", app_state.group("body"), re.MULTILINE)
+            for field in (
+                "unicode_scope_picker",
+                "unicode_policy_dialog",
+                "unicode_paste_review",
+            )
+        )
+        or not all(
+            operation in unicode_dialog_state
+            for operation in (
+                "struct UnicodeDialogState",
+                "fn scope_picker(",
+                "fn take_policy_dialog(",
+                "fn paste_review(",
+                "fn take_paste_review(",
+            )
+        )
+    ):
+        errors.append(
+            "Unicode inspection, policy and paste-review lifecycle must remain behind UnicodeDialogState"
+        )
+
     story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(encoding="utf-8")
     manuscript_documents = (
         ROOT / "crates/story-app/src/manuscript_documents.rs"

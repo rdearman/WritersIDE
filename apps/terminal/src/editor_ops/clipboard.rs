@@ -342,16 +342,17 @@ impl AppState {
                 self.message = "Focused document buffer is unavailable".into();
                 return false;
             };
-            self.unicode_paste_review = Some(UnicodePasteReview {
-                source_text: text.to_owned(),
-                safe_text,
-                findings,
-                selected: 0,
-                success_message: success.to_owned(),
-                source_editor,
-                buffer_id,
-                cursor: self.cursor,
-            });
+            self.unicode_dialog_state
+                .set_paste_review(UnicodePasteReview {
+                    source_text: text.to_owned(),
+                    safe_text,
+                    findings,
+                    selected: 0,
+                    success_message: success.to_owned(),
+                    source_editor,
+                    buffer_id,
+                    cursor: self.cursor,
+                });
             self.message = format!(
                 "Text contains unusual spacing or invisible characters ({summary}) · review before inserting"
             );
@@ -529,7 +530,7 @@ impl AppState {
         }
     }
     pub(crate) fn handle_unicode_paste_review_key(&mut self, key: KeyEvent) {
-        let Some(mut review) = self.unicode_paste_review.take() else {
+        let Some(mut review) = self.unicode_dialog_state.take_paste_review() else {
             return;
         };
         let choices = 1 + usize::from(review.safe_text.is_some());
@@ -543,7 +544,7 @@ impl AppState {
                 } else {
                     (review.selected + 1).min(choices - 1)
                 };
-                self.unicode_paste_review = Some(review);
+                self.unicode_dialog_state.set_paste_review(review);
             }
             KeyCode::Enter => {
                 let current_buffer_id = self.focused_registered_buffer_identity();
@@ -564,7 +565,7 @@ impl AppState {
                 };
                 let Some(selected_text) = selected_text else {
                     self.message = "No safe spacing-only changes are available; choose Insert unchanged or cancel".into();
-                    self.unicode_paste_review = Some(review);
+                    self.unicode_dialog_state.set_paste_review(review);
                     return;
                 };
                 let applied_safe_changes = review.selected != 0;
@@ -583,7 +584,7 @@ impl AppState {
                     self.file_browser = None;
                 }
             }
-            _ => self.unicode_paste_review = Some(review),
+            _ => self.unicode_dialog_state.set_paste_review(review),
         }
     }
     pub(crate) fn insert_current_date(&mut self) {

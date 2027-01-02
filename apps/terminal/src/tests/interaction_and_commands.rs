@@ -2512,7 +2512,7 @@ fn tools_inspect_unicode_opens_navigable_results_and_previews_one_safe_normalisa
     state
         .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
-    assert!(state.unicode_scope_picker.is_some());
+    assert!(state.unicode_dialog_state.scope_picker().is_some());
     state.finish_unicode_scope_picker().unwrap();
     assert!(state.pane_states.focused_id() != 1);
     assert_eq!(state.editor.join("\n"), original);

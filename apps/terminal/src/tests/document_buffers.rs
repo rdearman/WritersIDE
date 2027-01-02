@@ -264,7 +264,7 @@ fn unicode_inspection_uses_hidden_buffers_and_opens_crlf_findings() {
     state.insert_text_at_cursor("unsaved\u{200B}text").unwrap();
     state.open_scene(second).unwrap();
     state.open_unicode_scope_picker();
-    let picker = state.unicode_scope_picker.as_mut().unwrap();
+    let picker = state.unicode_dialog_state.scope_picker_mut().unwrap();
     picker.selected = picker
         .choices
         .iter()

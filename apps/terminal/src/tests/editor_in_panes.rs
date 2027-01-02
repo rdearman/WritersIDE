@@ -1133,7 +1133,7 @@ fn unicode_paste_review_expires_when_focused_buffer_changes() {
 
     let unusual_text = "safe\u{00A0}space\u{200B}\n    literal\u{00A0}value";
     assert!(!state.insert_text_undoably(unusual_text, "Pasted text"));
-    assert!(state.unicode_paste_review.is_some());
+    assert!(state.unicode_dialog_state.paste_review().is_some());
     state
         .editor
         .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Other text".into()]);
@@ -1141,7 +1141,7 @@ fn unicode_paste_review_expires_when_focused_buffer_changes() {
     state.editor.activate("scratch-buffer:unrelated");
     state.handle_unicode_paste_review_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
 
-    assert!(state.unicode_paste_review.is_none());
+    assert!(state.unicode_dialog_state.paste_review().is_none());
     assert!(state.message.contains("Insertion review expired"));
     assert_eq!(
         state

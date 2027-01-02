@@ -1146,7 +1146,7 @@ fn unicode_policy_dialog_saves_language_override_and_applies_explicit_insertion_
     );
     assert!(state.insert_text_undoably("A\u{00a0}B", "Pasted text"));
     assert_eq!(state.editor.join("\n"), "A B");
-    assert!(state.unicode_paste_review.is_none());
+    assert!(state.unicode_dialog_state.paste_review().is_none());
 
     let mut preserve = state.app.unicode_hygiene_policy().unwrap();
     preserve.default = story_core::unicode_hygiene::UnicodeInputPolicy::Preserve;
@@ -1154,7 +1154,7 @@ fn unicode_policy_dialog_saves_language_override_and_applies_explicit_insertion_
     state.app.set_unicode_hygiene_policy(&preserve).unwrap();
     assert!(state.insert_text_undoably("C\u{200b}D", "Pasted text"));
     assert_eq!(state.editor.join("\n"), "A BC\u{200b}D");
-    assert!(state.unicode_paste_review.is_none());
+    assert!(state.unicode_dialog_state.paste_review().is_none());
 }
 
 #[test]

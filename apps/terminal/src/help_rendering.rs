@@ -15,7 +15,7 @@ pub(super) fn context_help_panel(state: &AppState) -> HelpPanel {
         "Command Palette".to_owned()
     } else if state.snippet_state.has_chooser() {
         "Insert Snippet".to_owned()
-    } else if state.unicode_paste_review.is_some() {
+    } else if state.unicode_dialog_state.paste_review().is_some() {
         "Review pasted text".to_owned()
     } else if state.special_character_picker_state.is_open() {
         "Special Character Picker".to_owned()

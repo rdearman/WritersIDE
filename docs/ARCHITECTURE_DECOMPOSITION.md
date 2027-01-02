@@ -4849,3 +4849,13 @@ line-range restoration now live in `story-storage/src/scene_history.rs`.
 alongside project history and recovery use cases. The move retains optimistic
 hash checks, a snapshot before every restore, and the existing journal-backed
 scene save path.
+
+
+### Unicode interaction-state ownership
+
+Unicode inspection scope, language-policy dialogue and safe-paste review now
+share `UnicodeDialogState`. The owner provides lifecycle operations for each
+modal, while selection/input workflows, rendering, help and diagnostics use
+those operations. Paste review continues to retain its source buffer identity,
+text and cursor together for stale-location refusal. Existing Unicode workflow
+regressions remain the verification target for this state-only move.

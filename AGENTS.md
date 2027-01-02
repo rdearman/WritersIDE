@@ -390,6 +390,11 @@ indicate a credible data-integrity risk. Do not weaken tests.
   `apps/terminal/src/macro_preview_state.rs`. Project transitions clear the
   preview through the owner; review and confirmation must retain the existing
   buffer-identity validation.
+- Keep Unicode inspection, language-policy and safe-paste modal state in
+  `UnicodeDialogState` in `apps/terminal/src/unicode_dialog_state.rs`.
+  Selection/input workflows use owner transitions; renderers and diagnostics
+  use typed reads. Paste-review source buffer, cursor and source text remain
+  bound together until the author accepts or cancels the insertion.
 - Keep publication-profile scene inclusion resolution beside publication
   assembly services in `crates/story-app/src/publication_assemblies.rs` so
   analytics and compilation use the same inclusion sources.
