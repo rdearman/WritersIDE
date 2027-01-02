@@ -101,7 +101,7 @@ pub(crate) fn workspace_items(s: &AppState) -> Vec<String> {
     }
     let status_definitions = s.app.list_manuscript_statuses().unwrap_or_default();
     match s.workspace {
-        Workspace::Dashboard if s.scenes.is_empty() => vec![
+        Workspace::Dashboard if s.scene_projection.scenes().is_empty() => vec![
             format!(
                 "{} book · project type can be changed from File → Book Type…",
                 book_type_label(
@@ -125,15 +125,19 @@ pub(crate) fn workspace_items(s: &AppState) -> Vec<String> {
                         .map_or(story_core::BookType::Fiction, |project| project.book_type)
                 )
             ),
-            format!("{} scenes", s.scenes.len()),
+            format!("{} scenes", s.scene_projection.scenes().len()),
             format!(
                 "{} drafted",
-                s.scenes
+                s.scene_projection
+                    .scenes()
                     .iter()
                     .filter(|x| matches!(x.2, SceneStatus::DraftComplete | SceneStatus::Complete))
                     .count()
             ),
-            format!("{} words", s.scenes.iter().map(|x| x.3).sum::<u32>()),
+            format!(
+                "{} words",
+                s.scene_projection.scenes().iter().map(|x| x.3).sum::<u32>()
+            ),
             "Guided Tutorial · start or resume in a disposable sample project".into(),
         ],
         Workspace::Outline => outline_workspace_items(s),
@@ -293,7 +297,8 @@ pub(crate) fn workspace_items(s: &AppState) -> Vec<String> {
             .into_iter()
             .map(|(scene, snapshot)| {
                 let title = s
-                    .scenes
+                    .scene_projection
+                    .scenes()
                     .iter()
                     .find(|row| row.0 == scene)
                     .map(|row| row.1.as_str())

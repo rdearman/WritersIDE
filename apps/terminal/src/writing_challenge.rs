@@ -271,7 +271,8 @@ impl AppState {
         }
         let config = load_challenge_config(self.app.project_root())?;
         let destinations = self
-            .scenes
+            .scene_projection
+            .scenes()
             .iter()
             .map(|(id, title, _, _)| (*id, title.clone()))
             .collect();

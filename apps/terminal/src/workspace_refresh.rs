@@ -97,7 +97,7 @@ impl AppState {
             }
         } else if self.workspace == Workspace::Characters {
             // Character selection belongs to the cast/matrix view, not to the
-            // manuscript scene catalogue. Clamping against `self.scenes` here
+            // manuscript scene catalogue. Clamping against `self.scene_projection.scenes()` here
             // silently redirected a selected character after a dossier save,
             // especially in empty or small manuscripts, so a second edit
             // could target a different character.
@@ -106,8 +106,8 @@ impl AppState {
         } else if self.workspace == Workspace::Timeline {
             let items = timeline_items(&self.app);
             self.selected = self.selected.min(items.len().saturating_sub(1));
-        } else if !self.scenes.is_empty() {
-            self.selected = self.selected.min(self.scenes.len() - 1);
+        } else if !self.scene_projection.scenes().is_empty() {
+            self.selected = self.selected.min(self.scene_projection.scenes().len() - 1);
         }
         for (pane_id, character) in character_anchors {
             let Some(index) = self
@@ -236,8 +236,8 @@ impl AppState {
                 active.push(row);
             }
         }
-        self.scenes = active;
-        self.removed_scene_rows = removed;
+        self.scene_projection.replace_scenes(active);
+        self.scene_projection.replace_removed(removed);
         Ok(())
     }
 }

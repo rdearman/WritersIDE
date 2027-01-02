@@ -309,7 +309,8 @@ pub(super) fn analytics_workspace_items(s: &AppState, pane: Option<&PaneState>) 
         .sum::<u64>()
         .min(u64::from(u32::MAX)) as u32;
     let draft = s
-        .scenes
+        .scene_projection
+        .scenes()
         .iter()
         .filter(|x| matches!(x.2, SceneStatus::DraftComplete | SceneStatus::Complete))
         .count();

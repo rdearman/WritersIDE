@@ -2725,7 +2725,8 @@ fn narrowed_outline_and_split_layout_restore_after_restart() {
     );
     assert_eq!(
         reopened
-            .scenes
+            .scene_projection
+            .scenes()
             .iter()
             .map(|scene| scene.0)
             .collect::<Vec<_>>(),
@@ -2834,7 +2835,8 @@ fn outline_hoist_includes_descendant_chapters_and_restores_after_restart() {
     );
     assert_eq!(
         reopened
-            .scenes
+            .scene_projection
+            .scenes()
             .iter()
             .map(|scene| scene.0)
             .collect::<Vec<_>>(),
@@ -4405,7 +4407,12 @@ fn active_scene_uses_focused_editor_buffer_when_outline_index_is_stale() {
     assert!(state.focus_manual_pane(second_pane));
     state.open_scene(second).unwrap();
 
-    let second_index = state.scenes.iter().position(|row| row.0 == second).unwrap();
+    let second_index = state
+        .scene_projection
+        .scenes()
+        .iter()
+        .position(|row| row.0 == second)
+        .unwrap();
     state.pane_states.get_mut(first_pane).unwrap().selected = second_index;
     assert!(state.focus_manual_pane(first_pane));
 
@@ -4705,7 +4712,7 @@ fn empty_chapters_are_visible_selectable_reorderable_and_persist_in_scene_cards(
     state.command().unwrap();
     let beta = state.selected_card_chapter.unwrap().0;
     assert_ne!(alpha, beta);
-    assert!(state.scenes.is_empty());
+    assert!(state.scene_projection.scenes().is_empty());
     assert!(
         scene_card_rows(&state, true)
             .iter()
@@ -4741,7 +4748,7 @@ fn empty_chapters_are_visible_selectable_reorderable_and_persist_in_scene_cards(
     state.prompt = "First scene".into();
     state.mode = Some('N');
     state.command().unwrap();
-    let scene = state.scenes[0].0;
+    let scene = state.scene_projection.scenes()[0].0;
     assert_eq!(state.app.get_scene(scene).unwrap().chapter_id, Some(beta));
     let chapters = state
         .app
@@ -6375,8 +6382,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         app,
         project_session: ProjectSessionState::default(),
         print_execution: PrintExecutionState::default(),
-        scenes: Vec::new(),
-        removed_scene_rows: Vec::new(),
+        scene_projection: SceneProjectionState::default(),
         outline_movement: OutlineMovementState::default(),
         editor: DocumentBuffers::from(vec![String::new()]),
         mode: None,

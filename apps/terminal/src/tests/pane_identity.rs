@@ -4000,7 +4000,12 @@ fn non_manuscript_pane_uses_explicit_scene_context_not_its_row_index() {
     let mut state = AppState::new(app, default_bindings());
     state.refresh().unwrap();
     let pane_id = state.focused_pane_id();
-    let second_index = state.scenes.iter().position(|row| row.0 == second).unwrap();
+    let second_index = state
+        .scene_projection
+        .scenes()
+        .iter()
+        .position(|row| row.0 == second)
+        .unwrap();
     let pane = state.pane_states.get_mut(pane_id).unwrap();
     pane.workspace = Workspace::Research;
     pane.source_key = "workspace:Research".into();
@@ -4338,8 +4343,7 @@ fn editor_keeps_dirty_document_buffers_when_opening_another_scene() {
         app,
         project_session: ProjectSessionState::default(),
         print_execution: PrintExecutionState::default(),
-        scenes,
-        removed_scene_rows: Vec::new(),
+        scene_projection: SceneProjectionState::from_parts(scenes, Vec::new()),
         outline_movement: OutlineMovementState::default(),
         editor: DocumentBuffers::from(vec![String::new()]),
         mode: None,
@@ -4640,8 +4644,7 @@ fn keyboard_save_is_not_a_quit_or_workspace_command() {
         app: WriterApp::create_project(directory.path().join("N"), "N").unwrap(),
         project_session: ProjectSessionState::default(),
         print_execution: PrintExecutionState::default(),
-        scenes: Vec::new(),
-        removed_scene_rows: Vec::new(),
+        scene_projection: SceneProjectionState::default(),
         outline_movement: OutlineMovementState::default(),
         scene_query_builder: SceneQueryBuilderState::default(),
         editor: DocumentBuffers::from(vec![String::new()]),
@@ -4801,8 +4804,7 @@ fn revisions_workspace_restores_only_the_selected_changed_hunk() {
         app,
         project_session: ProjectSessionState::default(),
         print_execution: PrintExecutionState::default(),
-        scenes,
-        removed_scene_rows: Vec::new(),
+        scene_projection: SceneProjectionState::from_parts(scenes, Vec::new()),
         outline_movement: OutlineMovementState::default(),
         scene_query_builder: SceneQueryBuilderState::default(),
         editor: DocumentBuffers::from(vec![String::new()]),
@@ -5116,8 +5118,7 @@ fn project_search_routes_each_story_entity_to_its_record_workspace() {
         app,
         project_session: ProjectSessionState::default(),
         print_execution: PrintExecutionState::default(),
-        scenes: Vec::new(),
-        removed_scene_rows: Vec::new(),
+        scene_projection: SceneProjectionState::default(),
         outline_movement: OutlineMovementState::default(),
         scene_query_builder: SceneQueryBuilderState::default(),
         editor: DocumentBuffers::from(vec![String::new()]),

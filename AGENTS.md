@@ -329,3 +329,6 @@ indicate a credible data-integrity risk. Do not weaken tests.
   projections and workflows use its set/clear methods instead of root fields.
 - Keep snapshot, restore, and remote-history regression workflows in
   `story-app/src/tests/project_history.rs`.
+- Keep AppState collection caches behind cohesive owners. Consumers should use
+  read-only projections; cache mutations should be semantic owner operations
+  keyed by stable identity, not direct row edits from unrelated workflows.

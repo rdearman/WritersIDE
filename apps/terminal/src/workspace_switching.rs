@@ -125,7 +125,12 @@ impl AppState {
                 }
             } else if previous == Workspace::Cards && w != Workspace::Outline {
                 self.selected = current_scene
-                    .and_then(|scene| self.scenes.iter().position(|row| row.0 == scene))
+                    .and_then(|scene| {
+                        self.scene_projection
+                            .scenes()
+                            .iter()
+                            .position(|row| row.0 == scene)
+                    })
                     .unwrap_or(0);
             }
             if w == Workspace::Revisions {

@@ -177,7 +177,8 @@ pub(super) fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneStat
         return "The selected scene is no longer available".into();
     };
     let words = state
-        .scenes
+        .scene_projection
+        .scenes()
         .iter()
         .find(|(scene, _, _, _)| scene == id)
         .map(|(_, _, _, words)| state.displayed_scene_words(*id, *words))

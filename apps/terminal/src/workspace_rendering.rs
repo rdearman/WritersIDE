@@ -418,7 +418,9 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else {
                 let detail = if let Some(wizard) = s.scrivener_import.as_ref() {
                     scrivener_import_detail(wizard, s.selected, &s.message)
-                } else if s.workspace == Workspace::Dashboard && s.scenes.is_empty() {
+                } else if s.workspace == Workspace::Dashboard
+                    && s.scene_projection.scenes().is_empty()
+                {
                     "Welcome to Writer's IDE\n\nSelect Start Writing to create a chapter and first scene, then start drafting. Select Open or Import to continue an existing manuscript. Offline Help is available with ? .".into()
                 } else if s.workspace == Workspace::Research && s.proposal_review_active {
                     format!(
@@ -458,10 +460,12 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         selected.as_deref().unwrap_or("No record selected"),
                         "Enter inspects this record and its related story information."
                     )
-                } else if let Some((_, title, status, words)) = s
-                    .active_scene()
-                    .and_then(|id| s.scenes.iter().find(|scene| scene.0 == id))
-                {
+                } else if let Some((_, title, status, words)) = s.active_scene().and_then(|id| {
+                    s.scene_projection
+                        .scenes()
+                        .iter()
+                        .find(|scene| scene.0 == id)
+                }) {
                     format!(
                         "Scene: {title}\nStatus: {}\nWords: {words}\n\nEnter opens the manuscript editor.",
                         manuscript_status_label(*status, &status_definitions)

@@ -326,14 +326,8 @@ impl AppState {
             return Err(io::Error::other("buffer identity is not a manuscript document").into());
         };
         self.editor.mark_saved(buffer_id, new_hash);
-        if let Some((scene, words)) = saved_scene_words
-            && let Some(row) = self
-                .scenes
-                .iter_mut()
-                .chain(self.removed_scene_rows.iter_mut())
-                .find(|row| row.0 == scene)
-        {
-            row.3 = words;
+        if let Some((scene, words)) = saved_scene_words {
+            self.scene_projection.update_word_count(scene, words);
         }
         Ok(())
     }

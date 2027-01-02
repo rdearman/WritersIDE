@@ -1082,7 +1082,12 @@ impl AppState {
                     .join(" · ");
                 return Ok(());
             }
-            let active_ids = self.scenes.iter().map(|row| row.0).collect::<BTreeSet<_>>();
+            let active_ids = self
+                .scene_projection
+                .scenes()
+                .iter()
+                .map(|row| row.0)
+                .collect::<BTreeSet<_>>();
             let results = self
                 .app
                 .search_scenes(&cmd)?

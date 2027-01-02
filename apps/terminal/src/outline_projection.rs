@@ -119,7 +119,8 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
             .collect::<BTreeSet<_>>()
     });
     let mut scenes = s
-        .scenes
+        .scene_projection
+        .scenes()
         .iter()
         .map(|row| {
             let (parent_node, parent_scene, position) = placements
@@ -583,7 +584,8 @@ fn sort_scene_ids_for_presentation_with_custom(
             BTreeMap::new()
         };
         let keys = state
-            .scenes
+            .scene_projection
+            .scenes()
             .iter()
             .map(|(id, title, status, stored_words)| {
                 let metadata = sort_metadata.get(id);
@@ -681,7 +683,8 @@ pub(super) fn scene_card_ids(s: &AppState) -> Vec<SceneId> {
 pub(super) fn scene_card_ids_for_pane(s: &AppState, pane: &PaneState) -> Vec<SceneId> {
     if pane.removed_scenes_list {
         return s
-            .removed_scene_rows
+            .scene_projection
+            .removed()
             .iter()
             .map(|(id, _, _, _)| *id)
             .collect();
@@ -728,7 +731,8 @@ pub(super) fn scene_card_ids_for_pane(s: &AppState, pane: &PaneState) -> Vec<Sce
         }
     };
     let scenes = s
-        .scenes
+        .scene_projection
+        .scenes()
         .iter()
         .filter(|scene| {
             filter_matches
@@ -779,7 +783,8 @@ pub(super) fn scene_card_ids_for_inclusion(s: &AppState, included: bool) -> Vec<
         .unwrap_or_default()
         .into_iter()
         .collect::<BTreeSet<_>>();
-    s.scenes
+    s.scene_projection
+        .scenes()
         .iter()
         .filter(|(id, _, _, _)| excluded.contains(id) != included)
         .map(|(id, _, _, _)| *id)
@@ -1285,7 +1290,7 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
         }
         Ok(())
     };
-    for scene in &s.scenes {
+    for scene in s.scene_projection.scenes() {
         if filter_matches
             .as_ref()
             .is_some_and(|matches| !matches.contains(&scene.0))
@@ -1331,7 +1336,8 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                     .map(|project| project.title)
                     .unwrap_or_else(|_| "Book".into());
                 let actual = s
-                    .scenes
+                    .scene_projection
+                    .scenes()
                     .iter()
                     .map(|scene| u64::from(s.displayed_scene_words(scene.0, scene.3)))
                     .sum::<u64>()
@@ -1468,75 +1474,80 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                 }
                 line
             }
-            OutlineRow::Scene(id) => s.scenes.iter().find(|scene| scene.0 == id).map_or_else(
-                || format!("  <missing scene {id}>"),
-                |scene| {
-                    let excluded = excluded_scenes.contains(&id);
-                    let exclusion = if excluded { " [excluded]" } else { "" };
-                    let inclusion = if pane.outliner_columns.contains(&OutlinerColumn::Inclusion) {
-                        if excluded { " ×" } else { " ✓" }
-                    } else {
-                        ""
-                    };
-                    let placement = if s.app.get_scene(id).is_ok_and(|record| record.is_unplaced())
-                    {
-                        Some("Unplaced".to_owned())
-                    } else {
-                        None
-                    };
-                    let mut fields = vec![format!("{}{}{inclusion}{exclusion}", scene.1, "")];
-                    if pane.outliner_columns.contains(&OutlinerColumn::Status) {
-                        fields.push(manuscript_status_label(scene.2, &status_definitions));
-                    }
-                    if pane.outliner_columns.contains(&OutlinerColumn::ActualWords) {
-                        fields.push(format!(
-                            "{} words",
-                            scene_words
-                                .get(&id)
-                                .copied()
-                                .unwrap_or_else(|| u64::from(s.displayed_scene_words(id, scene.3)))
-                        ));
-                    }
-                    if let Some(placement) = placement {
-                        fields.push(placement);
-                    }
-                    let scene_expansion = if scene_container_ids.contains(&id) {
-                        if pane.collapsed_outline_scenes.contains(&id) {
-                            "▸"
-                        } else {
-                            "▾"
+            OutlineRow::Scene(id) => s
+                .scene_projection
+                .scenes()
+                .iter()
+                .find(|scene| scene.0 == id)
+                .map_or_else(
+                    || format!("  <missing scene {id}>"),
+                    |scene| {
+                        let excluded = excluded_scenes.contains(&id);
+                        let exclusion = if excluded { " [excluded]" } else { "" };
+                        let inclusion =
+                            if pane.outliner_columns.contains(&OutlinerColumn::Inclusion) {
+                                if excluded { " ×" } else { " ✓" }
+                            } else {
+                                ""
+                            };
+                        let placement =
+                            if s.app.get_scene(id).is_ok_and(|record| record.is_unplaced()) {
+                                Some("Unplaced".to_owned())
+                            } else {
+                                None
+                            };
+                        let mut fields = vec![format!("{}{}{inclusion}{exclusion}", scene.1, "")];
+                        if pane.outliner_columns.contains(&OutlinerColumn::Status) {
+                            fields.push(manuscript_status_label(scene.2, &status_definitions));
                         }
-                    } else {
-                        " "
-                    };
-                    let actual = u64::from(s.displayed_scene_words(id, scene.3));
-                    let budget = outline_word_budget_badge(
-                        &s.app,
-                        story_core::WordBudgetOwner::Scene(id),
-                        actual,
-                    );
-                    let prefix = "  ".repeat(outline_item_depth(
-                        &parent_by_identity,
-                        story_storage::OutlineParent::Scene(id),
-                    ));
-                    let mut line = format!(
-                        "{prefix}{scene_expansion} {}{} {budget}",
-                        if pane.selected_scenes.contains(&id) {
-                            "[x] "
+                        if pane.outliner_columns.contains(&OutlinerColumn::ActualWords) {
+                            fields.push(format!(
+                                "{} words",
+                                scene_words.get(&id).copied().unwrap_or_else(|| u64::from(
+                                    s.displayed_scene_words(id, scene.3)
+                                ))
+                            ));
+                        }
+                        if let Some(placement) = placement {
+                            fields.push(placement);
+                        }
+                        let scene_expansion = if scene_container_ids.contains(&id) {
+                            if pane.collapsed_outline_scenes.contains(&id) {
+                                "▸"
+                            } else {
+                                "▾"
+                            }
                         } else {
-                            "[ ] "
-                        },
-                        fields.join("   ")
-                    );
-                    line.push_str(&outline_scene_column_suffix(
-                        s,
-                        id,
-                        &pane.outliner_columns,
-                        &pane.outliner_column_widths,
-                    ));
-                    line
-                },
-            ),
+                            " "
+                        };
+                        let actual = u64::from(s.displayed_scene_words(id, scene.3));
+                        let budget = outline_word_budget_badge(
+                            &s.app,
+                            story_core::WordBudgetOwner::Scene(id),
+                            actual,
+                        );
+                        let prefix = "  ".repeat(outline_item_depth(
+                            &parent_by_identity,
+                            story_storage::OutlineParent::Scene(id),
+                        ));
+                        let mut line = format!(
+                            "{prefix}{scene_expansion} {}{} {budget}",
+                            if pane.selected_scenes.contains(&id) {
+                                "[x] "
+                            } else {
+                                "[ ] "
+                            },
+                            fields.join("   ")
+                        );
+                        line.push_str(&outline_scene_column_suffix(
+                            s,
+                            id,
+                            &pane.outliner_columns,
+                            &pane.outliner_column_widths,
+                        ));
+                        line
+                    },
+                ),
             OutlineRow::ContentUnit(id) => {
                 content_units.iter().find(|unit| unit.id == id).map_or_else(
                     || format!("  <missing content unit {id}>"),
@@ -1596,7 +1607,8 @@ fn scene_card_rows_result(
     let status_definitions = s.app.list_manuscript_statuses()?;
     if pane.removed_scenes_list {
         return Ok(s
-            .removed_scene_rows
+            .scene_projection
+            .removed()
             .iter()
             .map(|(id, title, status, words)| {
                 let placement = placements.get(id);
@@ -1646,7 +1658,8 @@ fn scene_card_rows_result(
         .collect::<BTreeMap<_, _>>();
     nodes.sort_by_key(|node| structural_node_order_path(node, &node_positions));
     let scenes = s
-        .scenes
+        .scene_projection
+        .scenes()
         .iter()
         .filter(|(id, ..)| {
             filter_matches.as_ref().is_none_or(|ids| ids.contains(id))

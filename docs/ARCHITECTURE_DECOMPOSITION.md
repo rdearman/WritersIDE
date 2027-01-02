@@ -4523,3 +4523,15 @@ unchanged to `story-app/src/tests/publication.rs`. The architecture guard
 keeps this group independently selectable. All six
 `cargo test -p story-app tests::publication::` tests passed; full regression
 qualification remains outstanding.
+
+### Scene projection ownership
+
+The active and archived Scene-row caches are now owned by `SceneProjectionState`
+in `apps/terminal/src/scene_projection_state.rs`. AppState coordinates its
+refresh lifecycle, while consumers receive read-only slices and saved manuscript
+word counts are applied through an identity-based owner operation. This keeps
+projection bookkeeping out of the composition root and prevents individual
+workflows from mutating cached row details. The architecture guard rejects raw
+`scenes` and `removed_scene_rows` fields on AppState, and the access inventory
+records the new owner. Focused terminal verification is recorded with the
+implementation commit; this extraction is not a full regression qualification.

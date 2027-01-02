@@ -62,7 +62,7 @@ fn key(state: &AppState, pane: &PaneState) -> u64 {
     pane.outliner_column_widths.hash(&mut hash);
     pane.scene_presentation_sort.hash(&mut hash);
     pane.outline_filter_query.hash(&mut hash);
-    for (id, title, status, words) in &state.scenes {
+    for (id, title, status, words) in state.scene_projection.scenes() {
         id.hash(&mut hash);
         title.hash(&mut hash);
         status.as_str().hash(&mut hash);

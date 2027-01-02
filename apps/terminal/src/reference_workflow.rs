@@ -416,7 +416,8 @@ impl AppState {
             match entity {
                 story_core::EntityRef::Scene(id) => {
                     self.selected = self
-                        .scenes
+                        .scene_projection
+                        .scenes()
                         .iter()
                         .position(|scene| scene.0 == id)
                         .ok_or("linked scene is not in the current scene list")?;

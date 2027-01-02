@@ -66,16 +66,18 @@ pub(super) fn search_scene_rows_for_pane<'a>(
             .into_iter()
             .collect::<BTreeSet<_>>();
         return Ok(state
-            .scenes
+            .scene_projection
+            .scenes()
             .iter()
             .filter(|scene| matches.contains(&scene.0))
             .collect());
     }
     let Some(ids) = pane.scene_search_ids.as_ref() else {
-        return Ok(state.scenes.iter().collect());
+        return Ok(state.scene_projection.scenes().iter().collect());
     };
     let rows = state
-        .scenes
+        .scene_projection
+        .scenes()
         .iter()
         .map(|row| (row.0, row))
         .collect::<BTreeMap<_, _>>();

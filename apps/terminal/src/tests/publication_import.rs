@@ -2339,7 +2339,7 @@ fn blank_project_open_or_import_action_starts_with_open_project() {
     let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.workspace = Workspace::Dashboard;
-    state.scenes.clear();
+    state.scene_projection.clear_scenes();
     state.selected = 1;
 
     handle(
@@ -2928,7 +2928,7 @@ fn org_import_previews_single_or_heading_mode_before_creating_any_content() {
         .collect::<Vec<_>>();
     assert_eq!(chapters.len(), 1);
     assert_eq!(chapters[0].title, "Act One");
-    assert_eq!(state.scenes.len(), 3);
+    assert_eq!(state.scene_projection.scenes().len(), 3);
     let imported = state.app.list_scenes(false).unwrap();
     let opening = imported
         .iter()

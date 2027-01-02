@@ -130,7 +130,8 @@ impl AppState {
                 "scene" => {
                     let id = SceneId(hit.entity_id.parse()?);
                     self.selected = self
-                        .scenes
+                        .scene_projection
+                        .scenes()
                         .iter()
                         .position(|scene| scene.0 == id)
                         .ok_or("search scene no longer exists")?;
@@ -279,7 +280,8 @@ impl AppState {
             }
             let id = matches[self.selected.min(matches.len() - 1)].0;
             self.selected = self
-                .scenes
+                .scene_projection
+                .scenes()
                 .iter()
                 .position(|scene| scene.0 == id)
                 .ok_or("query scene no longer exists")?;
@@ -308,7 +310,8 @@ impl AppState {
                 if item.entity_kind == "scene" {
                     let id = SceneId(item.entity_id.parse()?);
                     self.selected = self
-                        .scenes
+                        .scene_projection
+                        .scenes()
                         .iter()
                         .position(|scene| scene.0 == id)
                         .ok_or("board scene no longer exists")?;
@@ -541,7 +544,7 @@ impl AppState {
             self.message = "Your first chapter document is ready. Type to draft.".into();
             return Ok(());
         }
-        if let Some((scene, _, _, _)) = self.scenes.first().cloned() {
+        if let Some((scene, _, _, _)) = self.scene_projection.scenes().first().cloned() {
             return self.open_scene(scene);
         }
         let nodes = self.app.list_structural_nodes()?;

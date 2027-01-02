@@ -1633,7 +1633,8 @@ fn terminal_timed_challenge_records_session_and_never_deletes_steady_prose() {
     state.prompt = format!("challenge-save-new {draft_id} {chapter} Challenge draft");
     state.command().unwrap();
     let saved_id = state
-        .scenes
+        .scene_projection
+        .scenes()
         .iter()
         .find(|(_, title, _, _)| title == "Challenge draft")
         .unwrap()
@@ -2111,7 +2112,9 @@ fn writing_session_remains_active_when_final_word_count_fails() {
     let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
     let scene = app.create_scene(chapter, "Scene", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.scenes = vec![(scene, "Scene".into(), SceneStatus::Idea, 0)];
+    state
+        .scene_projection
+        .replace_scenes(vec![(scene, "Scene".into(), SceneStatus::Idea, 0)]);
     state
         .execute_legacy_palette_command("writing-stats on")
         .unwrap();
@@ -4352,8 +4355,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         app,
         project_session: ProjectSessionState::default(),
         print_execution: PrintExecutionState::default(),
-        scenes,
-        removed_scene_rows: Vec::new(),
+        scene_projection: SceneProjectionState::from_parts(scenes, Vec::new()),
         outline_movement: OutlineMovementState::default(),
         editor: DocumentBuffers::from(vec![String::new()]),
         mode: None,
@@ -5331,8 +5333,10 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         app,
         project_session: ProjectSessionState::default(),
         print_execution: PrintExecutionState::default(),
-        scenes: scenes.into_iter().take(1).collect(),
-        removed_scene_rows: Vec::new(),
+        scene_projection: SceneProjectionState::from_parts(
+            scenes.into_iter().take(1).collect(),
+            Vec::new(),
+        ),
         outline_movement: OutlineMovementState::default(),
         scene_query_builder: SceneQueryBuilderState::default(),
         editor: DocumentBuffers::from(vec![String::new()]),
@@ -5454,9 +5458,9 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
     let rows = workspace_items(&state);
     assert_eq!(rows.len(), 1);
     assert!(rows[0].starts_with("[ ] Matching"));
-    assert_eq!(state.scenes.len(), 2);
-    assert_eq!(state.scenes[0].0, first);
-    assert_eq!(state.scenes[1].0, matching);
+    assert_eq!(state.scene_projection.scenes().len(), 2);
+    assert_eq!(state.scene_projection.scenes()[0].0, first);
+    assert_eq!(state.scene_projection.scenes()[1].0, matching);
     state.selected = 10;
     state.open_selected().unwrap();
     assert_eq!(state.focused_scene_id(), Some(matching));
@@ -5467,7 +5471,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
     state.workspace = Workspace::Search;
     state.open_selected().unwrap();
     assert_eq!(state.message, "Saved query has no matching scenes");
-    assert_eq!(state.scenes.len(), 2);
+    assert_eq!(state.scene_projection.scenes().len(), 2);
     state.mode = Some(':');
     state.prompt = "query-clear".into();
     state.command().unwrap();

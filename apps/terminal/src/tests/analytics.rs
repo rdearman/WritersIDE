@@ -51,7 +51,9 @@ fn general_writing_session_records_scene_net_words_and_analytics_rows() {
     let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
     let scene = app.create_scene(chapter, "Scene", 0).unwrap();
     let mut state = AppState::new(app, default_bindings());
-    state.scenes = vec![(scene, "Scene".into(), SceneStatus::Idea, 0)];
+    state
+        .scene_projection
+        .replace_scenes(vec![(scene, "Scene".into(), SceneStatus::Idea, 0)]);
     state.set_focused_scene_identity(scene);
     let scene_buffer = format!("scene:{scene}");
     state

@@ -286,7 +286,10 @@ impl AppState {
                             self.selected = scenes
                                 .first()
                                 .and_then(|scene| {
-                                    self.scenes.iter().position(|row| row.0 == *scene)
+                                    self.scene_projection
+                                        .scenes()
+                                        .iter()
+                                        .position(|row| row.0 == *scene)
                                 })
                                 .unwrap_or(0);
                             let unicode_feedback = self

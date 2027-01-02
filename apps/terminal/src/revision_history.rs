@@ -35,7 +35,8 @@ pub(super) fn revision_hunks(diff: &[story_storage::SnapshotDiffLine]) -> Vec<Re
 }
 
 pub(super) fn revision_items(s: &AppState) -> Vec<(SceneId, story_storage::SnapshotRecord)> {
-    s.scenes
+    s.scene_projection
+        .scenes()
         .iter()
         .flat_map(|(scene, _, _, _)| {
             s.app

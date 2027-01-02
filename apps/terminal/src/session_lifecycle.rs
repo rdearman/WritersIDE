@@ -404,7 +404,11 @@ impl AppState {
             .as_deref()
             .and_then(|value| value.parse::<uuid::Uuid>().ok())
             .map(SceneId)
-            && let Some(index) = self.scenes.iter().position(|scene| scene.0 == scene_id)
+            && let Some(index) = self
+                .scene_projection
+                .scenes()
+                .iter()
+                .position(|scene| scene.0 == scene_id)
         {
             self.selected = index;
         }
@@ -414,7 +418,12 @@ impl AppState {
             .and_then(|value| value.parse::<uuid::Uuid>().ok())
             .map(SceneId)
         {
-            if self.scenes.iter().any(|scene| scene.0 == scene_id) {
+            if self
+                .scene_projection
+                .scenes()
+                .iter()
+                .any(|scene| scene.0 == scene_id)
+            {
                 if externally_changed_documents.contains(&("scene".into(), scene_id.to_string())) {
                     stale_reference = true;
                     active_document_needs_external_review = true;
@@ -1777,7 +1786,9 @@ impl AppState {
                 self.selected = snapshot.selected.min(rows.len().saturating_sub(1));
             }
         } else {
-            self.selected = snapshot.selected.min(self.scenes.len().saturating_sub(1));
+            self.selected = snapshot
+                .selected
+                .min(self.scene_projection.scenes().len().saturating_sub(1));
         }
         let focused_selection_key = self
             .pane_states

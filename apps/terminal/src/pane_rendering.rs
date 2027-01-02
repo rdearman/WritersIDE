@@ -262,11 +262,12 @@ pub(super) fn draw_registered_inactive_pane(
                 .as_ref()
                 .map_or("Project unavailable", |project| project.title.as_str())
         )];
-        rows.push(format!("{} scenes", state.scenes.len()));
+        rows.push(format!("{} scenes", state.scene_projection.scenes().len()));
         rows.push(format!(
             "{} drafted",
             state
-                .scenes
+                .scene_projection
+                .scenes()
                 .iter()
                 .filter(|scene| matches!(
                     scene.2,
@@ -276,7 +277,12 @@ pub(super) fn draw_registered_inactive_pane(
         ));
         rows.push(format!(
             "{} words",
-            state.scenes.iter().map(|scene| scene.3).sum::<u32>()
+            state
+                .scene_projection
+                .scenes()
+                .iter()
+                .map(|scene| scene.3)
+                .sum::<u32>()
         ));
         draw_registered_list_pane(
             f,
@@ -332,7 +338,8 @@ pub(super) fn draw_registered_inactive_pane(
             .into_iter()
             .map(|(scene, snapshot)| {
                 let title = state
-                    .scenes
+                    .scene_projection
+                    .scenes()
                     .iter()
                     .find(|row| row.0 == scene)
                     .map(|row| row.1.as_str())

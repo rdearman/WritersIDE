@@ -820,6 +820,23 @@ def main() -> int:
             "AppState pane geometry and split preferences must remain behind PaneLayoutState"
         )
 
+    scene_projection_state = (ROOT / "apps/terminal/src/scene_projection_state.rs").read_text(
+        encoding="utf-8"
+    )
+    if (
+        app_state is None
+        or re.search(r"^\s+removed_scene_rows\s*:", app_state.group("body"), re.MULTILINE)
+        or re.search(r"^\s+scenes\s*:", app_state.group("body"), re.MULTILINE)
+        or not re.search(r"^\s+scene_projection\s*:\s*SceneProjectionState", app_state.group("body"), re.MULTILINE)
+        or not all(
+            item in scene_projection_state
+            for item in ("struct SceneProjectionState", "fn scenes(", "fn removed(", "fn replace_scenes(", "fn replace_removed(", "fn update_word_count(")
+        )
+    ):
+        errors.append(
+            "AppState scene rows must stay behind SceneProjectionState with read-only projections and semantic updates"
+        )
+
     ratios = re.search(
         r"struct\s+PaneLayoutRatios\s*\{(?P<body>.*?)\n\}",
         pane_layout_state,

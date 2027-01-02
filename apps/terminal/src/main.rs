@@ -255,6 +255,8 @@ mod picture_edit_workflow;
 mod publication_command_workflow;
 mod scene_association_state;
 mod scene_metadata_workflow;
+mod scene_projection_state;
+use scene_projection_state::SceneProjectionState;
 mod scene_query_state;
 use scene_query_state::SceneQueryBuilderState;
 mod tutorial_content;
@@ -1050,8 +1052,7 @@ struct AppState {
     app: WriterApp,
     project_session: ProjectSessionState,
     print_execution: PrintExecutionState,
-    scenes: Vec<SceneRow>,
-    removed_scene_rows: Vec<SceneRow>,
+    scene_projection: SceneProjectionState,
     outline_movement: OutlineMovementState,
     editor: DocumentBuffers,
     mode: Option<char>,
@@ -5236,8 +5237,7 @@ impl AppState {
             app,
             project_session: ProjectSessionState::default(),
             print_execution: PrintExecutionState::default(),
-            scenes: Vec::new(),
-            removed_scene_rows: Vec::new(),
+            scene_projection: SceneProjectionState::default(),
             outline_movement: OutlineMovementState::default(),
             editor: DocumentBuffers::default(),
             mode: None,
@@ -5441,7 +5441,11 @@ impl AppState {
             return None;
         }
         if pane.workspace == Workspace::Editor {
-            return self.scenes.get(pane.selected).map(|x| x.0);
+            return self
+                .scene_projection
+                .scenes()
+                .get(pane.selected)
+                .map(|x| x.0);
         }
         // Non-manuscript panes have their own row models and selection
         // indices. They must not interpret that index against the global
@@ -6939,7 +6943,12 @@ impl AppState {
         } else if self.handle_legacy_revision_command(cmd)? {
             return Ok(());
         } else if let Some(rest) = cmd.strip_prefix("open ") {
-            if let Some(i) = self.scenes.iter().position(|s| s.0.to_string() == rest) {
+            if let Some(i) = self
+                .scene_projection
+                .scenes()
+                .iter()
+                .position(|s| s.0.to_string() == rest)
+            {
                 self.selected = i;
                 self.open_selected()?;
             } else {
@@ -8633,7 +8642,7 @@ fn open_default_manuscript_if_unrestored(
     has_saved_session: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if !has_saved_session {
-        if let Some(scene) = state.scenes.first().map(|scene| scene.0) {
+        if let Some(scene) = state.scene_projection.scenes().first().map(|scene| scene.0) {
             state.open_scene(scene)?;
         } else if let Some(unit) = state
             .app
@@ -8995,7 +9004,8 @@ fn workspace_action_hint(state: &AppState) -> String {
 fn detail_panel_title(state: &AppState) -> &'static str {
     if state.scrivener_import.is_some() {
         "Import Details"
-    } else if state.workspace == Workspace::Dashboard && state.scenes.is_empty() {
+    } else if state.workspace == Workspace::Dashboard && state.scene_projection.scenes().is_empty()
+    {
         "Welcome"
     } else if state.workspace == Workspace::Outline {
         "Selected outline item"
@@ -9013,7 +9023,14 @@ fn detail_panel_title(state: &AppState) -> &'static str {
             Workspace::StoryBible => "Selected story record",
             Workspace::Issues => "Selected issue",
             Workspace::Research => "Selected research item",
-            _ if state.scenes.get(state.selected).is_some() => "Selected scene",
+            _ if state
+                .scene_projection
+                .scenes()
+                .get(state.selected)
+                .is_some() =>
+            {
+                "Selected scene"
+            }
             _ => state.workspace.title(),
         }
     }
@@ -9089,9 +9106,13 @@ fn draw_search_workspace(
             "{}\n\n{}\n\nEnter opens this result.",
             hit.title, hit.excerpt
         )
-    } else if let Some(scene) = selected_scene_for_pane(state, pane)
-        .and_then(|id| state.scenes.iter().find(|row| row.0 == id))
-    {
+    } else if let Some(scene) = selected_scene_for_pane(state, pane).and_then(|id| {
+        state
+            .scene_projection
+            .scenes()
+            .iter()
+            .find(|row| row.0 == id)
+    }) {
         let statuses = state.app.list_manuscript_statuses().unwrap_or_default();
         format!(
             "Scene: {}\nStatus: {}\nWords: {}\n\nEnter opens the manuscript editor.",
@@ -15049,7 +15070,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.scroll = (s.scroll + 1).min(count.saturating_sub(1));
             refresh_analytics_result_selection(s);
         }
-        KeyCode::Enter if s.workspace == Workspace::Dashboard && s.scenes.is_empty() => {
+        KeyCode::Enter
+            if s.workspace == Workspace::Dashboard && s.scene_projection.scenes().is_empty() =>
+        {
             match s.selected {
                 0 => s.start_writing()?,
                 1 => {
@@ -15750,7 +15773,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             match item {
                 TimelineItem::Scene(scene) => {
                     s.selected = s
-                        .scenes
+                        .scene_projection
+                        .scenes()
                         .iter()
                         .position(|row| row.0 == scene.scene.id)
                         .ok_or("timeline scene no longer exists")?;
