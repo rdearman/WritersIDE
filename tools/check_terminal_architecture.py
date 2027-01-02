@@ -321,6 +321,19 @@ def main() -> int:
         errors.append(
             "managed compile-profile and compile-run use cases must remain in story-app compilation_profiles"
         )
+    compile_diagnostics = (
+        ROOT / "crates/story-app/src/compile_diagnostics.rs"
+    ).read_text(encoding="utf-8")
+    if (
+        "mod compile_diagnostics;" not in story_app_root
+        or "pub fn compile_diagnostics(" not in compile_diagnostics
+        or "pub(super) fn compile_diagnostics_for_ir(" not in compile_diagnostics
+        or "pub(super) fn compile_source_fingerprint(" not in compile_diagnostics
+        or "pub fn compile_diagnostics(" in story_app_root
+    ):
+        errors.append(
+            "compile preflight diagnostics and revision fingerprints must remain in story-app compile_diagnostics"
+        )
     writer_app = re.search(
         r"pub\s+struct\s+WriterApp\s*\{(?P<body>.*?)\n\}",
         story_app_root,

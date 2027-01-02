@@ -214,8 +214,10 @@ indicate a credible data-integrity risk. Do not weaken tests.
   reconciling those changes.
 - Keep compile input/artifact publication in `story-app/src/compilation.rs`
   and named profiles, managed outputs and compile-run records in
-  `story-app/src/compilation_profiles.rs`; retain shared atomic primitives at
-  the crate root only when multiple subsystems use them.
+  `story-app/src/compilation_profiles.rs`; keep preflight findings, diagnostic
+  suppressions and source fingerprints in `story-app/src/compile_diagnostics.rs`.
+  Retain shared atomic primitives at the crate root only when multiple
+  subsystems use them.
 - Keep saved scene-query/search workflows and author-saved analysis report
   persistence in separate `story-app` modules. Report path validation and
   atomic file handling belong with saved-report operations, not the façade.

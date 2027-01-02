@@ -4329,3 +4329,19 @@ and `named_compile_configuration_tracks_only_managed_outputs_and_preserves_sourc
 passed. The architecture guard now checks the module placement and removal of
 representative operations from the root. This extraction does not establish
 full workspace/T4 qualification or human acceptance.
+
+### Compile preflight diagnostics boundary
+
+Diagnostic generation from the canonical compile IR, language-aware hygiene
+and grammar findings, source-mapped diagnostic construction, author-managed
+suppressions, and compile-source fingerprints now live in
+`story-app/src/compile_diagnostics.rs`. Named profile execution and artifact
+rendering consume these operations through the same `WriterApp` facade. Only
+the internal IR-policy and fingerprint calls are visible to sibling modules.
+
+`CARGO_BUILD_JOBS=1 cargo check -p story-app` passed. The focused tests
+`compile_diagnostics_include_revision_mapped_proofreading_and_werror_blocks_output`
+and `finding_suppressions_are_audited_expiring_and_revalidated_against_current_findings`
+passed. The architecture guard checks representative diagnostic methods are
+outside `lib.rs`. No full workspace/T4 verification or human acceptance is
+claimed.
