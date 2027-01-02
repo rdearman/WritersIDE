@@ -4900,3 +4900,12 @@ guard. Their transaction ordering, occupancy checks, content-hash checks and
 word-budget recalculation are unchanged. Focused regressions passed for
 ordered/persistent batch insertion and atomic Chapter/Scene Undo/Redo across
 project reopen.
+
+
+### Research document storage
+
+Research-document creation, source-text loading and ordered summary queries now
+live in `story-storage/src/research.rs`. The `ProjectStore` API and query
+ordering are unchanged. The existing project search regression, which creates
+and indexes a research document alongside manuscript and character content,
+passed after the move.
